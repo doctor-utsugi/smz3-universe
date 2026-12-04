@@ -5,3 +5,7 @@ Changes on main since v0.18.0, for the next release's notes. Not built or tested
 - The save bar on the RUN tab has SAVE at the left end and LOAD at the right end, with rewind and fast forward between
   them, so a tap meant for one no longer lands on the other. The "Saved" or "Loaded" note covers the whole bar for a
   moment.
+- In a run the app no longer reads the SD card once a second: whether the run is online is read when it is entered,
+  and the debug files are looked for only on a console set up for debugging. Each read waited for the run's file being
+  written in the background, which on a slow card could bring back a stutter every ten seconds; on a fast card it was a
+  frame a little over the limit once a second.

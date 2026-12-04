@@ -4108,10 +4108,10 @@ index 0000000..d7b5d18
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..a74ae8c
+index 0000000..e00d71c
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7451 @@
+@@ -0,0 +1,7459 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -10426,12 +10426,18 @@ index 0000000..a74ae8c
 +    dirty = true;
 +}
 +
++// Once a second in play the main thread touches the SD card only when it must: a read there waits for the file thread's
++// write, and on a slow card that was a stall every ten seconds. The run's online kind is read when the run is entered, and
++// the debug files are looked for only with SMZ_DIR/debug_panel.txt present when it was entered.
++static int slotOnline;
++static bool debugFiles;
++
 +static void trackerUpdate()
 +{
 +    static u64 startedAt = 0;
 +    // debug aid: SMZ_DIR/debug_poke.txt, lines "w <hex offset> <hex value>" (WRAM) or "s ..." (SRAM) are OR-ed into memory,
 +    // "W" and "S" write the value as it is
-+    if (FILE *dbg = fopen(SMZ_DIR "/debug_poke.txt", "r")) {
++    if (FILE *dbg = debugFiles && !bgBusy ? fopen(SMZ_DIR "/debug_poke.txt", "r") : NULL) {
 +        char kind;
 +        unsigned off, val;
 +        while (fscanf(dbg, " %c %x %x", &kind, &off, &val) == 3) {
@@ -10477,7 +10483,9 @@ index 0000000..a74ae8c
 +        if (curSlot == SMZ_DAILY_SLOT) trk.min_end_ms = SMZ_DAILY_MIN_MS;   // the server takes no daily time under this
 +        gChallenge = strstr(r0.settings, "\"challenge\":true") != NULL || curSlot == SMZ_COOP_SLOT;   // co-op: a state loaded would lose what came since
 +        rewindFree();
-+        gRewindRun = strstr(r0.settings, "\"rewind\":true") && !gChallenge && !(curSlot >= 0 && smzOnlineSlotKind(curSlot) >= 1);
++        slotOnline = curSlot >= 0 ? smzOnlineSlotKind(curSlot) : 0;
++        debugFiles = access(SMZ_DIR "/debug_panel.txt", F_OK) == 0;
++        gRewindRun = strstr(r0.settings, "\"rewind\":true") && !gChallenge && slotOnline < 1;
 +        int kind = curSlot >= 0 ? smzOnlineRunMode(curSlot) : 0;   // the mode, online or not
 +        goalsRun = kind == 2 || kind == 3;
 +        auto rule = [&](const char *key, int def) { const char *p = strstr(r0.settings, key); int v = p ? atoi(p + strlen(key)) : def; return v < 0 ? 0 : v; };
@@ -10559,7 +10567,7 @@ index 0000000..a74ae8c
 +    raceTick();
 +    if (trk.game == 3 && !cardState) { cardBegin(); if (rg.on) cardState = 2; }   // a race has its own card; this screen shows the details
 +    if (daily && trk.started && smz_daily_note_began(&dr, smzDailyNowMs())) smzDailySave(&dr);   // the clock starts with the game, as in the ladder
-+    int online = curSlot >= 0 && !finishedBefore ? smzOnlineSlotKind(curSlot) : 0;   // a finished run played again sends nothing
++    int online = curSlot >= 0 && !finishedBefore ? slotOnline : 0;   // a finished run played again sends nothing
 +    if ((online || ((daily || rg.on) && !finishedBefore)) && trk.started && smz_proof_note(&proof, trk.cleared, SMZ_TRK_MAX_LOCS, trk.base_ms + trk.pending_ms)) proofDirty = 1;
 +    // debug aid: SMZ_DIR/debug_token.txt asks for the run's token even before the game has started
 +    static int debugTokenSlot = -1;   // looked for once per run: a file check every second is an SD access every second
@@ -10580,8 +10588,8 @@ index 0000000..a74ae8c
 +        bool have = runCacheSlot == curSlot && trk.started;
 +        if (have) r1 = runCache;
 +        if (have) smz_counters_text(&goalc, r1.goals, sizeof r1.goals);
-+        if (have && nowMs >= nextGoals) { nextGoals = nowMs + 300000; smzOnlineGoalsReport(curSlot + 1, r1.created, r1.id, smzOnlineSlotKind(curSlot) > 0, r1.goals); }
-+        if (have && nowMs >= nextPlaying) nextPlaying = nowMs + (smzOnlinePlaying(curSlot) ? 240000 : 15000);   // no token yet: soon again
++        if (have && nowMs >= nextGoals) { nextGoals = nowMs + 300000; smzOnlineGoalsReport(curSlot + 1, r1.created, r1.id, slotOnline > 0, r1.goals); }
++        if (have && nowMs >= nextPlaying && (slotOnline == 2 || slotOnline == 3)) nextPlaying = nowMs + (smzOnlinePlaying(curSlot) ? 240000 : 15000);   // no token yet: soon again
 +        if (have && finishedBefore) {   // it keeps its result; its rewards only add up
 +            r1.boss_mask |= trk.boss_mask; r1.crystal_mask |= trk.crystal_mask;
 +            r1.last_played = (int64_t)time(NULL) * 1000;
@@ -10640,7 +10648,7 @@ index 0000000..a74ae8c
 +    // blind input route can be followed on an emulator whose picture is garbled
 +    // the debug files below are looked for only while the file thread is not writing: the SD card serves one at a time,
 +    // and waiting for its write here was a stall of ~45 ms every ten seconds
-+    if (bgBusy) return;
++    if (bgBusy || !debugFiles) return;
 +    if (FILE *dp = fopen(SMZ_DIR "/debug_panel.txt", "r")) {
 +        fclose(dp);
 +        const u8 *r = Memory.RAM;
