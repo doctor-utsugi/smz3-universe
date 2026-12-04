@@ -8,6 +8,7 @@
 #include "smz3_bps.h"
 #include "smz3_romsetup.h"
 #include "smz3_rom.h"
+#include "smz3_redux.h"
 
 size_t smz_mode_rom_size(int mode) { return mode == SMZ_MODE_SM ? SMZ_SM_ROM_SIZE : mode == SMZ_MODE_Z3 ? 0x200000 : 0x600000; }
 
@@ -225,7 +226,7 @@ static void set_seed(char *json, size_t cap, uint64_t seed)
 int smz_sm_maprando_state(void) { return g_mr_state; }
 int smz_sm_is_maprando(const char *json) { return json && strstr(json, "\"generator\":\"maprando\"") != NULL; }
 const char *smz_sm_error(int rc) { return rc == SMZ_SM_ERR_MAPRANDO ? g_mr_error : rc == -6 ? "The Samus sprite is not valid"
-    : rc == -7 ? "Quick morph does not fit this seed" : NULL; }
+    : rc == -7 ? "Quick morph does not fit this seed" : rc == -8 ? "A Redux option does not fit this seed" : NULL; }
 
 /* A string field of a flat JSON object, "" when missing. */
 static void json_field(const char *json, const char *key, char *out, size_t cap)
@@ -338,6 +339,8 @@ int smz_sm_generate(char *json, size_t json_cap, const uint8_t *sm, const uint8_
         if (samus_rdc && sprite_apply(rom_out, samus_rdc, samus_len)) return -6;
         smz_sm_hash_text(rom_out, SMZ_SM_ROM_SIZE, words, sizeof words);
         if (strstr(json, "\"quickMorph\":true") && quick_morph(rom_out, sm)) return -7;
+        int redux = (strstr(json, "\"screwFrozen\":true") ? SMZ_REDUX_SCREW : 0) | (strstr(json, "\"pbReveal\":true") ? SMZ_REDUX_PBREVEAL : 0);
+        if (smz_redux_apply(rom_out, SMZ_SM_ROM_SIZE, 2, redux, sm, NULL)) return -8;
     }
     smz_rom_sm_default_controls(rom_out, 0);   /* crate, server BPS or offline set: Map Rando's ROM gets it here too */
     const char *diff = strstr(json, "\"diff\":[");

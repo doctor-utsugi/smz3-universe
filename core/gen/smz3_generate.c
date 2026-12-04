@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "smz3_generate.h"
+#include "smz3_redux.h"
 #include "smz3_plando.h"
 #include "smz3_itemnames.h"
 #include "smz3_itemopts.h"
@@ -74,6 +75,7 @@ static int build_rom(uint8_t *rom, SmzSeed *seed, const uint8_t *sm, const uint8
         if (!(ips = load(user, SMZ_DEFAULT_CAS_IPS[i], &len)) || smz_ips_apply_sm(rom, ips, len)) return -1;
     }
     if (cfg->quick_morph && (!(ips = load(user, "UnifiedAim.ips", &len)) || smz_ips_apply_sm(rom, ips, len))) return -1;
+    if (smz_redux_apply(rom, SMZ_ROM_SIZE, 0, cfg->redux, sm, z3)) return -1;
     if (cfg->light_dark_rooms) {
         /* room header pointer table at $04:F1E2 of the ALttP half; bit 0 of each header's first byte is the dark flag */
 #define Z3A(bank, off) (0x400000 + (bank) * 0x10000 + 0x8000 + ((off) & 0x7FFF))

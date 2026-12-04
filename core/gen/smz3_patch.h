@@ -31,6 +31,7 @@ typedef struct {
     int sm_default_controls;      /* Super Metroid's own controller settings start as shot Y, jump B, dash A, item cancel X (off in the oracle) */
     int quick_morph;              /* apply UnifiedAim.ips: aim-down becomes a quick morph and aim up/down share one button */
     int nerfed_charge;            /* apply nerfed_charge.ips: the beam charges without the item, at a third of the damage (off, as on the web) */
+    int redux;                    /* SMZ_REDUX_* bits (smz3_redux.h): the core/gen/redux patches to apply */
 } SmzPatchCfg;
 
 typedef void (*SmzPatchLog)(void *user, const char *cls, int offset, const uint8_t *data, int n);

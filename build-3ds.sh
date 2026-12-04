@@ -13,6 +13,7 @@ for f in smz3_generate smz3_fill smz3_world smz3_world_gen smz3_rng smz3_patch s
     cp "$ROOT/core/gen/$f.c" source/
 done
 cp "$ROOT"/core/gen/smz3_*.h source/
+cp "$ROOT"/core/gen/redux/*.[ch] source/
 for f in smz3_state smz3_locations smz3_inventory; do cp "$ROOT/core/$f.c" source/; done
 # the save state converter between this emulator and the libretro core (core/state)
 cp "$ROOT"/core/state/smz3_statecvt.[ch] source/

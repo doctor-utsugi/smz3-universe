@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "smz3_redux.h"
 #include "z3_generate.h"
 #include "z3_rom.h"
 #include "z3_fill.h"
@@ -112,6 +113,11 @@ int smz_z3_generate(char *json, size_t json_cap, const uint8_t *z3, const uint8_
         }
         z3_rom_update_checksum(rom_out);
     }
+    int redux = (strstr(json, "\"fluteCancel\":true") ? SMZ_REDUX_FLUTE : 0) | (strstr(json, "\"mothulaSword\":true") ? SMZ_REDUX_MOTHULA : 0);
+    if (redux) {
+        if (smz_redux_apply(rom_out, SMZ_Z3_ROM_SIZE, 1, redux, NULL, z3)) return SMZ_Z3_ERR_REDUX;
+        z3_rom_update_checksum(rom_out);
+    }
     char words[96], add[128];
     const char *diff = strstr(json, "\"diff\":[");
     smz_z3_hash_text(rom_out, SMZ_Z3_ROM_SIZE, words, sizeof words);
@@ -130,6 +136,7 @@ const char *smz_z3_error(int rc)
     case -3: case -4: return "no seed could be made from this number";
     case -6: return "the boss shuffle could not be written";
     case SMZ_Z3_ERR_SPRITE: return "the sprite file is not valid";
+    case SMZ_Z3_ERR_REDUX: return "a Redux option does not fit this seed";
     default: return NULL;
     }
 }

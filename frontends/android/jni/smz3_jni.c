@@ -276,12 +276,12 @@ static const uint8_t *ips_lookup(void *user, const char *name, size_t *len)
     return NULL;
 }
 
-/* params: seed, keysanity, placement rule, ganon crystals, GT crystals, Tourian bosses, open pyramid, open Tourian door, light dark rooms, hint tiles, Etecoons jingle, nerfed charge, quick morph */
+/* params: seed, keysanity, placement rule, ganon crystals, GT crystals, Tourian bosses, open pyramid, open Tourian door, light dark rooms, hint tiles, Etecoons jingle, nerfed charge, quick morph, Redux bits (SMZ_REDUX_*) */
 static void fill_settings(JNIEnv *env, jintArray params, jobjectArray logicNames, jintArray logicValues, SmzSettings *s, SmzPatchCfg *cfg)
 {
-    jint p[13] = {0};
+    jint p[14] = {0};
     jsize np = (*env)->GetArrayLength(env, params);
-    (*env)->GetIntArrayRegion(env, params, 0, np < 13 ? np : 13, p);
+    (*env)->GetIntArrayRegion(env, params, 0, np < 14 ? np : 14, p);
     smz_settings_defaults(s);
     s->seed = p[0]; s->keysanity = p[1]; s->placement_rule = p[2];
     s->ganon_crystals = p[3]; s->gt_crystals = p[4]; s->tourian_bosses = p[5];
@@ -304,6 +304,7 @@ static void fill_settings(JNIEnv *env, jintArray params, jobjectArray logicNames
         cfg->etecoons_jingle = p[10];
         cfg->nerfed_charge = p[11];
         cfg->quick_morph = p[12];
+        cfg->redux = p[13];
         cfg->sm_default_controls = 1;
     }
 }

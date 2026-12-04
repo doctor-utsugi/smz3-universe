@@ -3211,10 +3211,10 @@ index 0000000..6a8ac53
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
 new file mode 100644
-index 0000000..b99e734
+index 0000000..3123f9d
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
-@@ -0,0 +1,341 @@
+@@ -0,0 +1,343 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -3298,6 +3298,8 @@ index 0000000..b99e734
 +        settings.optInt("etecoonsJingle", 0),
 +        if (settings.optBoolean("nerfedCharge")) 1 else 0,
 +        if (settings.optBoolean("quickMorph")) 1 else 0,
++        (if (settings.optBoolean("screwFrozen")) 1 else 0) or (if (settings.optBoolean("pbReveal")) 2 else 0) or   // SMZ_REDUX_* in core/gen/redux/smz3_redux.h
++            (if (settings.optBoolean("fluteCancel")) 4 else 0) or (if (settings.optBoolean("mothulaSword")) 8 else 0),
 +    )
 +
 +    fun logicNames(settings: JSONObject): Pair<Array<String>, IntArray> {

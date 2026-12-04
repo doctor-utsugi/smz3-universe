@@ -12,6 +12,7 @@
 
 #define SMZ_Z3_SEED_TRIES 16        /* seed numbers tried from the one asked for, as alttpr fails some fills (Inverted: 1 in 12) */
 #define SMZ_Z3_ERR_SPRITE -9        /* link_rdc is not a Link RDC */
+#define SMZ_Z3_ERR_REDUX -11        /* a Redux option does not fit the generated ROM */
 
 /* Generates a "game":"z3" run into rom_out; a failed fill (-3, -4) tries the next seed number, so json's seed rebuilds anywhere.
  * 0, or a z3_generate error (-6 Enemizer), SMZ_Z3_ERR_SPRITE, or -7 when the settings are not ALttP's. */

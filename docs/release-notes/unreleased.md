@@ -36,6 +36,12 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 
 ### All platforms
 
+- Four small changes from ShadowOne333's Redux hacks, as custom run options (off by default; a run with one on leaves the
+  Original ladder), rewritten for the randomized ROMs:
+  - Super Metroid: Screw Attack and speed boosting break a frozen enemy instead of standing on it.
+  - Super Metroid: a Power Bomb shows the hidden Super Missile blocks it touches.
+  - A Link to the Past: B on the bird's map cancels the flute trip.
+  - A Link to the Past: the Tempered and Golden Swords' spin attack hurts Mothula.
 - The new version notice in the menus says where to read what changed: smz3.com/new.
 - Quick morph works again in SMZ3 runs: the patch it needs was left out of the builds, so a run with it on could not be
   made.

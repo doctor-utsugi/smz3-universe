@@ -9,6 +9,7 @@
 #include "smz3_runlogic.h"
 #include "smz3_run.h"
 #include "smz3_sm.h"
+#include "smz3_redux.h"
 #include "z3_generate.h"
 
 static const char *const N_KEYS[] = {"None", "Both games", "Zelda only", "Metroid only", "Random"};
@@ -47,7 +48,8 @@ static const char *const N_JINGLE[] = {"Random", "Vanilla", "Blue Badger", "Batt
 _Static_assert(sizeof N_JINGLE / sizeof N_JINGLE[0] == SMZ_JINGLE_COUNT + 1, "jingle names");
 
 /* Order matters: ui_settings reads the first block by index (see enum below). */
-enum { O_SEED, O_KEYS, O_PLACE, O_GANON, O_GT, O_TOURIAN, O_LINK, O_SAMUS, O_MAP, O_DARK, O_FILTER, O_SHAPE, O_HELP, O_HELPS, O_PYRAMID, O_DOOR, O_WALL, O_MODE, O_PLANDO, O_JINGLE, O_SPAZ_POOL, O_SPAZ_REQ, O_NERF, O_SAVES, O_MORPH, O_MUSIC, O_REACH, O_FKEYS, O_REWIND, O_ITEM0, O_LOGIC0 = O_ITEM0 + SMZ_ITEMOPT_GROUP_COUNT };
+enum { O_SEED, O_KEYS, O_PLACE, O_GANON, O_GT, O_TOURIAN, O_LINK, O_SAMUS, O_MAP, O_DARK, O_FILTER, O_SHAPE, O_HELP, O_HELPS, O_PYRAMID, O_DOOR, O_WALL, O_MODE, O_PLANDO, O_JINGLE, O_SPAZ_POOL, O_SPAZ_REQ, O_NERF, O_SAVES, O_MORPH, O_MUSIC, O_REACH, O_FKEYS, O_REWIND, O_SCREW, O_PBREV, O_FLUTE, O_MOTH, O_ITEM0, O_LOGIC0 = O_ITEM0 + SMZ_ITEMOPT_GROUP_COUNT };
+static void redux_parse(SmzUi *u, const char *json);
 
 #define B(k, l, t) {k, l, t, OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0}
 #define Q(k, l, t) {k, l, t, OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0}
@@ -81,6 +83,11 @@ const UiOptDef UI_OPTS[] = {
     {"ShowReachable", "Reachable checks", "The tracker map marks the checks you can reach now.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     {"ShowFixedKeys", "Fixed keys", "The dungeon maps mark the keys under pots and on enemies until you take them.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     {"Rewind", "Rewind", "Go back a few seconds while playing. Offline runs only: ladder and daily runs never rewind.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
+    /* small changes from ShadowOne333's Redux hacks, rewritten as core/gen/redux patches */
+    {"ScrewFrozen", "Screw breaks frozen", "Super Metroid: Screw Attack and speed boosting break a frozen enemy instead of standing on it.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
+    {"PbReveal", "Power Bombs reveal", "Super Metroid: a Power Bomb shows the hidden Super Missile blocks it touches.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
+    {"FluteCancel", "Flute: B cancels", "A Link to the Past: B on the bird's map cancels the trip.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
+    {"MothulaSword", "Mothula sword fix", "A Link to the Past: the Tempered and Golden Swords' spin attack hurts Mothula.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     ITEM_OPT_DEFS
     Q("PreventScrewAttackSoftLock", "No Screw Attack soft locks", "Screw Attack is not expected without the morph ball."),
     Q("PreventFivePowerBombSeed", "No five power bomb seeds", "Expects at least two power bomb upgrades."),
@@ -152,15 +159,15 @@ const char *const UI_TABS[LEVEL_ITEMS][24] = {
     {"Seed", "GameMode", "Keysanity", "ItemPlacement", "HelpMode", "HelpCount", "MapMode", "Plando", NULL},
     {"GanonCrystals", "GtCrystals", "PyramidHole", "LightDarkRooms", "FireRodDarkRooms", "SwordOnlyDarkRooms",
      "InfiniteBombJump", "MoatSpeedBooster", "LightWorldSouthFakeFlippers", "KholdstareNeedsCaneOfSomaria", "ZoraNeedsRupeeItems",
-     "QuarterMagic", "PreventLowResourceDarkWorld", NULL},
+     "QuarterMagic", "PreventLowResourceDarkWorld", "FluteCancel", "MothulaSword", NULL},
     {"TourianBosses", "TourianBossDoor", "EtecoonsJingle", "WallJumpDifficulty", "NerfedCharge", "QuickMorph",
      "SpazersInPool", "SpazersRequired", "PreventScrewAttackSoftLock", "PreventFivePowerBombSeed", "LeftSandPitRequiresSpringBall",
      "LaunchPadRequiresIceBeam", "WaterwayNeedsGravitySuit", "EasyEastCrateriaSkyItem", "EasyBlueBrinstarTop", "ParlorSpeedBooster",
-     "MockBall", NULL},
+     "MockBall", "ScrewFrozen", "PbReveal", NULL},
     {"ScreenFilter", "ScreenShape", "SaveStates", "Rewind", "ShowReachable", "ShowFixedKeys", "MusicPackage", NULL},
 };
 const char *const UI_TABS_SM[LEVEL_ITEMS][24] = {
-    {"SmGenerator", "SmLogic", "SmPlacement", "SmMrPreset", "SmMrSkill", "QuickMorph", "SaveStates", "Rewind", NULL},
+    {"SmGenerator", "SmLogic", "SmPlacement", "SmMrPreset", "SmMrSkill", "QuickMorph", "ScrewFrozen", "PbReveal", "SaveStates", "Rewind", NULL},
     {"Seed", "SmGenerator", "SmLogic", "SmPlacement", "SmRace", "SmMrPreset", "SmMrSkill", "MapMode", NULL},
     {NULL},
     {NULL},
@@ -169,7 +176,7 @@ const char *const UI_TABS_SM[LEVEL_ITEMS][24] = {
 const char *const UI_TABS_Z3[LEVEL_ITEMS][24] = {
     {"Z3WorldState", "Z3Goal", "Z3Swords", "Z3DungeonItems", "Z3Placement", "LightDarkRooms", "SaveStates", "Rewind", NULL},
     {"Seed", "Z3WorldState", "Z3Goal", "Z3TowerOpen", "Z3GanonOpen", "Z3Accessibility", "Z3Placement", "Z3Tournament", "MapMode", NULL},
-    {"Z3DungeonItems", "Z3Swords", "Z3StartBoots", "Z3ItemPool", "Z3ItemFunction", "Z3Hints", "Z3Glitches", "Z3BossShuffle", "LightDarkRooms", NULL},
+    {"Z3DungeonItems", "Z3Swords", "Z3StartBoots", "Z3ItemPool", "Z3ItemFunction", "Z3Hints", "Z3Glitches", "Z3BossShuffle", "LightDarkRooms", "FluteCancel", "MothulaSword", NULL},
     {NULL},
     {"ScreenFilter", "ScreenShape", "SaveStates", "Rewind", "Z3HeartBeep", "Z3MenuSpeed", "Z3Quickswap", NULL},
 };
@@ -222,6 +229,8 @@ void ui_settings(const SmzUi *u, int32_t seed_if_random, SmzSettings *s, SmzPatc
     pc->light_dark_rooms = u->value[O_DARK];
     pc->nerfed_charge = u->value[O_NERF];
     pc->quick_morph = u->value[O_MORPH];
+    pc->redux = (u->value[O_SCREW] ? SMZ_REDUX_SCREW : 0) | (u->value[O_PBREV] ? SMZ_REDUX_PBREVEAL : 0)
+              | (u->value[O_FLUTE] ? SMZ_REDUX_FLUTE : 0) | (u->value[O_MOTH] ? SMZ_REDUX_MOTHULA : 0);
     pc->sm_default_controls = 1;   /* the app's Super Metroid layout; the C# oracle and gen_rom leave it off */
     pc->etecoons_jingle = u->value[O_JINGLE];
     pc->hint_tiles = u->value[O_HELP] == 0 ? 15 : 0;   /* hint tiles are part of "all helps" only */
@@ -267,6 +276,7 @@ void ui_apply_run_settings(SmzUi *u, const char *json)
         u->value[O_SM0 + O_SMRACE] = strstr(json, "\"race\":\"true\"") != NULL;
         u->value[O_SAVES] = strstr(json, "\"saveStates\":true") != NULL;
         u->value[O_REWIND] = strstr(json, "\"rewind\":true") != NULL;
+        redux_parse(u, json);
         return;
     }
     if (smz_settings_mode(json) == SMZ_MODE_Z3) {   /* back from alttpr's keys and values, by their place in Z3_OPTIONS */
@@ -291,6 +301,7 @@ void ui_apply_run_settings(SmzUi *u, const char *json)
         u->value[O_SAVES] = strstr(json, "\"saveStates\":true") != NULL;
         u->value[O_REWIND] = strstr(json, "\"rewind\":true") != NULL;
         u->value[O_DARK] = strstr(json, "\"lightDarkRooms\":true") != NULL;
+        redux_parse(u, json);
         return;
     }
     smz_logic_settings(json, &s);
@@ -308,6 +319,7 @@ void ui_apply_run_settings(SmzUi *u, const char *json)
     for (int g = 0; g < SMZ_ITEMOPT_GROUP_COUNT; g++) u->value[O_ITEM0 + g] = s.item_opt[g];
     if (strstr(json, "\"saveStates\":false")) u->value[O_SAVES] = 0;
     u->value[O_REWIND] = strstr(json, "\"rewind\":true") != NULL;
+    redux_parse(u, json);
 }
 
 /* 1 when every option that changes the run's rules is at its default; the seed, sprites, screen, map view and jingle are cosmetic. */
@@ -334,10 +346,10 @@ int ui_opt_hidden(const SmzUi *u, int i)
     if (i == O_SM0 + O_SMGEN) return !sm || (!mr && smz_sm_maprando_state() == SMZ_MR_NONE);
     if (i >= O_SM0 + O_MRPRESET) return !mr;
     if (i >= O_SM0) return !sm || mr;
-    if (z3) return !(i == O_SEED || i == O_LINK || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND);
+    if (z3) return !(i == O_SEED || i == O_LINK || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_FLUTE || i == O_MOTH);
     if (mr && i == O_HELPS) return u->value[O_HELP] != 1;
     if (mr) return !(i == O_SEED || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_HELP);
-    if (sm) return !(i == O_SEED || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_MORPH);
+    if (sm) return !(i == O_SEED || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_MORPH || i == O_SCREW || i == O_PBREV);
     int mode = u->value[O_MODE];
     if (i == O_HELPS) return u->value[O_HELP] != 1;
     if (i == O_SPAZ_POOL || i == O_SPAZ_REQ) return mode != 2;
@@ -359,6 +371,25 @@ int ui_rules_are(const SmzUi *u, const int *want)
 int ui_is_default(const SmzUi *u) { return ui_run_preset(u) >= 0; }
 
 
+/* The Redux rows the run's game shows, as JSON fields ("" when none is on); read back by redux_parse. */
+static const char *redux_json(const SmzUi *u, char *buf, size_t cap)
+{
+    static const struct { int o; const char *key; } R[] = {{O_SCREW, "screwFrozen"}, {O_PBREV, "pbReveal"}, {O_FLUTE, "fluteCancel"}, {O_MOTH, "mothulaSword"}};
+    size_t n = 0;
+    buf[0] = 0;
+    for (int k = 0; k < 4 && n < cap; k++)
+        if (u->value[R[k].o] && !ui_opt_hidden(u, R[k].o)) n += snprintf(buf + n, cap - n, "\"%s\":true,", R[k].key);
+    return buf;
+}
+
+static void redux_parse(SmzUi *u, const char *json)
+{
+    u->value[O_SCREW] = strstr(json, "\"screwFrozen\":true") != NULL;
+    u->value[O_PBREV] = strstr(json, "\"pbReveal\":true") != NULL;
+    u->value[O_FLUTE] = strstr(json, "\"fluteCancel\":true") != NULL;
+    u->value[O_MOTH] = strstr(json, "\"mothulaSword\":true") != NULL;
+}
+
 /* Super Metroid alone: its generator's options in "sm", then the keys the hosts read for every run (the SMZ3-only aids off). */
 static int sm_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, size_t cap)
 {
@@ -369,7 +400,7 @@ static int sm_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
     if (si > 0 && si < u->sprite_count[1]) snprintf(samus, sizeof samus, "%s", u->sprites[1][si]);
     /* every online run sets Race (no spoiler), as the server rebuilds its seed: the monthly, the weekly and an uploaded run */
     int race = u->value[O_SM0 + O_SMRACE] || u->run_mode >= 4 || ui_online_now(u), mr = u->value[O_SM0 + O_SMGEN], skill = u->value[O_SM0 + O_MRSKILL];
-    char gen[160];
+    char gen[160], rx[96];
     /* Map Rando's route in the tracker (smz3_route.h): only a Cozy or custom run off the ladders, as its Helps say */
     const char *route = !mr || (u->run_mode != 0 && u->run_mode != 2) || ui_is_default(u) || ui_online_now(u) ? "none" : u->value[O_HELP] == 0 ? "all" : u->value[O_HELP] == 1 ? "limited" : "none";
     /* Cozy Map Rando: upstream's most generous quality of life, with the whole map shown (core/maprando settings_of) */
@@ -382,10 +413,10 @@ static int sm_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
         "{\"game\":\"sm\",\"seed\":\"%d\",\"sm\":{%s},"
         "\"mapMode\":\"%s\",\"saveStates\":%s,\"rewind\":%s,\"defaultRules\":%s,\"screenFilter\":\"%s\",\"screenShape\":\"%s\",\"samusSprite\":\"%s\","
         "\"linkSprite\":\"\",\"helpMode\":\"none\",\"helpCount\":0,\"routeHelps\":\"%s\",\"routeCount\":%d,\"plando\":\"\",\"musicPackage\":\"\",\"lightDarkRooms\":false,\"nerfedCharge\":false,"
-        "\"quickMorph\":%s,\"showReachable\":false,\"showFixedKeys\":false,\"diff\":[",
+        "\"quickMorph\":%s,\"showReachable\":false,\"showFixedKeys\":false,%s\"diff\":[",
         u->value[O_SEED] ? u->value[O_SEED] : seed_if_random, gen,
         u->value[O_MAP] && !mr ? "discovered" : "all", u->value[O_SAVES] ? "true" : "false", u->value[O_REWIND] ? "true" : "false",
-        ui_is_default(u) ? "true" : "false", FILTER[u->value[O_FILTER]], SHAPE[u->value[O_SHAPE]], samus, route, u->value[O_HELPS], u->value[O_MORPH] && !mr ? "true" : "false");
+        ui_is_default(u) ? "true" : "false", FILTER[u->value[O_FILTER]], SHAPE[u->value[O_SHAPE]], samus, route, u->value[O_HELPS], u->value[O_MORPH] && !mr ? "true" : "false", redux_json(u, rx, sizeof rx));
     for (int i = O_SM0, first = 1; i < O_Z30 && n < (int)cap; i++) {   /* "Label: value" for the run's info screen */
         if (ui_opt_hidden(u, i) || (i == O_SM0 + O_SMGEN && !mr)) continue;
         char v[44];
@@ -403,7 +434,7 @@ static int z3_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
 {
     static const char *const FILTER[] = {"sharp", "smooth", "crt", "lcd"};
     static const char *const SHAPE[] = {"original", "wide", "pixel"};
-    char link[32] = "";
+    char link[32] = "", rx[96];
     int li = u->value[O_LINK];
     if (li > 0 && li < u->sprite_count[0]) snprintf(link, sizeof link, "%s", u->sprites[0][li]);
     int n = snprintf(out, cap, "{\"game\":\"z3\",\"seed\":\"%d\",\"z3\":{", u->value[O_SEED] ? u->value[O_SEED] : seed_if_random);
@@ -422,9 +453,9 @@ static int z3_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
     if (n < (int)cap) n += snprintf(out + n, cap - n,
         "},\"mapMode\":\"%s\",\"saveStates\":%s,\"rewind\":%s,\"defaultRules\":%s,\"screenFilter\":\"%s\",\"screenShape\":\"%s\",\"linkSprite\":\"%s\","
         "\"samusSprite\":\"\",\"helpMode\":\"none\",\"helpCount\":0,\"plando\":\"\",\"musicPackage\":\"\",\"lightDarkRooms\":%s,\"nerfedCharge\":false,"
-        "\"quickMorph\":false,\"showReachable\":false,\"showFixedKeys\":false,\"diff\":[",
+        "\"quickMorph\":false,\"showReachable\":false,\"showFixedKeys\":false,%s\"diff\":[",
         u->value[O_MAP] ? "discovered" : "all", u->value[O_SAVES] ? "true" : "false", u->value[O_REWIND] ? "true" : "false",
-        ui_is_default(u) ? "true" : "false", FILTER[u->value[O_FILTER]], SHAPE[u->value[O_SHAPE]], link, u->value[O_DARK] ? "true" : "false");
+        ui_is_default(u) ? "true" : "false", FILTER[u->value[O_FILTER]], SHAPE[u->value[O_SHAPE]], link, u->value[O_DARK] ? "true" : "false", redux_json(u, rx, sizeof rx));
     for (int i = O_Z30, first = 1; i < UI_OPT_COUNT && n < (int)cap; i++) {   /* the world state, the goal and what was changed */
         if (i > O_Z30 + O_Z3GOAL && u->value[i] == UI_OPTS[i].def) continue;
         char v[44];
@@ -447,7 +478,7 @@ int ui_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, size_t c
     static const char *const SHAPE[] = {"original", "wide", "pixel"};
     static const char *const HELP[] = {"all", "limited", "none"};
     static const char *const MODE[] = {"Vanilla", "AllDungeons", "SpazerHunt"};
-    SmzSettings s; SmzPatchCfg pc; char link[32], samus[32], plando[32], music[32];
+    SmzSettings s; SmzPatchCfg pc; char link[32], samus[32], plando[32], music[32], rx[96];
     ui_settings(u, seed_if_random, &s, &pc, link, samus);
     {   /* "" keeps the game's music, "*" draws from every package, anything else is a package folder */
         int m = u->value[O_MUSIC];
@@ -459,10 +490,10 @@ int ui_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, size_t c
     int n = snprintf(out, cap,
         "{\"seed\":\"%d\",\"keysanity\":\"%s\",\"itemPlacement\":\"%s\",\"gameMode\":\"%s\",\"ganonCrystals\":%d,"
         "\"ganonsTowerCrystals\":%d,\"tourianBosses\":%d,\"pyramidHole\":\"%s\",\"tourianBossDoor\":\"%s\","
-        "\"mapMode\":\"%s\",\"lightDarkRooms\":%s,\"nerfedCharge\":%s,\"saveStates\":%s,\"quickMorph\":%s,\"musicPackage\":\"%s\",\"defaultRules\":%s,\"screenFilter\":\"%s\",\"screenShape\":\"%s\",\"helpMode\":\"%s\",\"helpCount\":%d,\"linkSprite\":\"%s\",\"samusSprite\":\"%s\",\"plando\":\"%s\",\"etecoonsJingle\":%d,\"showReachable\":%s,\"showFixedKeys\":%s,\"rewind\":%s,",
+        "\"mapMode\":\"%s\",\"lightDarkRooms\":%s,\"nerfedCharge\":%s,\"saveStates\":%s,\"quickMorph\":%s,\"musicPackage\":\"%s\",\"defaultRules\":%s,\"screenFilter\":\"%s\",\"screenShape\":\"%s\",\"helpMode\":\"%s\",\"helpCount\":%d,\"linkSprite\":\"%s\",\"samusSprite\":\"%s\",\"plando\":\"%s\",\"etecoonsJingle\":%d,\"showReachable\":%s,\"showFixedKeys\":%s,\"rewind\":%s,%s",
         s.seed, KEYS[s.keysanity], PLACE[s.placement_rule], MODE[s.game_mode], s.ganon_crystals, s.gt_crystals, s.tourian_bosses,
         pc.pyramid_open ? "Open" : "Closed", pc.tourian_door_open ? "Open" : "Closed",
-        u->value[O_MAP] ? "discovered" : "all", u->value[O_DARK] ? "true" : "false", u->value[O_NERF] ? "true" : "false", u->value[O_SAVES] ? "true" : "false", u->value[O_MORPH] ? "true" : "false", music, ui_is_default(u) ? "true" : "false", FILTER[u->value[O_FILTER]], SHAPE[u->value[O_SHAPE]], HELP[u->value[O_HELP]], u->value[O_HELPS], link, samus, g_plando_loaded ? plando : "", u->value[O_JINGLE], u->value[O_REACH] ? "true" : "false", u->value[O_FKEYS] ? "true" : "false", u->value[O_REWIND] ? "true" : "false");
+        u->value[O_MAP] ? "discovered" : "all", u->value[O_DARK] ? "true" : "false", u->value[O_NERF] ? "true" : "false", u->value[O_SAVES] ? "true" : "false", u->value[O_MORPH] ? "true" : "false", music, ui_is_default(u) ? "true" : "false", FILTER[u->value[O_FILTER]], SHAPE[u->value[O_SHAPE]], HELP[u->value[O_HELP]], u->value[O_HELPS], link, samus, g_plando_loaded ? plando : "", u->value[O_JINGLE], u->value[O_REACH] ? "true" : "false", u->value[O_FKEYS] ? "true" : "false", u->value[O_REWIND] ? "true" : "false", redux_json(u, rx, sizeof rx));
     /* options that differ from the defaults, as "Label: value" lines for the run's info on the bottom screen */
     n += snprintf(out + n, n < (int)cap ? cap - n : 0, "\"diff\":[");
     for (int i = 0, first = 1; i < UI_OPT_COUNT && n < (int)cap; i++) {
