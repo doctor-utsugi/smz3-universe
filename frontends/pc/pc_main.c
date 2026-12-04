@@ -4282,16 +4282,16 @@ int main(int argc, char **argv)
     int top = 0, bottom = 1, dual = dual_displays(settings_screens_saved(), &top, &bottom);
     SDL_Rect tb;
     if (dual && SDL_GetDisplayBounds(top, &tb) == 0)
-        win = SDL_CreateWindow("SMZ3", SDL_WINDOWPOS_CENTERED_DISPLAY(top), SDL_WINDOWPOS_CENTERED_DISPLAY(top), tb.w, tb.h, SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_ALLOW_HIGHDPI);
+        win = SDL_CreateWindow("SMZ3 Universe", SDL_WINDOWPOS_CENTERED_DISPLAY(top), SDL_WINDOWPOS_CENTERED_DISPLAY(top), tb.w, tb.h, SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_ALLOW_HIGHDPI);
     else
-        win = SDL_CreateWindow("SMZ3", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, win_w0, win_h0, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+        win = SDL_CreateWindow("SMZ3 Universe", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, win_w0, win_h0, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : NULL;
     if (!ren && win) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
     if (!ren) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     gfx_init(ren);
     SDL_Rect bb;
     if (dual && SDL_GetDisplayBounds(bottom, &bb) == 0) {
-        win2 = SDL_CreateWindow("SMZ3 tracker", SDL_WINDOWPOS_CENTERED_DISPLAY(bottom), SDL_WINDOWPOS_CENTERED_DISPLAY(bottom), bb.w, bb.h, SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_ALLOW_HIGHDPI);
+        win2 = SDL_CreateWindow("SMZ3 Universe tracker", SDL_WINDOWPOS_CENTERED_DISPLAY(bottom), SDL_WINDOWPOS_CENTERED_DISPLAY(bottom), bb.w, bb.h, SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_ALLOW_HIGHDPI);
         ren2 = win2 ? SDL_CreateRenderer(win2, -1, SDL_RENDERER_ACCELERATED) : NULL;
         if (!ren2 && win2) ren2 = SDL_CreateRenderer(win2, -1, SDL_RENDERER_SOFTWARE);
         if (!ren2 && win2) { SDL_DestroyWindow(win2); win2 = NULL; }   /* no second renderer here: one window, as on a PC */

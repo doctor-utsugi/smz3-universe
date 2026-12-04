@@ -31,7 +31,7 @@ PY
 cat > "$W/AppDir/usr/share/applications/smz3.desktop" <<'DESK'
 [Desktop Entry]
 Type=Application
-Name=SMZ3
+Name=SMZ3 Universe
 Comment=Super Metroid and A Link to the Past randomizer with a built-in tracker
 Exec=smz3
 Icon=smz3
