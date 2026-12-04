@@ -94,11 +94,11 @@ $(OUT)/libsnes9x.a: $(S9X)/libretro/libretro.cpp
 	cd $(S9X) && ar rcs $(OUT)/libsnes9x.a $$(find . -name '*.o' ! -name 'compat_*snprintf*' | sort)
 endif
 
-$(OUT)/ips_data.c: $(ROOT)/tools/gen_ips_c.py
+$(OUT)/ips_data.c: $(ROOT)/tools/gen_ips_c.py $(wildcard $(ROOT)/vendor/Lemuroid/lemuroid-app/src/main/assets/smz3/ips/*.ips)
 	mkdir -p $(OUT)
 	python3 $< $(ROOT)/vendor/Lemuroid/lemuroid-app/src/main/assets/smz3/ips $@
 
-$(OUT)/sm_ips_data.c: $(ROOT)/tools/gen_sm_ips_c.py $(ROOT)/patches/sm_randomizer.ips
+$(OUT)/sm_ips_data.c: $(ROOT)/tools/gen_sm_ips_c.py $(ROOT)/patches/sm_randomizer.ips $(ROOT)/patches/sm_unified_aim.ips
 	mkdir -p $(OUT)
 	python3 $< $(ROOT)/patches/sm_randomizer.ips $@
 

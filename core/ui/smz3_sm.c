@@ -224,7 +224,8 @@ static void set_seed(char *json, size_t cap, uint64_t seed)
 }
 int smz_sm_maprando_state(void) { return g_mr_state; }
 int smz_sm_is_maprando(const char *json) { return json && strstr(json, "\"generator\":\"maprando\"") != NULL; }
-const char *smz_sm_error(int rc) { return rc == SMZ_SM_ERR_MAPRANDO ? g_mr_error : rc == -6 ? "The Samus sprite is not valid" : NULL; }
+const char *smz_sm_error(int rc) { return rc == SMZ_SM_ERR_MAPRANDO ? g_mr_error : rc == -6 ? "The Samus sprite is not valid"
+    : rc == -7 ? "Quick morph does not fit this seed" : NULL; }
 
 /* A string field of a flat JSON object, "" when missing. */
 static void json_field(const char *json, const char *key, char *out, size_t cap)
@@ -298,6 +299,28 @@ static int mr_generate(char *json, size_t json_cap, const uint8_t *sm, uint8_t *
     return 0;
 }
 
+/* Quick morph on a classic seed: every byte the patch writes (but the header checksum) must still hold the original game's,
+ * so it never lands on something the randomizer changed. */
+static int quick_morph(uint8_t *rom, const uint8_t *sm)
+{
+    for (int pass = 0; pass < 2; pass++) {
+        size_t p = 5;
+        while (p + 3 <= SM_UNIFIED_AIM_IPS_LEN && memcmp(SM_UNIFIED_AIM_IPS + p, "EOF", 3)) {
+            const uint8_t *r = SM_UNIFIED_AIM_IPS + p;
+            size_t at = (size_t)r[0] << 16 | r[1] << 8 | r[2], n = (size_t)r[3] << 8 | r[4];
+            p += 5;
+            if (!n) return -7;   /* the patch has no run-length records */
+            if (at + n > SMZ_SM_BASE_SIZE) return -7;
+            if (at != 0x7FDC) {
+                if (!pass && memcmp(rom + at, sm + at, n)) return -7;
+                if (pass) memcpy(rom + at, SM_UNIFIED_AIM_IPS + p, n);
+            }
+            p += n;
+        }
+    }
+    return 0;
+}
+
 int smz_sm_generate(char *json, size_t json_cap, const uint8_t *sm, const uint8_t *samus_rdc, size_t samus_len,
                     uint8_t *rom_out, size_t cap)
 {
@@ -314,6 +337,7 @@ int smz_sm_generate(char *json, size_t json_cap, const uint8_t *sm, const uint8_
         if (rc) return rc;
         if (samus_rdc && sprite_apply(rom_out, samus_rdc, samus_len)) return -6;
         smz_sm_hash_text(rom_out, SMZ_SM_ROM_SIZE, words, sizeof words);
+        if (strstr(json, "\"quickMorph\":true") && quick_morph(rom_out, sm)) return -7;
     }
     smz_rom_sm_default_controls(rom_out, 0);   /* crate, server BPS or offline set: Map Rando's ROM gets it here too */
     const char *diff = strstr(json, "\"diff\":[");

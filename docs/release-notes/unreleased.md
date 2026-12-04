@@ -36,6 +36,10 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 
 ### All platforms
 
+- Quick morph works again in SMZ3 runs: the patch it needs was left out of the builds, so a run with it on could not be
+  made.
+- Super Metroid alone: Quick morph in the custom run options (classic seeds; Map Rando uses that spot of the game for its
+  own patches). It changes the controls only, so the run stays on the ladder.
 - Options > Auto run: in Super Metroid (in SMZ3 and alone) Samus runs without holding the run button, and holding it
   walks. It follows the run button set in the game's own controller settings, and is off by default.
 - A run whose online finish the server refuses (daily, monthly or weekly) no longer counts toward the Finish runs world

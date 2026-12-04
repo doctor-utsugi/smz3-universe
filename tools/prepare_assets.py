@@ -91,7 +91,7 @@ print(len(GOAL_ICONS) + 1, "goal icons copied")
 ips_src = root / "vendor/SMZ3Randomizer/src/TrackerCouncil.Smz3.SeedGenerator/FileData/IpsPatches"
 ips_dst = assets / "ips"
 ips_dst.mkdir(exist_ok=True)
-rom_c = (root / "core/gen/smz3_rom.c").read_text()
+rom_c = "".join((root / f).read_text() for f in ("core/gen/smz3_rom.c", "core/gen/smz3_generate.c"))   # the Cas list and the Quick morph patch
 names = ["zsm.ips"] + re.findall(r'"([^"]+\.ips)"', rom_c)
 for name in dict.fromkeys(names):
     shutil.copyfile(ips_src / name, ips_dst / name)

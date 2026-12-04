@@ -60,7 +60,8 @@ target_include_directories(smz3core PRIVATE ../../core ../../core/gen ../../core
 find_program(PYTHON3 python3 REQUIRED)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/sm_ips_data.c
     COMMAND ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/gen_sm_ips_c.py ${CMAKE_CURRENT_SOURCE_DIR}/../../patches/sm_randomizer.ips ${CMAKE_CURRENT_BINARY_DIR}/sm_ips_data.c
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/gen_sm_ips_c.py ${CMAKE_CURRENT_SOURCE_DIR}/../../patches/sm_randomizer.ips)
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/gen_sm_ips_c.py ${CMAKE_CURRENT_SOURCE_DIR}/../../patches/sm_randomizer.ips
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../patches/sm_unified_aim.ips)
 # and A Link to the Past's (z3randomizer)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/z3_ips_data.c
     COMMAND ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/z3/gen_z3_ips_c.py ${CMAKE_CURRENT_SOURCE_DIR}/../../patches/z3_base.ips ${CMAKE_CURRENT_BINARY_DIR}/z3_ips_data.c

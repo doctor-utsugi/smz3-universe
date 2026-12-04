@@ -9,6 +9,8 @@
 /* The base patch (patches/sm_randomizer.ips, built by tools/build_sm_ips.sh), embedded by tools/gen_sm_ips_c.py. */
 extern const uint8_t SM_BASE_IPS[];
 extern const size_t SM_BASE_IPS_LEN;
+extern const uint8_t SM_UNIFIED_AIM_IPS[];   /* Quick morph (SMZ3Randomizer UnifiedAim.ips), offsets of the Super Metroid ROM */
+extern const size_t SM_UNIFIED_AIM_IPS_LEN;
 
 /* Option table of the C# generator (tools/gen_sm_options.py): logic, goal, placement, race. */
 typedef struct { const char *key, *description; } SmOptValue;

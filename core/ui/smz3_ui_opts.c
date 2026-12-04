@@ -160,11 +160,11 @@ const char *const UI_TABS[LEVEL_ITEMS][24] = {
     {"ScreenFilter", "ScreenShape", "SaveStates", "Rewind", "ShowReachable", "ShowFixedKeys", "MusicPackage", NULL},
 };
 const char *const UI_TABS_SM[LEVEL_ITEMS][24] = {
-    {"SmGenerator", "SmLogic", "SmPlacement", "SmMrPreset", "SmMrSkill", "SaveStates", "Rewind", NULL},
+    {"SmGenerator", "SmLogic", "SmPlacement", "SmMrPreset", "SmMrSkill", "QuickMorph", "SaveStates", "Rewind", NULL},
     {"Seed", "SmGenerator", "SmLogic", "SmPlacement", "SmRace", "SmMrPreset", "SmMrSkill", "MapMode", NULL},
     {NULL},
     {NULL},
-    {"ScreenFilter", "ScreenShape", "SaveStates", "Rewind", NULL},
+    {"ScreenFilter", "ScreenShape", "QuickMorph", "SaveStates", "Rewind", NULL},
 };
 const char *const UI_TABS_Z3[LEVEL_ITEMS][24] = {
     {"Z3WorldState", "Z3Goal", "Z3Swords", "Z3DungeonItems", "Z3Placement", "LightDarkRooms", "SaveStates", "Rewind", NULL},
@@ -337,7 +337,7 @@ int ui_opt_hidden(const SmzUi *u, int i)
     if (z3) return !(i == O_SEED || i == O_LINK || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND);
     if (mr && i == O_HELPS) return u->value[O_HELP] != 1;
     if (mr) return !(i == O_SEED || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_HELP);
-    if (sm) return !(i == O_SEED || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND);
+    if (sm) return !(i == O_SEED || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_MORPH);
     int mode = u->value[O_MODE];
     if (i == O_HELPS) return u->value[O_HELP] != 1;
     if (i == O_SPAZ_POOL || i == O_SPAZ_REQ) return mode != 2;
@@ -382,10 +382,10 @@ static int sm_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
         "{\"game\":\"sm\",\"seed\":\"%d\",\"sm\":{%s},"
         "\"mapMode\":\"%s\",\"saveStates\":%s,\"rewind\":%s,\"defaultRules\":%s,\"screenFilter\":\"%s\",\"screenShape\":\"%s\",\"samusSprite\":\"%s\","
         "\"linkSprite\":\"\",\"helpMode\":\"none\",\"helpCount\":0,\"routeHelps\":\"%s\",\"routeCount\":%d,\"plando\":\"\",\"musicPackage\":\"\",\"lightDarkRooms\":false,\"nerfedCharge\":false,"
-        "\"quickMorph\":false,\"showReachable\":false,\"showFixedKeys\":false,\"diff\":[",
+        "\"quickMorph\":%s,\"showReachable\":false,\"showFixedKeys\":false,\"diff\":[",
         u->value[O_SEED] ? u->value[O_SEED] : seed_if_random, gen,
         u->value[O_MAP] && !mr ? "discovered" : "all", u->value[O_SAVES] ? "true" : "false", u->value[O_REWIND] ? "true" : "false",
-        ui_is_default(u) ? "true" : "false", FILTER[u->value[O_FILTER]], SHAPE[u->value[O_SHAPE]], samus, route, u->value[O_HELPS]);
+        ui_is_default(u) ? "true" : "false", FILTER[u->value[O_FILTER]], SHAPE[u->value[O_SHAPE]], samus, route, u->value[O_HELPS], u->value[O_MORPH] && !mr ? "true" : "false");
     for (int i = O_SM0, first = 1; i < O_Z30 && n < (int)cap; i++) {   /* "Label: value" for the run's info screen */
         if (ui_opt_hidden(u, i) || (i == O_SM0 + O_SMGEN && !mr)) continue;
         char v[44];
