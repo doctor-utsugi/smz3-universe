@@ -4108,10 +4108,10 @@ index 0000000..d7b5d18
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..64595be
+index 0000000..a74ae8c
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7448 @@
+@@ -0,0 +1,7451 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -7559,20 +7559,25 @@ index 0000000..64595be
 +    if (label) text(x0, y + 8, ink, label, HALIGN_CENTER, x1);
 +}
 +
-+// SAVE, LOAD and the fast forward toggle under the shortcut rows; greyed where the run allows none.
++// The bar's buttons from the left: SAVE, rewind, fast forward, LOAD (SAVE and LOAD apart, so one is not hit for the other).
++#define BAR_RW_X (SC_ROW_X + BAR_BTN_W + 3)
++#define BAR_FF_X (BAR_RW_X + BAR_RW_W + 3)
++#define BAR_LOAD_X (BAR_FF_X + BAR_FF_W + 3)
++
++// SAVE, LOAD, rewind and the fast forward toggle under the shortcut rows; greyed where the run allows none.
 +static void drawSaveBar(int y)
 +{
 +    const int BORDER = 0x2C4A5E, BACK = 0x0C1A24, INK = 0xE8ECF2, LIT = 0xFF9A1F, LIT_BACK = 0x3A2408;
-+    int x = SC_ROW_X, xf = SC_ROW_X + SC_ROW_W - BAR_FF_W, xr = xf - 3 - BAR_RW_W;
++    int xf = BAR_FF_X, xr = BAR_RW_X;
 +    bool noStates = smz3NoStates(), noFast = gChallenge;
 +    float g = noStates ? 0.35f : 1.0f;
-+    if (barNoteUntil && osGetTime() < barNoteUntil) {
++    if (barNoteUntil && osGetTime() < barNoteUntil) {   // the note over the whole bar for a moment
 +        int c = barNoteOk ? 0x4CC38A : theme.dim;
-+        barButton(x, xr - 3, y, c, BACK, c, barNote);
-+    } else {
-+        barButton(x, x + BAR_BTN_W, y, mixC(theme.bg, BORDER, g), mixC(theme.bg, BACK, g), mixC(theme.bg, INK, g), "SAVE");
-+        barButton(x + BAR_BTN_W + 3, xr - 3, y, mixC(theme.bg, BORDER, g), mixC(theme.bg, BACK, g), mixC(theme.bg, INK, g), "LOAD");
++        barButton(SC_ROW_X, SC_ROW_X + SC_ROW_W, y, c, BACK, c, barNote);
++        return;
 +    }
++    barButton(SC_ROW_X, SC_ROW_X + BAR_BTN_W, y, mixC(theme.bg, BORDER, g), mixC(theme.bg, BACK, g), mixC(theme.bg, INK, g), "SAVE");
++    barButton(BAR_LOAD_X, SC_ROW_X + SC_ROW_W, y, mixC(theme.bg, BORDER, g), mixC(theme.bg, BACK, g), mixC(theme.bg, INK, g), "LOAD");
 +    {   // rewind: two triangles pointing left, greyed where the run has no rewind
 +        float gr = gRewindRun ? 1.0f : 0.35f;
 +        int ink = mixC(theme.bg, INK, gr);
@@ -7599,13 +7604,11 @@ index 0000000..64595be
 +static bool barTap(int x, int y)
 +{
 +    if (barY < 0 || y < barY || y >= barY + SC_ROW_H || x < SC_ROW_X || x >= SC_ROW_X + SC_ROW_W) return false;
-+    int xf = SC_ROW_X + SC_ROW_W - BAR_FF_W, xr = xf - 3 - BAR_RW_W;
-+    if (x >= xf) {
-+        if (!gChallenge) ffToggle = !ffToggle;
-+    } else if (x >= xr) rewindAsk();
-+    else if (barNoteUntil && osGetTime() < barNoteUntil) return true;   // the note stands where SAVE and LOAD were: no button
++    if (barNoteUntil && osGetTime() < barNoteUntil) return true;   // the note covers the bar: no button
++    if (x >= BAR_LOAD_X) requestState(false);
++    else if (x >= BAR_FF_X && x < BAR_FF_X + BAR_FF_W) { if (!gChallenge) ffToggle = !ffToggle; }
++    else if (x >= BAR_RW_X && x < BAR_RW_X + BAR_RW_W) rewindAsk();
 +    else if (x < SC_ROW_X + BAR_BTN_W) requestState(true);
-+    else if (x >= SC_ROW_X + BAR_BTN_W + 3) requestState(false);
 +    dirty = true;
 +    return true;
 +}
