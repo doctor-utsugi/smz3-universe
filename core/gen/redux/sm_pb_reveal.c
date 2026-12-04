@@ -25,19 +25,19 @@ static const uint8_t code[] = {
     0x60,                   /* RTS */
 };
 
-int redux_sm_pb_reveal(uint8_t *rom, size_t len, int layout, const uint8_t *base)
+int redux_sm_pb_reveal(uint8_t *rom, size_t len, int layout)
 {
     if (layout == 1) return 0;
     if (layout != 0 && layout != 2) return -1;
     if (len < (layout == 0 ? 0x600000u : 0x300000u)) return -1;
     long c = lorom(0x84, CODE), cr = layout == 0 ? smz3_sm(c) : c;
     for (size_t i = 0; i < sizeof code; i++)
-        if (base[c + i] != 0xFF || rom[cr + i] != 0xFF) return -1;
+        if (rom[cr + i] != 0xFF) return -1;
     long hr[2];
     for (int k = 0; k < 2; k++) {
         long h = lorom(0x84, hooks[k]);
         hr[k] = layout == 0 ? smz3_sm(h) : h;
-        if (memcmp(base + h, cmp_bomb, 3) || memcmp(rom + hr[k], cmp_bomb, 3)) return -1;
+        if (memcmp(rom + hr[k], cmp_bomb, 3)) return -1;
     }
     for (int k = 0; k < 2; k++) {
         rom[hr[k]] = 0x20;  /* JSR $FFB0 */

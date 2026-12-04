@@ -7,6 +7,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - In the daily challenge the app no longer writes the attempt to the SD card once a minute while you play (each time
   it asked for the hints). The game's start and new hints are kept in memory and written with the run when the game
   stands still: the game menu, HOME, closing the lid, leaving and the finish.
+- A daily challenge ends no sooner than 5 minutes of play, as the server takes no shorter time (it ended from 3 minutes,
+  and a finish between 3 and 5 minutes was refused).
 
 ### PC, PortMaster and browser
 
@@ -43,6 +45,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
   - A Link to the Past: B on the bird's map cancels the flute trip.
   - A Link to the Past: the Tempered and Golden Swords' spin attack hurts Mothula.
 - The new version notice in the menus says where to read what changed: smz3.com/new.
+- The daily challenge card in the runs list keeps the clock whole on a narrow screen ("Started - 3m 2" cut it).
+- A Link to the Past or Super Metroid run's info screen lists Quick morph and the Redux options when they are on.
 - The selected row in Options reads in white, so the Update row stays readable on its highlight.
 - Quick morph works again in SMZ3 runs: the patch it needs was left out of the builds, so a run with it on could not be
   made.
@@ -55,5 +59,6 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - Co-op in A Link to the Past: an entrance opened with a bomb (the small house in Kakariko, the Mini Moldorm Cave and
   the others) is drawn whole again and lets you in. The co-op code redrew it each frame with the wrong tiles, which are
   wall in this version of the game.
-- Co-op in A Link to the Past: the bushes, rocks and the like a partner changes in the area you stand in are kept for
-  when you come back out of a house by this version's rules; the two tiles the game leaves out were the US version's.
+- Co-op in A Link to the Past: what a partner changes in the area you stand in (a bush lifted, a hole dug) is remembered
+  or forgotten when you go into a house the same way your own changes are; it used the US version's rules, which kept a
+  dug hole and cut grass.

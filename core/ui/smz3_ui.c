@@ -2357,6 +2357,11 @@ static void daily_row(SmzUi *u, int x, int y, int w)
         snprintf(s, sizeof s, "%s, ~%d min", d->difficulty[0] ? d->difficulty : "Open", d->est_min);   /* the estimate stays whole on a narrow card */
         if ((int)strlen(s) > room) snprintf(s, sizeof s, "~%d min", d->est_min);
     }
+    if (d->state == DAILY_STARTED && (int)strlen(s) > room) {   /* the clock stays whole: "Started" goes first */
+        const char *t = strstr(s, "-  ");
+        if (t) memmove(s, t + 3, strlen(t + 3) + 1);
+        if ((int)strlen(s) > room && (t = strstr(s, " on the clock"))) s[t - s] = 0;
+    }
     if (d->state == DAILY_DONE && (int)strlen(s) > room) {   /* the time stays whole: "Finished in" goes first */
         long long secs = d->time_ms / 1000;
         snprintf(s, sizeof s, "%lld:%02lld:%02lld", secs / 3600, secs / 60 % 60, secs % 60);

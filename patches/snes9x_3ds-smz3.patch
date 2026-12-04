@@ -4031,7 +4031,7 @@ index 0000000..abd1cc7
 +}
 diff --git a/source/smz3online.h b/source/smz3online.h
 new file mode 100644
-index 0000000..f7f9d2e
+index 0000000..95886cc
 --- /dev/null
 +++ b/source/smz3online.h
 @@ -0,0 +1,159 @@
@@ -4116,7 +4116,7 @@ index 0000000..f7f9d2e
 +// The daily challenge (docs/DAILY.md). Its attempt's run lives in slot SMZ_DAILY_SLOT, never listed with the others; the attempt
 +// itself in online/daily.txt. Times are ms since 1970 on the console clock; the server's "now" corrects a wrong clock.
 +#define SMZ_DAILY_SLOT 32
-+#define SMZ_DAILY_MIN_MS (3 * 60 * 1000)   // the shortest daily time the server takes (server/ladder/daily.js MIN_MS)
++#define SMZ_DAILY_MIN_MS (5 * 60 * 1000)   // the shortest daily time the server takes (server/ladder/daily.js MIN_MS)
 +int64_t smzDailyNowMs(void);
 +// /api/daily on a thread; Take returns 1 with a new answer in d, 2 when the request failed, 0 while nothing came.
 +void smzDailyRequestInfo(void);

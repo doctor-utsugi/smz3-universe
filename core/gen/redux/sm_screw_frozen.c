@@ -33,12 +33,12 @@ static const uint8_t code[] = {
     0x4C, 0x27, 0xAA,       /* resume: JMP $AA27 */
 };
 
-static int same(const uint8_t *rom, long at, const uint8_t *base, long o, size_t n)
-{
-    return memcmp(rom + at, base + o, n) == 0;
-}
+/* The original game's bytes at the hook ($A0:AA24) and at the code it returns to ($A0:AABF); the free space is all $FF.
+ * Kept here rather than read from the base ROM, which the 3DS frees before the patches run. */
+static const uint8_t orig_hook[] = { 0xAD, 0x02, 0x0B, 0x29, 0x03, 0x00 };
+static const uint8_t orig_miss[] = { 0xEE, 0xAA, 0x17 };
 
-int redux_sm_screw_frozen(uint8_t *rom, size_t len, int layout, const uint8_t *base)
+int redux_sm_screw_frozen(uint8_t *rom, size_t len, int layout)
 {
     if (layout == 1) return 0;
     if (layout != 0 && layout != 2) return -1;
@@ -47,10 +47,9 @@ int redux_sm_screw_frozen(uint8_t *rom, size_t len, int layout, const uint8_t *b
     long hr = layout == 0 ? smz3_sm(h) : h, cr = layout == 0 ? smz3_sm(c) : c;
     long mr = layout == 0 ? smz3_sm(miss) : miss;
     /* The hook, the code we jump back to and the free space must all still be the original game's. */
-    if (!same(rom, hr, base, h, 6) || !same(rom, mr, base, miss, 3) || !same(rom, cr, base, c, sizeof code))
-        return -1;
+    if (memcmp(rom + hr, orig_hook, sizeof orig_hook) || memcmp(rom + mr, orig_miss, sizeof orig_miss)) return -1;
     for (size_t i = 0; i < sizeof code; i++)
-        if (base[c + i] != 0xFF) return -1;
+        if (rom[cr + i] != 0xFF) return -1;
     memcpy(rom + hr, hook, sizeof hook);
     memcpy(rom + cr, code, sizeof code);
     return 0;

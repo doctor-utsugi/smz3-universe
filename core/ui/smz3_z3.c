@@ -115,7 +115,7 @@ int smz_z3_generate(char *json, size_t json_cap, const uint8_t *z3, const uint8_
     }
     int redux = (strstr(json, "\"fluteCancel\":true") ? SMZ_REDUX_FLUTE : 0) | (strstr(json, "\"mothulaSword\":true") ? SMZ_REDUX_MOTHULA : 0);
     if (redux) {
-        if (smz_redux_apply(rom_out, SMZ_Z3_ROM_SIZE, 1, redux, NULL, z3)) return SMZ_Z3_ERR_REDUX;
+        if (smz_redux_apply(rom_out, SMZ_Z3_ROM_SIZE, 1, redux, z3)) return SMZ_Z3_ERR_REDUX;
         z3_rom_update_checksum(rom_out);
     }
     char words[96], add[128];

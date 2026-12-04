@@ -340,7 +340,7 @@ int smz_sm_generate(char *json, size_t json_cap, const uint8_t *sm, const uint8_
         smz_sm_hash_text(rom_out, SMZ_SM_ROM_SIZE, words, sizeof words);
         if (strstr(json, "\"quickMorph\":true") && quick_morph(rom_out, sm)) return -7;
         int redux = (strstr(json, "\"screwFrozen\":true") ? SMZ_REDUX_SCREW : 0) | (strstr(json, "\"pbReveal\":true") ? SMZ_REDUX_PBREVEAL : 0);
-        if (smz_redux_apply(rom_out, SMZ_SM_ROM_SIZE, 2, redux, sm, NULL)) return -8;
+        if (smz_redux_apply(rom_out, SMZ_SM_ROM_SIZE, 2, redux, NULL)) return -8;
     }
     smz_rom_sm_default_controls(rom_out, 0);   /* crate, server BPS or offline set: Map Rando's ROM gets it here too */
     const char *diff = strstr(json, "\"diff\":[");

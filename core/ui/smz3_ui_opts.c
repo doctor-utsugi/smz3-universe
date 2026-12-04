@@ -390,6 +390,20 @@ static void redux_parse(SmzUi *u, const char *json)
     u->value[O_MOTH] = strstr(json, "\"mothulaSword\":true") != NULL;
 }
 
+/* The options a single game shares with SMZ3 (Quick morph, the Redux ones) go in its "diff" when changed, as SMZ3's do. */
+static int shared_diff(const SmzUi *u, const int *opts, int count, int first, char *out, size_t cap, int n)
+{
+    for (int k = 0; k < count && n < (int)cap; k++) {
+        int i = opts[k];
+        if (ui_opt_hidden(u, i) || u->value[i] == UI_OPTS[i].def) continue;
+        char v[44];
+        ui_value_text(u, i, v, sizeof v);
+        n += snprintf(out + n, cap - n, "%s\"%s: %s\"", first ? "" : ",", UI_OPTS[i].label, v);
+        first = 0;
+    }
+    return n;
+}
+
 /* Super Metroid alone: its generator's options in "sm", then the keys the hosts read for every run (the SMZ3-only aids off). */
 static int sm_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, size_t cap)
 {
@@ -417,13 +431,16 @@ static int sm_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
         u->value[O_SEED] ? u->value[O_SEED] : seed_if_random, gen,
         u->value[O_MAP] && !mr ? "discovered" : "all", u->value[O_SAVES] ? "true" : "false", u->value[O_REWIND] ? "true" : "false",
         ui_is_default(u) ? "true" : "false", FILTER[u->value[O_FILTER]], SHAPE[u->value[O_SHAPE]], samus, route, u->value[O_HELPS], u->value[O_MORPH] && !mr ? "true" : "false", redux_json(u, rx, sizeof rx));
-    for (int i = O_SM0, first = 1; i < O_Z30 && n < (int)cap; i++) {   /* "Label: value" for the run's info screen */
+    int first = 1;
+    for (int i = O_SM0; i < O_Z30 && n < (int)cap; i++) {   /* "Label: value" for the run's info screen */
         if (ui_opt_hidden(u, i) || (i == O_SM0 + O_SMGEN && !mr)) continue;
         char v[44];
         ui_value_text(u, i, v, sizeof v);
         n += snprintf(out + n, cap - n, "%s\"%s: %s\"", first ? "" : ",", UI_OPTS[i].label, v);
         first = 0;
     }
+    static const int SHARED[] = {O_MORPH, O_SCREW, O_PBREV};
+    n = shared_diff(u, SHARED, 3, first, out, cap, n);
     if (n < (int)cap) n += snprintf(out + n, cap - n, "]}");
     return n < (int)cap ? n : -1;
 }
@@ -456,13 +473,16 @@ static int z3_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
         "\"quickMorph\":false,\"showReachable\":false,\"showFixedKeys\":false,%s\"diff\":[",
         u->value[O_MAP] ? "discovered" : "all", u->value[O_SAVES] ? "true" : "false", u->value[O_REWIND] ? "true" : "false",
         ui_is_default(u) ? "true" : "false", FILTER[u->value[O_FILTER]], SHAPE[u->value[O_SHAPE]], link, u->value[O_DARK] ? "true" : "false", redux_json(u, rx, sizeof rx));
-    for (int i = O_Z30, first = 1; i < UI_OPT_COUNT && n < (int)cap; i++) {   /* the world state, the goal and what was changed */
+    int first = 1;
+    for (int i = O_Z30; i < UI_OPT_COUNT && n < (int)cap; i++) {   /* the world state, the goal and what was changed */
         if (i > O_Z30 + O_Z3GOAL && u->value[i] == UI_OPTS[i].def) continue;
         char v[44];
         ui_value_text(u, i, v, sizeof v);
         n += snprintf(out + n, cap - n, "%s\"%s: %s\"", first ? "" : ",", UI_OPTS[i].label, v);
         first = 0;
     }
+    static const int SHARED[] = {O_FLUTE, O_MOTH};
+    n = shared_diff(u, SHARED, 2, first, out, cap, n);
     if (n < (int)cap) n += snprintf(out + n, cap - n, "]}");
     return n < (int)cap ? n : -1;
 }
