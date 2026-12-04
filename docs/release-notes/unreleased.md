@@ -9,3 +9,7 @@ Changes on main since v0.18.0, for the next release's notes. Not built or tested
   and the debug files are looked for only on a console set up for debugging. Each read waited for the run's file being
   written in the background, which on a slow card could bring back a stutter every ten seconds; on a fast card it was a
   frame a little over the limit once a second.
+- Fixed the app crashing when it closed (from the HOME menu, for instance) after the game menu had been opened, in a
+  run with save states on a New 3DS. Since the co-op options came in, the game menu had more rows than it kept room
+  for, and the extra rows overwrote memory the app needed when it closed. The same overwrite could crash it on
+  opening that menu.

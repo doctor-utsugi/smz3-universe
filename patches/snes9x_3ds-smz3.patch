@@ -4108,10 +4108,10 @@ index 0000000..d7b5d18
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..e00d71c
+index 0000000..0aafad2
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7459 @@
+@@ -0,0 +1,7461 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -11109,7 +11109,7 @@ index 0000000..e00d71c
 +// rows, the amber cursor, the button legend) on the top screen. The bottom screen keeps the tracker and passes touches up.
 +
 +enum { PM_RESUME, PM_SAVE, PM_LOAD, PM_PAUSE, PM_OVERLAY, PM_RUNS, PM_RESTART, PM_MUTE, PM_SCREEN, PM_COLOURS, PM_ROW0, PM_ROW1, PM_BAR, PM_CONFIRM, PM_WGOALS,
-+       PM_CO_TUNIC, PM_CO_LABEL, PM_CO_NAMES, PM_CO_SOUNDS, PM_BUTTONS, PM_BTN, PM_ACT };
++       PM_CO_TUNIC, PM_CO_LABEL, PM_CO_NAMES, PM_CO_SOUNDS, PM_BUTTONS, PM_BTN, PM_ACT, PM_COUNT };
 +
 +// The co-op options: this player's tunic (SMZ_TUNIC_NAMES) and name as the partners see them, the partners' names and sounds.
 +#define COOP_LOOK_FILE SMZ_DIR "/coop_look.txt"
@@ -11139,6 +11139,8 @@ index 0000000..e00d71c
 +#define PM_ROW_H 22
 +static const char *pmHeading = "SMZ3  -  Game menu";
 +
++// rows holds PM_COUNT: each row comes once at most. A fixed 16 overflowed once the co-op rows came in (18 on a New 3DS
++// with save states), over the registers the caller had saved, and the app crashed when it closed.
 +static int pauseRows(PauseRow *rows)
 +{
 +    int n = 0;
@@ -11456,7 +11458,7 @@ index 0000000..e00d71c
 +
 +int smz3PauseMenu(void)
 +{
-+    PauseRow rows[16];
++    PauseRow rows[PM_COUNT];
 +    int n = pauseRows(rows), cursor = 0, scroll = 0, slot = settings3DS.CurrentSaveSlot;   // it opens on Resume, as on the Thor
 +    for (int i = 0; i < n && pmReturnTo >= 0; i++) if (rows[i].id == pmReturnTo) cursor = i;   // back from the picture screen: on its row
 +    pmReturnTo = -1;
