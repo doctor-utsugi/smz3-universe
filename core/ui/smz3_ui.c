@@ -3002,7 +3002,7 @@ void ui_draw(SmzUi *u)
             text(u, x + w / 2, y + h * 2 / 3 + 16, C_DIM, 1, u->game_state[g] == UI_GAME_SOON ? "Coming soon" : u->game_state[g] == UI_GAME_NO_ROM ? "ROM missing" : GAME_LINES[g]);
         }
         if (u->notice[0]) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, u->notice);
-        else if (u->update[0]) { snprintf(buf, sizeof buf, "%s is out: Options > Update", u->update); text(u, UI_W / 2, UI_H - 30, C_GOLD, 1, buf); }
+        else if (u->update[0]) { snprintf(buf, sizeof buf, "%s is out. See changes in smz3.com/new", u->update); text(u, UI_W / 2, UI_H - 30, C_GOLD, 1, buf); }
         legend(u, "Left Right Turn  A Choose");
         site_mark(u);
         break;
@@ -3021,7 +3021,7 @@ void ui_draw(SmzUi *u)
             if (off) text(u, UI_W - 32, y + h / 2 - 6, C_DIM, 2, "Offline");
         }
         if (u->notice[0]) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, u->notice);
-        else if (u->update[0]) { snprintf(buf, sizeof buf, "%s is out: Options > Update", u->update); text(u, UI_W / 2, UI_H - 30, C_GOLD, 1, buf); }
+        else if (u->update[0]) { snprintf(buf, sizeof buf, "%s is out. See changes in smz3.com/new", u->update); text(u, UI_W / 2, UI_H - 30, C_GOLD, 1, buf); }
         legend(u, "A Choose  B Games");
         break;
     }
