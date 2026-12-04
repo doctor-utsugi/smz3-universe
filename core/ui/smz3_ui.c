@@ -3117,7 +3117,8 @@ void ui_draw(SmzUi *u)
             int y = 36 + r * pitch, bit = OPTION_ROWS[kind[r]].bit;
             rect(u, 8, y, UI_W - 16, pitch - 6, r == u->options_cursor ? C_SEL : C_PANEL);
             hit(u, H_OPTION, r, 8, y, UI_W - 16, pitch - 6);
-            text(u, 18, y + (pitch - 18) / 2, bit == -1 ? C_GOLD : C_TEXT, 0, OPTION_ROWS[kind[r]].name);
+            int sel = r == u->options_cursor;   /* the selected row reads in white on its highlight */
+            text(u, 18, y + (pitch - 18) / 2, bit == -1 && !sel ? C_GOLD : C_TEXT, 0, OPTION_ROWS[kind[r]].name);
             const char *d = OPTION_ROWS[kind[r]].desc;
             if (!bit && u->player[0]) { snprintf(buf, sizeof buf, "%s %s", u->player, u->country); d = buf; }
             if (bit == -1) { snprintf(buf, sizeof buf, u->update_install ? "install %s" : "%s is out", u->update); d = buf; }
@@ -3126,7 +3127,7 @@ void ui_draw(SmzUi *u)
             if (bit == UI_OPT_AUTORUN) d = u->auto_run ? "on, Super Metroid" : "off";
             if (bit == UI_OPT_MAPRANDO) d = u->mr_where == UI_MR_DEVICE ? "built here" : u->mr_where == UI_MR_SERVER ? "from the server" : "automatic";
             if (bit == -3) d = u->cloud.state == UI_CLOUD_IN ? u->cloud.user : "off";
-            text(u, UI_W - 18, y + (pitch - 18) / 2, C_DIM, 2, d);
+            text(u, UI_W - 18, y + (pitch - 18) / 2, sel ? C_TEXT : C_DIM, 2, d);
         }
         if (u->notice[0]) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, u->notice);
         legend(u, "A Choose  B Back");

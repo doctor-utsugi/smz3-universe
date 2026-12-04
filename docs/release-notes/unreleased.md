@@ -43,6 +43,7 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
   - A Link to the Past: B on the bird's map cancels the flute trip.
   - A Link to the Past: the Tempered and Golden Swords' spin attack hurts Mothula.
 - The new version notice in the menus says where to read what changed: smz3.com/new.
+- The selected row in Options reads in white, so the Update row stays readable on its highlight.
 - Quick morph works again in SMZ3 runs: the patch it needs was left out of the builds, so a run with it on could not be
   made.
 - Super Metroid alone: Quick morph in the custom run options (classic seeds; Map Rando uses that spot of the game for its
