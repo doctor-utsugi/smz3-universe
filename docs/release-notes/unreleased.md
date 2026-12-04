@@ -1,1 +1,21 @@
 Changes on main since v0.18.2, for the next release's notes. Not built or tested together yet.
+
+### 3DS
+
+- In the daily challenge the app no longer writes the attempt to the SD card once a minute while you play (each time
+  it asked for the hints). The game's start and new hints are kept in memory and written with the run when the game
+  stands still: the game menu, HOME, closing the lid, leaving and the finish.
+
+### PC, PortMaster and browser
+
+- In the daily challenge the attempt is no longer written to disk when a hint arrives or when the game starts; it is
+  written with the run when the game stands still, on leaving and at the finish.
+- In an online run the game no longer looks on disk for the run's token once a minute after it has found it.
+
+### Android
+
+- In the daily challenge the app no longer writes the attempt to storage once a minute while you play (each time it
+  asked for the hints) or when the game starts; it is written with the run at the game menu, in the background, on
+  leaving and at the finish.
+- While a game is played, the menu underneath no longer asks for the monthly and weekly seeds every minute and writes
+  them to storage, and no longer reads the daily challenge's files each second; it does so again when it comes back.

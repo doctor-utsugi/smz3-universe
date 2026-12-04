@@ -2116,10 +2116,10 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..5662c4c
+index 0000000..860dfac
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,1850 @@
+@@ -0,0 +1,1849 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
@@ -3021,7 +3021,6 @@ index 0000000..5662c4c
 +    bool ok = gHintState == 2;
 +    if (ok) { *r = gHintRun; gHintState = 0; }
 +    LightLock_Unlock(&gLock);
-+    if (ok) smzDailySave(r);
 +    return ok;
 +}
 +
@@ -4133,10 +4132,10 @@ index 0000000..d7b5d18
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..a220587
+index 0000000..8e56295
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7442 @@
+@@ -0,0 +1,7449 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -4343,8 +4342,11 @@ index 0000000..a220587
 +    t->data = copy; t->len = len;
 +}
 +
++static void dailyFlush();
++
 +static void runFlush()
 +{
++    dailyFlush();
 +    if (pendRunPath[0]) smz_run_save(pendRunPath, &pendRun);
 +    pendRunPath[0] = 0;
 +    for (PendText &t : pendTexts) {
@@ -6526,6 +6528,8 @@ index 0000000..a220587
 +static long smz3StallEmu;   // the emulation's part of the frame, for the stall log
 +static bool discoveredOnly = false;
 +static SmzDailyRun dr;   // the daily challenge's attempt when the daily slot is played
++static bool dailyDirty;   // dr changed in play (the game's start, new hints): written with the run when the game stands still
++static void dailyFlush() { if (dailyDirty) { smzDailySave(&dr); dailyDirty = false; } }
 +static bool daily = false;
 +static int64_t dailyDoneMs = 0, newHintUntil = 0, playersNoteUntil = 0;   // the strip shows a new hint, or who else is on the daily, for a while
 +// The window's chat while the daily is played, shown with the race's CHAT tab (rg keeps the typing, the mutes and chat off).
@@ -10525,6 +10529,7 @@ index 0000000..a220587
 +        smz_proof_parse(&proof, pt ? pt : "");
 +        free(pt);
 +        daily = curSlot == SMZ_DAILY_SLOT && smzDailyLoad(&dr);
++        dailyDirty = false;
 +        deadBosses = smz_daily_prepared_bosses(r0.settings);
 +        dailyDoneMs = r0.game == 3 ? 1 : 0;   // finished before: its time was sent then
 +        smz_counters_load(&goalc, r0.goals);
@@ -10572,7 +10577,7 @@ index 0000000..a220587
 +    dungeonReadLive();
 +    raceTick();
 +    if (trk.game == 3 && !cardState) { cardBegin(); if (rg.on) cardState = 2; }   // a race has its own card; this screen shows the details
-+    if (daily && trk.started && smz_daily_note_began(&dr, smzDailyNowMs())) smzDailySave(&dr);   // the clock starts with the game, as in the ladder
++    if (daily && trk.started && smz_daily_note_began(&dr, smzDailyNowMs())) dailyDirty = true;   // the clock starts with the game, as in the ladder
 +    int online = curSlot >= 0 && !finishedBefore ? slotOnline : 0;   // a finished run played again sends nothing
 +    if ((online || ((daily || rg.on) && !finishedBefore)) && trk.started && smz_proof_note(&proof, trk.cleared, SMZ_TRK_MAX_LOCS, trk.base_ms + trk.pending_ms)) proofDirty = 1;
 +    // debug aid: SMZ_DIR/debug_token.txt asks for the run's token even before the game has started
@@ -10639,8 +10644,9 @@ index 0000000..a220587
 +        SmzDailyRun fresh;
 +        if (smzDailyTakeHints(&fresh)) {
 +            if (fresh.n_hints > dr.n_hints) newHintUntil = now + 15000;
-+            if (dr.began_at && !fresh.began_at) { fresh.began_at = dr.began_at; smzDailySave(&fresh); }   // set while the hints were on their way
++            if (dr.began_at && !fresh.began_at) fresh.began_at = dr.began_at;   // set while the hints were on their way
 +            dr = fresh;
++            dailyDirty = true;
 +        }
 +        bool playing = trk.game != 3 && !finishedBefore && now < dr.closes_at;
 +        if (playing && dr.next_hint_at > 0 && now >= dr.next_hint_at && now >= nextHintAsk) { nextHintAsk = now + 15000; smzDailyRequestHints(&dr); }

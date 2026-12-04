@@ -1216,10 +1216,10 @@ index b4a1df8..3811237 100644
      SYSTEMS(MainRoute.SYSTEMS, R.string.title_systems, Icons.Filled.VideogameAsset, Icons.Outlined.VideogameAsset),
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt
 new file mode 100644
-index 0000000..5875b34
+index 0000000..b1ebd3f
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,216 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -1322,6 +1322,7 @@ index 0000000..5875b34
 +    /** Keeps the attempt beside the new run and forgets what the slot had before. */
 +    fun begin(context: Context, a: DailyAttempt) {
 +        finishFile(context).delete(); resultFile(context).delete(); proofFile(context).delete()
++        synchronized(this) { pendingAttempt = null; beganHere = 0L }   // a new attempt: nothing of the last one's start
 +        save(context, a)
 +    }
 +
@@ -1339,9 +1340,18 @@ index 0000000..5875b34
 +        val j = runCatching { JSONObject(text) }.getOrNull() ?: return null
 +        val (hints, next) = hintsOf(j, System.currentTimeMillis() - j.optLong("now", System.currentTimeMillis()))
 +        playersOf(j)
-+        val began = maxOf(a.beganAt, attempt(context)?.beganAt ?: 0L)   // the game may have started while the hints were on their way
-+        return a.copy(hints = hints, nextHintAt = next, beganAt = began).also { save(context, it) }
++        val began = maxOf(a.beganAt, beganHere)   // the game may have started while the hints were on their way
++        return a.copy(hints = hints, nextHintAt = next, beganAt = began).also { keep(it) }
 +    }
++
++    /** The attempt as changed in play (the game's start, new hints), written by [flushAttempt] when the game stands still. */
++    @Volatile private var pendingAttempt: DailyAttempt? = null
++
++    @Synchronized
++    private fun keep(a: DailyAttempt) { pendingAttempt = a }
++
++    @Synchronized
++    fun flushAttempt(context: Context) { pendingAttempt?.let { save(context, it); pendingAttempt = null } }
 +
 +    /** The window's chat lines newer than [since] (GET /api/daily/chat, which also counts this device as playing now), its
 +     * player counts kept in [players]; null offline. Call off the main thread. */
@@ -1369,7 +1379,7 @@ index 0000000..5875b34
 +        val a = attempt(context)?.takeIf { it.beganAt == 0L } ?: return
 +        val now = System.currentTimeMillis()
 +        val began = if (now > a.startedAt && now - a.startedAt <= 10 * 60_000) now else a.startedAt
-+        save(context, a.copy(beganAt = began))
++        keep(a.copy(beganAt = began))
 +        beganHere = began
 +    }
 +
@@ -1483,10 +1493,10 @@ index 0000000..5004db1
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 new file mode 100644
-index 0000000..aa0c5c7
+index 0000000..c00e549
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
-@@ -0,0 +1,1350 @@
+@@ -0,0 +1,1353 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.graphics.Paint
@@ -1907,6 +1917,7 @@ index 0000000..aa0c5c7
 +    LaunchedEffect(Unit) {   // the monthly and weekly "Playing" counts of the game shown, fresh each minute
 +        while (true) {
 +            kotlinx.coroutines.delay(60_000)
++            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(1000); continue }   // under a game: no files written while it is played
 +            val game = RunStore.mode
 +            val m = when (game) { "sm" -> SMZ_MODE_SM; "z3" -> SMZ_MODE_Z3; else -> 0 }
 +            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1918,6 +1929,7 @@ index 0000000..aa0c5c7
 +    LaunchedEffect(Unit) {
 +        var next = 0L
 +        while (true) {
++            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(1000); continue }   // under a game: its files are not read each second
 +            if (System.currentTimeMillis() >= next || dailyAgain.getAndSet(false)) {
 +                next = System.currentTimeMillis() + 60_000
 +                Thread {
@@ -1951,6 +1963,7 @@ index 0000000..aa0c5c7
 +        var next = 0L
 +        var asked = ""
 +        while (true) {
++            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(1000); continue }
 +            val showing = Smz3Native.uiWorldShowing()
 +            if (showing && (!shown || System.currentTimeMillis() >= next || asked != RunStore.mode)) {   // at once for a game just entered
 +                next = System.currentTimeMillis() + 60_000
@@ -11059,10 +11072,10 @@ index 0000000..f2da9c3
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 new file mode 100644
-index 0000000..42dc240
+index 0000000..192e525
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
-@@ -0,0 +1,579 @@
+@@ -0,0 +1,580 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Presentation
@@ -11238,6 +11251,7 @@ index 0000000..42dc240
 +        pendingRecent?.let { (f, text) -> runCatching { f.writeText(text) }; pendingRecent = null }
 +        pendingDisc?.let { (f, text) -> runCatching { f.writeText(text) }; pendingDisc = null }
 +        OnlineLadder.flushProof(context)
++        com.swordfish.lemuroid.app.mobile.feature.runs.DailyChallenge.flushAttempt(context)
 +    }
 +
 +    fun loadGoalsAt(context: Context, index: Int) {

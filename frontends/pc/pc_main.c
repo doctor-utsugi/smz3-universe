@@ -2569,7 +2569,7 @@ static void play(int slot, int game_save_only)
     dungeon_view_init(&dv);
     if (getenv("SMZ3_DUNGEON")) { int dd = atoi(getenv("SMZ3_DUNGEON")); dungeon_step(&dv, NULL, dd - dv.d); }   /* test hook: open a dungeon picture */
     Uint64 freq = SDL_GetPerformanceFrequency(), next = SDL_GetPerformanceCounter(), last_tick = next, last_save = next;
-    int was_hold = 0, sram_dirty = 0;
+    int was_hold = 0, sram_dirty = 0, daily_dirty = 0;   /* daily_dirty: dr changed in play (the start, new hints), written with the run */
     g_flush = 0;
 #ifdef __EMSCRIPTEN__
     web_in_play(1);
@@ -2992,7 +2992,7 @@ static void play(int slot, int game_save_only)
                 const char *news_icon = NULL;
                 if (coop_notice(coop_news, sizeof coop_news, &news_icon)) { note(coop_news); g_note_icon = news_icon; }
                 if (trk.save_changed) sram_dirty = 1;
-                if (daily && trk.started && smz_daily_note_began(&dr, online_now_ms())) online_daily_save(&dr);   /* the clock starts with the game, as in the ladder */
+                if (daily && trk.started && smz_daily_note_began(&dr, online_now_ms())) daily_dirty = 1;   /* the clock starts with the game, as in the ladder */
                 if (rg.on && trk.started && ((trk.boss_mask & ~rg.bosses) || (trk.crystal_mask & 0x7F & ~rg.crystals))) {   /* news for the rivals */
                     static const char *const BOSS[4] = {"beat Kraid", "beat Phantoon", "beat Draygon", "beat Ridley"};
                     static const char *const PENDANT[4] = {"got the Green Pendant", "got the Blue Pendant", "got the Red Pendant", NULL};   /* ALttP's boss mask */
@@ -3034,6 +3034,7 @@ static void play(int slot, int game_save_only)
                         daily_queued = 1;
                         final_ms = online_now_ms() - smz_daily_clock_from(&dr);
                         save_proof(DAILY_SLOT, &proof);
+                        if (daily_dirty) { online_daily_save(&dr); daily_dirty = 0; }
                         online_daily_queue_finish(final_ms);
                         detach(flush_thread, NULL);
                     }
@@ -3068,7 +3069,7 @@ static void play(int slot, int game_save_only)
                 int64_t began = dr.began_at;   /* set while the hints were on their way */
                 dr = g_hint_run;
                 if (began) dr.began_at = began;
-                online_daily_save(&dr);
+                daily_dirty = 1;
                 g_hint_state = 0;
             }
             if (g_hint_state == 0 && dr.next_hint_at && wall >= dr.next_hint_at && SDL_GetTicks() >= next_hints && !finished) {
@@ -3116,6 +3117,7 @@ static void play(int slot, int game_save_only)
             if (fs && store_write(store_path("runs/slot%d.srm", slot + 1), fs, fl) == 0) sync_own(slot, SMZ_SYNC_SRM, fs, fl);
             sram_dirty = 0;
             if (proof_dirty) { save_proof(slot + 1, &proof); proof_dirty = 0; }
+            if (daily_dirty) { online_daily_save(&dr); daily_dirty = 0; }
             if (disc.dirty) {
                 char text[8192];
                 if (smz_disc_save(&disc, text, sizeof text) > 0) store_write(store_path("runs/slot%d.discovery", slot + 1), text, strlen(text));
@@ -3368,6 +3370,7 @@ static void play(int slot, int game_save_only)
     smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
     store_run_save(slot + 1, &run);
     if (proof_dirty) save_proof(slot + 1, &proof);
+    if (daily_dirty) online_daily_save(&dr);
     if (disc.dirty) {
         char text[8192];
         if (smz_disc_save(&disc, text, sizeof text) > 0) store_write(store_path("runs/slot%d.discovery", slot + 1), text, strlen(text));

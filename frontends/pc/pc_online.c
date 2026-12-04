@@ -252,11 +252,14 @@ int online_slot_kind(int slot)
     return k;
 }
 
+static char g_token_known[512];   /* the token file last found or written: asked once a minute in play, not looked for again */
+
 void online_mark_run(int slot, int online, int kind, const char *preset)
 {
     remove(store_path("runs/slot%d.preset", slot));
     if (online && kind == 1 && preset && *preset) store_write(store_path("runs/slot%d.preset", slot), preset, strlen(preset));
     remove(store_path("runs/slot%d.token", slot));
+    g_token_known[0] = 0;
     remove(store_path("runs/slot%d.finish", slot));
     remove(store_path("runs/slot%d.proof", slot));
     if (online) {
@@ -327,9 +330,12 @@ int online_weekly_days_left(void)
 
 int online_ensure_token(int slot)
 {
+    char tp[512];
+    snprintf(tp, sizeof tp, "%s", store_path("runs/slot%d.token", slot));
+    if (!strcmp(tp, g_token_known)) return 1;
     char *kind = read_text(store_path("runs/slot%d.online", slot));
     if (!kind) return 1;
-    if (access(store_path("runs/slot%d.token", slot), F_OK) == 0) { free(kind); return 1; }
+    if (access(tp, F_OK) == 0) { snprintf(g_token_known, sizeof g_token_known, "%s", tp); free(kind); return 1; }
     kind[strcspn(kind, "\r\n ")] = 0;
     char id[48], req[240], reply[1024], token[512], preset[40] = "";
     install_id(id);
@@ -338,7 +344,7 @@ int online_ensure_token(int slot)
     snprintf(req, sizeof req, "{\"install\":\"%s\",\"kind\":\"%s\"%s%s}", id, kind, game_field(), preset);
     free(kind);
     if (http("POST", "/api/start", req, reply, sizeof reply) != 200 || !json_str(reply, "token", token, sizeof token)) return 0;
-    store_write(store_path("runs/slot%d.token", slot), token, strlen(token));
+    if (store_write(tp, token, strlen(token)) == 0) snprintf(g_token_known, sizeof g_token_known, "%s", tp);
     return 1;
 }
 
@@ -452,6 +458,7 @@ static void flush_game(void)
                 remove(store_path("runs/slot%d.finish", slot));
                 remove(store_path("runs/slot%d.proof", slot));
                 remove(store_path("runs/slot%d.token", slot));
+                g_token_known[0] = 0;
             }
         }
         free(ft); free(tk);
