@@ -20,7 +20,8 @@ Only with the owner's yes for that version (CLAUDE.md). The steps, in order:
    every tagged version's notes, so the changelog at the end of Downloads gets the new version. Downloads relabel themselves: the page
    reads the tag from `/api/version` and points each button at that release's file, hiding a button whose file the
    release does not have.
-6. Browser version. `frontends/web/build.sh` from the tag, then `tools/web-deploy.sh` (with `SMZ3_WEB_HOST`).
+6. Browser version. `frontends/web/build.sh` from the tag, then `tools/web-deploy.sh` (with `SMZ3_WEB_HOST`). `smz3.wasm`
+   has no version in its URL, so purge `/play/`, `/play/index.html` and `/play/smz3.wasm` on Cloudflare afterwards.
 7. Check. On smz3.com: Downloads shows the new version and every button links a file of that release (the Apple
-   silicon one once step 3 is done); `/changelog` shows the new version first; `/play/` reports the new version. On a
+   silicon one once step 3 is done); `/changelog` shows the new version first; `/play/` reports the new version (`curl -s --compressed https://smz3.com/play/smz3.wasm | strings | grep v0.`). On a
    device, the in-app update offers the new version.
