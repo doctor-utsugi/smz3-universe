@@ -19,3 +19,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
   leaving and at the finish.
 - While a game is played, the menu underneath no longer asks for the monthly and weekly seeds every minute and writes
   them to storage, and no longer reads the daily challenge's files each second; it does so again when it comes back.
+
+### Browser
+
+- Safari: the game no longer drops to about 30 frames a second, with choppy sound, after the window has been on another
+  desktop or behind other windows.
