@@ -24,6 +24,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
   them to storage, and no longer reads the daily challenge's files each second; it does so again when it comes back.
 - An A Link to the Past or Super Metroid run on its own no longer counts the other game's checks from what its save
   holds; those checks went into the proof, and the server refused the run's online finish.
+- A run's proof no longer leaves out checks that a run of another game in the same slot number found earlier in the
+  session; the server could refuse that run's online finish.
 
 ### Browser
 

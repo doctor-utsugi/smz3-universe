@@ -2853,10 +2853,10 @@ index 0000000..c00e549
 +private fun Color.toArgb(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
 new file mode 100644
-index 0000000..6268ab4
+index 0000000..633eec4
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
-@@ -0,0 +1,342 @@
+@@ -0,0 +1,344 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -2929,6 +2929,7 @@ index 0000000..6268ab4
 +    private fun proofFile(context: Context, slot: Int, game: String = RunStore.mode) = File(RunStore.runsDir(context, game), "slot$slot.proof")
 +
 +    private var proofSlot = -1
++    private var proofGame = ""   // the game of proofSlot: each game has its own slots
 +    private val proofSeen = HashSet<Int>()
 +    private val proofPending = StringBuilder()
 +
@@ -2937,9 +2938,10 @@ index 0000000..6268ab4
 +    @Synchronized
 +    fun noteChecks(context: Context, slot: Int, cleared: Set<Int>, ms: Long) {
 +        if (playingKind(context, slot) == 0 && slot != DailyChallenge.SLOT && slot != RaceClient.SLOT) return
-+        if (proofSlot != slot) {
++        if (proofSlot != slot || proofGame != RunStore.mode) {
 +            flushProof(context)
 +            proofSlot = slot
++            proofGame = RunStore.mode
 +            proofSeen.clear()
 +            runCatching { proofFile(context, slot).readLines().forEach { l -> l.substringBefore(' ').toIntOrNull()?.let { proofSeen.add(it) } } }
 +        }
@@ -2951,7 +2953,7 @@ index 0000000..6268ab4
 +    @Synchronized
 +    fun flushProof(context: Context) {
 +        if (proofPending.isEmpty() || proofSlot < 0) return
-+        runCatching { proofFile(context, proofSlot).appendText(proofPending.toString()) }
++        runCatching { proofFile(context, proofSlot, proofGame).appendText(proofPending.toString()) }
 +        proofPending.setLength(0)
 +    }
 +
@@ -2984,7 +2986,7 @@ index 0000000..6268ab4
 +        tokenFile(context, slot).delete()
 +        finishFile(context, slot).delete()
 +        proofFile(context, slot).delete()
-+        synchronized(this) { proofPending.setLength(0); proofSlot = -1 }
++        synchronized(this) { if (proofSlot == slot && proofGame == RunStore.mode) { proofPending.setLength(0); proofSlot = -1 } }   // another run's checks still go to its file
 +        if (playSlot == slot) playSlot = -1
 +        if (online) runCatching { onlineFile(context, slot).writeText(kind) } else onlineFile(context, slot).delete()
 +        runCatching { modeFile(context, slot).writeText(kind) }
