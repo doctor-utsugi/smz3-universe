@@ -13,3 +13,7 @@ Changes on main since v0.18.0, for the next release's notes. Not built or tested
   run with save states on a New 3DS. Since the co-op options came in, the game menu had more rows than it kept room
   for, and the extra rows overwrote memory the app needed when it closed. The same overwrite could crash it on
   opening that menu.
+- While a run is being played the app no longer writes to the SD card. The run's play time, progress, proof and
+  discovered places used to be written every ten seconds; they are now kept in memory and written when the game stands
+  still: opening the game menu, a quick save from the save bar, the HOME button, closing the lid, leaving the run and
+  closing the app. The finish is still written the moment it happens.
