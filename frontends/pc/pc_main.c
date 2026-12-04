@@ -1003,13 +1003,18 @@ static void *goals_report_thread(void *arg)
     return NULL;
 }
 
-static void *playing_thread(void *arg) { online_playing_ping((int)(intptr_t)arg); return NULL; }
+static volatile int g_ping_ok;   /* the last "playing" call was answered: the next one in 4 minutes, not 15 seconds */
+static void *playing_thread(void *arg) { g_ping_ok = online_playing_ping((int)(intptr_t)arg); return NULL; }
 
-static void goals_report(int slot, const SmzRun *run)
+/* Asked by a quick save or the window going away: the run's files are written at the next pass of the game loop, which
+ * otherwise writes them only while the game stands still (a write in play holds the game on a handheld's SD card). */
+static int g_flush;
+
+static void goals_report(int slot, const SmzRun *run, int online)
 {
     GoalReport *g = calloc(1, sizeof *g);
     if (!g) return;
-    g->slot = slot; g->created = run->created; g->online = online_slot_kind(slot) > 0;
+    g->slot = slot; g->created = run->created; g->online = online > 0;
     if (smz_counters_text(&g_goalc, g->text, sizeof g->text) <= 0) { free(g); return; }
     detach(goals_report_thread, g);
 }
@@ -1023,6 +1028,7 @@ static int quick_state(int slot, int q, int save)
         uint8_t *buf = malloc(n);
         int ok = buf && emu_state_save(buf, n) == 0 && store_write(path, buf, n) == 0;
         if (ok) sync_own(slot, SMZ_SYNC_Q1 + q, buf, n);
+        g_flush = 1;
         free(buf);
         char t[640];
         if (ok && smz_counters_text(&g_goalc, t, sizeof t) >= 0) store_write(store_path("runs/slot%d.q%d.goals", slot + 1, q + 1), t, strlen(t));   /* loading it puts the counters back here */
@@ -2012,7 +2018,13 @@ static int race_pause_from_chat(void)
 }
 
 /* The paused race this computer keeps: its token, code and resume time, and the game's state beside it. */
-static void race_forget_paused(void) { remove(store_path("runs/race.paused")); remove(store_path("runs/slot%d.racestate", RACE_SLOT)); }
+static int g_paused_gone;   /* removed once: the countdown back into a race asks every frame */
+static void race_forget_paused(void)
+{
+    if (g_paused_gone) return;
+    g_paused_gone = 1;
+    remove(store_path("runs/race.paused")); remove(store_path("runs/slot%d.racestate", RACE_SLOT));
+}
 
 static void race_keep_paused(void)
 {
@@ -2024,6 +2036,7 @@ static void race_keep_paused(void)
     race_token(tok, sizeof tok);
     snprintf(text, sizeof text, "%s\n%s\n%lld\n", tok, ui.race.room.code, (long long)ui.race.room.resume_at);
     store_write(store_path("runs/race.paused"), text, strlen(text));
+    g_paused_gone = 0;
 }
 
 /* The paused race kept here, for the menu: its token, code and resume time; 0 when there is one. */
@@ -2405,7 +2418,8 @@ static void play(int slot, int game_save_only)
     /* runs that send a time online (the ladders, the daily challenge) and finished runs never allow states, whatever their options */
     /* a co-op run neither: a state taken back would lose what came from the partners since (they are not given again) */
     int coop_run = slot + 1 == COOP_SLOT;
-    int states = json_flag(run.settings, "saveStates", 0) && !online_slot_kind(slot + 1) && !strstr(run.settings, "\"challenge\":true") && !coop_run;
+    int slot_kind = online_slot_kind(slot + 1);   /* read once: in play the disk is left alone */
+    int states = json_flag(run.settings, "saveStates", 0) && !slot_kind && !strstr(run.settings, "\"challenge\":true") && !coop_run;
     int qslot = 0;
     size_t sl;
     uint8_t *sram = emu_sram(&sl);
@@ -2555,6 +2569,11 @@ static void play(int slot, int game_save_only)
     dungeon_view_init(&dv);
     if (getenv("SMZ3_DUNGEON")) { int dd = atoi(getenv("SMZ3_DUNGEON")); dungeon_step(&dv, NULL, dd - dv.d); }   /* test hook: open a dungeon picture */
     Uint64 freq = SDL_GetPerformanceFrequency(), next = SDL_GetPerformanceCounter(), last_tick = next, last_save = next;
+    int was_hold = 0, sram_dirty = 0;
+    g_flush = 0;
+#ifdef __EMSCRIPTEN__
+    web_in_play(1);
+#endif
     int64_t last_tick_ms = 0;
     (void)last_tick_ms;
     Uint32 mouse_at = SDL_GetTicks();   /* the pointer hides while the game moves and the mouse has been still a moment */
@@ -2600,6 +2619,8 @@ static void play(int slot, int game_save_only)
             }
             if (e.type == SDL_KEYDOWN) help_note_keyboard();
             else if (pcode >= 0 || e.type == SDL_CONTROLLERBUTTONDOWN) help_note_pad(pad);
+            if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST || e.window.event == SDL_WINDOWEVENT_MINIMIZED || e.window.event == SDL_WINDOWEVENT_HIDDEN)) g_flush = 1;
+            if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_TERMINATING) g_flush = 1;
             if (e.type == SDL_QUIT) { running = 0; g_quit = 1; }
             else if (win2 && dual_event(&e, win2, ren2)) continue;
             else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT && e.button.windowID == SDL_GetWindowID(win)) {
@@ -2970,7 +2991,7 @@ static void play(int slot, int game_save_only)
                 char coop_news[96];
                 const char *news_icon = NULL;
                 if (coop_notice(coop_news, sizeof coop_news, &news_icon)) { note(coop_news); g_note_icon = news_icon; }
-                if (trk.save_changed && store_write(store_path("runs/slot%d.srm", slot + 1), sram, sl) == 0) sync_own(slot, SMZ_SYNC_SRM, sram, sl);
+                if (trk.save_changed) sram_dirty = 1;
                 if (daily && trk.started && smz_daily_note_began(&dr, online_now_ms())) online_daily_save(&dr);   /* the clock starts with the game, as in the ladder */
                 if (rg.on && trk.started && ((trk.boss_mask & ~rg.bosses) || (trk.crystal_mask & 0x7F & ~rg.crystals))) {   /* news for the rivals */
                     static const char *const BOSS[4] = {"beat Kraid", "beat Phantoon", "beat Draygon", "beat Ridley"};
@@ -3017,8 +3038,8 @@ static void play(int slot, int game_save_only)
                         detach(flush_thread, NULL);
                     }
                 }
-                if (trk.started && trk.running && SDL_GetTicks() >= next_token && online_slot_kind(slot + 1)) { next_token = SDL_GetTicks() + 60000; detach(token_thread, (void *)(intptr_t)(slot + 1)); }
-                if (finished && !finished_before && !queued && is_default && online_slot_kind(slot + 1)) {   /* a run is sent once, in the session it ends */
+                if (trk.started && trk.running && SDL_GetTicks() >= next_token && slot_kind) { next_token = SDL_GetTicks() + 60000; detach(token_thread, (void *)(intptr_t)(slot + 1)); }
+                if (finished && !finished_before && !queued && is_default && slot_kind) {   /* a run is sent once, in the session it ends */
                     queued = 1;
                     save_proof(slot + 1, &proof);
                     online_queue_finish(slot + 1, trk.base_ms + trk.pending_ms, atoi(run.seed));
@@ -3073,23 +3094,36 @@ static void play(int slot, int game_save_only)
                 else race_news("Not sent: no connection");
             }
         }
-        if ((now - last_save) * 1000 / freq >= 5000) {
+        if ((now - last_save) * 1000 / freq >= 5000) {   /* in memory only: the files are written below, with the game still */
             last_save = now;
             snapshot_run(&run, &trk, finished);
             smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
-            store_run_save(slot + 1, &run);
-            if (SDL_GetTicks() >= next_goals) { next_goals = SDL_GetTicks() + 300000; goals_report(slot + 1, &run); }
-            if (SDL_GetTicks() >= next_ping) {   /* no token yet: asked again soon, not in 4 minutes */
-                int ready = online_playing_ready(slot + 1);
-                next_ping = SDL_GetTicks() + (ready ? 240000 : 15000);
-                if (ready) detach(playing_thread, (void *)(intptr_t)(slot + 1));
+            if (SDL_GetTicks() >= next_goals) { next_goals = SDL_GetTicks() + 300000; goals_report(slot + 1, &run, slot_kind); }
+            if (SDL_GetTicks() >= next_ping && (slot_kind == 2 || slot_kind == 3)) {   /* no token yet: asked again soon, not in 4 minutes */
+                next_ping = SDL_GetTicks() + (g_ping_ok ? 240000 : 15000);
+                detach(playing_thread, (void *)(intptr_t)(slot + 1));
             }
+        }
+        if (hold && !was_hold) g_flush = 1;   /* a menu, the options, the rewind or a card: the game stands still */
+        was_hold = hold;
+        if (g_flush) {
+            g_flush = 0;
+            snapshot_run(&run, &trk, finished);
+            smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
+            store_run_save(slot + 1, &run);
+            size_t fl;
+            uint8_t *fs = sram_dirty ? emu_sram(&fl) : NULL;
+            if (fs && store_write(store_path("runs/slot%d.srm", slot + 1), fs, fl) == 0) sync_own(slot, SMZ_SYNC_SRM, fs, fl);
+            sram_dirty = 0;
             if (proof_dirty) { save_proof(slot + 1, &proof); proof_dirty = 0; }
             if (disc.dirty) {
                 char text[8192];
                 if (smz_disc_save(&disc, text, sizeof text) > 0) store_write(store_path("runs/slot%d.discovery", slot + 1), text, strlen(text));
                 disc.dirty = 0;
             }
+#ifdef __EMSCRIPTEN__
+            web_store_save();
+#endif
         }
 
         int ww, wh;
@@ -3245,7 +3279,7 @@ static void play(int slot, int game_save_only)
             help_bar(0, wh - 44 * u, (float)ww, 44 * u, VB, 3);
         }
         if (done_popup) {   /* the run-complete card: the final time with hundredths */
-            const char *lad = !online_slot_kind(slot + 1) ? "Offline run" : is_default ? "Sent to the online ladder" : "Changed rules: not on the ladder";
+            const char *lad = !slot_kind ? "Offline run" : is_default ? "Sent to the online ladder" : "Changed rules: not on the ladder";
             char res[160];
             if (daily) {   /* the server's answer once it comes back */
                 static Uint32 next_look;
@@ -3255,7 +3289,7 @@ static void play(int slot, int game_save_only)
                 lad = res;
             }
             FinishCard fc = {daily ? "CHALLENGE COMPLETE" : "RUN COMPLETE", run.name, lad,
-                             daily || (online_slot_kind(slot + 1) && is_default) ? C(0x4F, 0xC3, 0xF7) : C(0x87, 0x93, 0xA6),
+                             daily || (slot_kind && is_default) ? C(0x4F, 0xC3, 0xF7) : C(0x87, 0x93, 0xA6),
                              final_ms, trk.zelda_cleared, trk.zelda_total, trk.metroid_cleared, trk.metroid_total};
             finish_draw(&fc, ww, wh);
         }
@@ -3333,7 +3367,15 @@ static void play(int slot, int game_save_only)
     snapshot_run(&run, &trk, finished);
     smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
     store_run_save(slot + 1, &run);
-    goals_report(slot + 1, &run);
+    if (proof_dirty) save_proof(slot + 1, &proof);
+    if (disc.dirty) {
+        char text[8192];
+        if (smz_disc_save(&disc, text, sizeof text) > 0) store_write(store_path("runs/slot%d.discovery", slot + 1), text, strlen(text));
+    }
+    goals_report(slot + 1, &run, slot_kind);
+#ifdef __EMSCRIPTEN__
+    web_in_play(0);
+#endif
     smz3_set_mode(SMZ_MODE_SMZ3);
     discord_close();
     if (audio) SDL_CloseAudioDevice(audio);

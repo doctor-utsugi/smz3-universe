@@ -25,7 +25,7 @@ Module.preRun.push(function () {
       if (again) { again = false; Module.smz3Save(); }
     });
   };
-  setInterval(Module.smz3Save, 10000);
+  setInterval(function () { if (!Module.smz3InPlay) Module.smz3Save(); }, 10000);   // in a run the game asks when it stands still
   document.addEventListener('visibilitychange', function () { if (document.hidden) Module.smz3Save(); });
   window.addEventListener('pagehide', Module.smz3Save);
 });

@@ -72,3 +72,4 @@ long web_meminfo_mb(const char *key)
 void web_pick_files(void) { MAIN_THREAD_ASYNC_EM_ASM({ var i = document.getElementById('roms'); if (i) i.click(); }); }
 
 void web_store_save(void) { MAIN_THREAD_ASYNC_EM_ASM({ if (Module.smz3Save) Module.smz3Save(); }); }
+void web_in_play(int on) { MAIN_THREAD_ASYNC_EM_ASM({ Module.smz3InPlay = $0; }, on); }
