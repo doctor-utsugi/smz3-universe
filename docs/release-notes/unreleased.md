@@ -22,6 +22,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
   leaving and at the finish.
 - While a game is played, the menu underneath no longer asks for the monthly and weekly seeds every minute and writes
   them to storage, and no longer reads the daily challenge's files each second; it does so again when it comes back.
+- An A Link to the Past or Super Metroid run on its own no longer counts the other game's checks from what its save
+  holds; those checks went into the proof, and the server refused the run's online finish.
 
 ### Browser
 

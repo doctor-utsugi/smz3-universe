@@ -172,7 +172,8 @@ JNIEXPORT jintArray JNICALL NATIVE(clearedLocations)(JNIEnv *env, jclass cls, jb
     jsize count = 0;
     if (started && game != SMZ3_GAME_NONE) {
         for (unsigned i = 0; i < smz3_location_count && count < 1024; i++) {
-            if (smz3_location_cleared(&smz3_locations[i], game, (const uint8_t *)w, (size_t)wl,
+            if (smz3_mode_has(smz3_locations[i].game)   /* a single game: its own checks, not what its save holds where the other's would be */
+                && smz3_location_cleared(&smz3_locations[i], game, (const uint8_t *)w, (size_t)wl,
                                       (const uint8_t *)s, (size_t)sl) > 0)
                 cleared[count++] = (jint)i;
         }
@@ -1879,7 +1880,7 @@ static void co_track(const uint8_t *w, size_t wl, const uint8_t *s, size_t sl)
     g_co_trk.started = game != SMZ3_GAME_NONE && smz3_started(w, wl, s, sl);
     if (!g_co_trk.started) return;
     for (unsigned i = 0; i < smz3_location_count && i < SMZ_TRK_MAX_LOCS; i++)
-        g_co_trk.cleared[i] = smz3_location_cleared(&smz3_locations[i], game, w, wl, s, sl) > 0;
+        g_co_trk.cleared[i] = smz3_mode_has(smz3_locations[i].game) && smz3_location_cleared(&smz3_locations[i], game, w, wl, s, sl) > 0;
 }
 
 /* LibretroDroid::FrameHook: on the emulation thread, under the core's lock */
