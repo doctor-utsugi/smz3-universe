@@ -176,8 +176,8 @@ void smz_cells_play(SmzPoses *p, uint8_t *w, size_t len)
             if (i < 0 || i >= 0x2000 || (i & 1) || rd16(w, 0x2000 + i) == v) continue;
             wr16(w, 0x2000 + i, v);
             p->snap[i] = (uint8_t)v; p->snap[i + 1] = (uint8_t)(v >> 8);
-            int m = rd16(w, 0x4AC);   /* Overworld_Memorize_Map16_Change: kept through a building's visit */
-            if (v != 0xDC5 && v != 0xDC9 && m + 2 <= 0x180) { wr16(w, 0xF800 + m, i); wr16(w, 0xFA00 + m, v); wr16(w, 0x4AC, m + 2); }
+            int m = rd16(w, 0x4AC);   /* Overworld_Memorize_Map16_Change ($04:E780, JP tiles): kept through a building's visit */
+            if (v != 0xDBF && v != 0xDC3 && m + 2 <= 0x180) { wr16(w, 0xF800 + m, i); wr16(w, 0xFA00 + m, v); wr16(w, 0x4AC, m + 2); }
             int x = ox + (i / 2 & 63) * 16, y = oy + (i / 128) * 16;
             if (n < OW_MAX && x + 16 > cx - 16 && x < cx + 272 && y + 16 > cy - 16 && y < cy + 240) wr16(w, OW_CELLS + 2 * n++, i);
         }
