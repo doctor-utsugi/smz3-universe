@@ -2116,10 +2116,10 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..aa31fa8
+index 0000000..abd1cc7
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,1870 @@
+@@ -0,0 +1,1902 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
@@ -2143,6 +2143,7 @@ index 0000000..aa31fa8
 +extern "C" {
 +#include "smz3_race.h"
 +#include "smz3_run.h"
++#include "smz3_counters.h"
 +#include "smz3_version.h"
 +#include "smz3_bps.h"
 +#include "smz3_sync.h"
@@ -2647,6 +2648,36 @@ index 0000000..aa31fa8
 +
 +struct GoalReport { int slot; bool online; int64_t created; char run[48], text[640]; };
 +
++#define REFUSED_FILE ONLINE_DIR "/refused.txt"   // the runs whose online finish the server refused, one id a line, the last few
++
++static bool refusedRun(const char *id)
++{
++    lockInit();
++    LightLock_Lock(&gLock);
++    char *t = readText(REFUSED_FILE, NULL);
++    LightLock_Unlock(&gLock);
++    size_t n = strlen(id);
++    bool hit = false;
++    for (const char *p = t; p && *p && !hit; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : p + strlen(p))
++        hit = !strncmp(p, id, n) && (p[n] == '\n' || !p[n]);
++    free(t);
++    return hit;
++}
++
++void smzOnlineRefuseRun(const char *id)
++{
++    if (!id || !*id || refusedRun(id)) return;
++    lockInit();
++    LightLock_Lock(&gLock);
++    char *t = readText(REFUSED_FILE, NULL), buf[2048];
++    const char *keep = t ? t : "";
++    while (strlen(keep) > 1500 && strchr(keep, '\n')) keep = strchr(keep, '\n') + 1;
++    int n = snprintf(buf, sizeof buf, "%s%s\n", keep, id);
++    writeText(REFUSED_FILE, buf, (size_t)n);
++    free(t);
++    LightLock_Unlock(&gLock);
++}
++
 +static void goalsReportThread(void *arg)
 +{
 +    GoalReport *g = (GoalReport *)arg;
@@ -2658,6 +2689,7 @@ index 0000000..aa31fa8
 +    int n = snprintf(body, sizeof body, "{\"install\":\"%s\",\"run\":\"%s\",\"online\":%s,\"player\":\"%s\",", id, run, g->online ? "true" : "false", name);
 +    if (country[0]) n += snprintf(body + n, sizeof body - (size_t)n, "\"country\":\"%s\",", country);
 +    n += snprintf(body + n, sizeof body - (size_t)n, "\"counts\":{");
++    if (refusedRun(run)) smz_counters_unfinish(g->text);   // a refused finish is no finished run
 +    for (const char *p = g->text; *p && n < (int)sizeof body - 64;) {   // "key=n,..." without the "_" keys
 +        const char *eq = strchr(p, '='), *end = strchr(p, ',');
 +        if (!end) end = p + strlen(p);
@@ -3992,10 +4024,10 @@ index 0000000..aa31fa8
 +}
 diff --git a/source/smz3online.h b/source/smz3online.h
 new file mode 100644
-index 0000000..0768e0e
+index 0000000..f7f9d2e
 --- /dev/null
 +++ b/source/smz3online.h
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,159 @@
 +#ifndef SMZ3ONLINE_H
 +#define SMZ3ONLINE_H
 +
@@ -4052,6 +4084,8 @@ index 0000000..0768e0e
 +void smzOnlineGoalsReport(int slot, int64_t created, const char *runId, bool online, const char *counters);
 +// A slot of the game *mode whose online finish the server refused (its run is no finished run), or -1 when none is left.
 +int smzOnlineTakeRefused(int *mode);
++// Puts a run on the refused list: its goal reports go without the finished run from then on.
++void smzOnlineRefuseRun(const char *id);
 +// A ranked monthly or weekly run in this slot is being played now (the seed's "Playing" count); false when there is
 +// nothing to send yet (no token) or the run is of another kind.
 +bool smzOnlinePlaying(int slot);
@@ -4155,7 +4189,7 @@ index 0000000..0768e0e
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..af635ac
+index 0000000..a27b52f
 --- /dev/null
 +++ b/source/smz3run.cpp
 @@ -0,0 +1,7462 @@
@@ -4397,16 +4431,16 @@ index 0000000..af635ac
 +    return e;
 +}
 +
-+// A run whose online finish the server refused is no finished run: its world goal counters go again without it.
++// A run whose online finish the server refused is no finished run: on the refused list, its world goal counters go again without it.
 +static void runUnfinish(int mode, int slot)
 +{
 +    char path[96];
 +    if (mode) snprintf(path, sizeof path, RUN_DIR "/%s/slot%d.run", smz_mode_id(mode), slot);
 +    else snprintf(path, sizeof path, RUN_DIR "/slot%d.run", slot);
 +    SmzRun r;
-+    if (runLoad(path, &r) || !smz_counters_unfinish(r.goals)) return;
-+    runSave(path, &r);
-+    if (r.id[0] || mode == smzRunMode) smzOnlineGoalsReport(slot + 1, r.created, r.id, true, r.goals[0] ? r.goals : "_");   // "_": no counter left, still sent
++    if (runLoad(path, &r) || !r.id[0]) return;
++    smzOnlineRefuseRun(r.id);
++    smzOnlineGoalsReport(slot + 1, r.created, r.id, true, r.goals[0] ? r.goals : "_");   // "_": no counter left, still sent
 +}
 +
 +void smz3MoveDataDir(void)

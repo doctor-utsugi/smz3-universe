@@ -366,6 +366,17 @@ int online_goals_json(char *out, size_t cap)
     return http("GET", path, NULL, out, cap) == 200;
 }
 
+static int refused_run(const char *id)
+{
+    char *t = read_text(store_path("runs/refused.txt"));
+    size_t n = strlen(id);
+    int hit = 0;
+    for (const char *p = t; p && *p && !hit; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : p + strlen(p))
+        hit = !strncmp(p, id, n) && (p[n] == '\n' || !p[n]);
+    free(t);
+    return hit;
+}
+
 int online_goals_report(int slot, int64_t created, int online, const char *counters)
 {
     char id[48], run[64], body[2048], reply[256];
@@ -373,8 +384,11 @@ int online_goals_report(int slot, int64_t created, int online, const char *count
     SmzRun r;
     if (store_run_load(slot, &r) == 0 && r.id[0]) snprintf(run, sizeof run, "%s", r.id);   /* the same run on every device */
     else snprintf(run, sizeof run, "%s%d-%lld", store_get_mode() == SMZ_MODE_SM ? "m" : store_get_mode() == SMZ_MODE_Z3 ? "z" : "s", slot, (long long)created);
+    char kept[640];
+    snprintf(kept, sizeof kept, "%s", counters ? counters : "");
+    if (refused_run(run)) smz_counters_unfinish(kept);
     int n = snprintf(body, sizeof body, "{\"install\":\"%s\",\"run\":\"%s\",\"online\":%s,\"counts\":{", id, run, online ? "true" : "false");
-    for (const char *p = counters; p && *p && n < (int)sizeof body - 64;) {
+    for (const char *p = kept; *p && n < (int)sizeof body - 64;) {
         const char *eq = strchr(p, '='), *end = strchr(p, ',');
         if (!end) end = p + strlen(p);
         if (eq && eq < end && *p != '_') n += snprintf(body + n, sizeof body - (size_t)n, "%s\"%.*s\":%.*s", body[n - 1] == '{' ? "" : ",", (int)(eq - p), p, (int)(end - eq - 1), eq + 1);
@@ -423,12 +437,20 @@ void online_flush(void)
     store_thread_mode(was);
 }
 
-/* A finish the server refused is no finished run: the run's world goal counters go again without it. */
+/* A finish the server refused is no finished run: the run goes on the refused list, whose runs report their counters
+ * without it (also a report sent later, with the game's own counters), and its counters go again now. */
 static void goals_unfinish(int slot)
 {
     SmzRun r;
-    if (store_run_load(slot, &r) || !smz_counters_unfinish(r.goals)) return;
-    store_run_save(slot, &r);
+    if (store_run_load(slot, &r) || !r.id[0]) return;
+    if (!refused_run(r.id)) {
+        char *t = read_text(store_path("runs/refused.txt")), buf[2048];
+        const char *keep = t ? t : "";
+        while (strlen(keep) > 1500 && strchr(keep, '\n')) keep = strchr(keep, '\n') + 1;   /* the last few runs are enough */
+        int n = snprintf(buf, sizeof buf, "%s%s\n", keep, r.id);
+        store_write(store_path("runs/refused.txt"), buf, (size_t)n);
+        free(t);
+    }
     online_goals_report(slot, r.created, 1, r.goals);
 }
 

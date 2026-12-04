@@ -2853,10 +2853,10 @@ index 0000000..c00e549
 +private fun Color.toArgb(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
 new file mode 100644
-index 0000000..633eec4
+index 0000000..6a8ac53
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,349 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -3164,9 +3164,10 @@ index 0000000..633eec4
 +    /** Sends a run's world goal counters (key=n,key=n text); the run is told apart by its slot and when it was made. Call off the main thread. */
 +    fun reportGoals(context: Context, runId: String, online: Boolean, counters: String, evenEmpty: Boolean = false) {
 +        val counts = JSONObject()
++        val unfinished = refused(context, runId)
 +        for (part in counters.split(',')) {
 +            val k = part.substringBefore('=', ""); val v = part.substringAfter('=', "").toLongOrNull()
-+            if (k.isNotEmpty() && !k.startsWith("_") && v != null) counts.put(k, v)
++            if (k.isNotEmpty() && !k.startsWith("_") && v != null && !(unfinished && k == "runs")) counts.put(k, v)
 +        }
 +        if (counts.length() == 0 && !evenEmpty) return
 +        val (name, country) = profile(context)   // the name and flag last month's top 10 shows
@@ -3175,15 +3176,19 @@ index 0000000..633eec4
 +        post("/api/goals/report", body)
 +    }
 +
-+    /** A finish the server refused is no finished run: the run's world goal counters go again without it. Call off the main thread. */
++    private fun refusedFile(context: Context) = File(dir(context), "refused.txt")
++    private fun refused(context: Context, runId: String) = runCatching { refusedFile(context).readLines().contains(runId) }.getOrDefault(false)
++
++    /** A finish the server refused is no finished run: the run goes on the refused list, whose runs report their counters without
++     *  it (also a report sent later, with the game's own counters), and its counters go again now. Call off the main thread. */
 +    fun unfinishGoals(context: Context, slot: Int, game: String) {
-+        val f = RunStore.goalsFile(context, slot, game)
-+        val text = runCatching { f.readText().trim() }.getOrNull() ?: return
-+        val kept = text.split(',').filterNot { it.startsWith("runs=") }.joinToString(",")
 +        val id = RunStore.load(context, slot, game)?.id?.takeIf { it.isNotEmpty() } ?: return
-+        if (kept == text) return
-+        runCatching { f.writeText(kept) }
-+        reportGoals(context, id, true, kept, evenEmpty = true)
++        if (!refused(context, id)) runCatching {
++            val f = refusedFile(context)
++            f.writeText(((if (f.exists()) f.readLines().filter { it.isNotEmpty() }.takeLast(40) else emptyList()) + id).joinToString("\n") + "\n")
++        }
++        val text = runCatching { RunStore.goalsFile(context, slot, game).readText().trim() }.getOrDefault("")
++        reportGoals(context, id, true, text, evenEmpty = true)
 +    }
 +
 +    /** Downloads the three ladders of the game shown into the cache; true when the original one worked. Call off the main thread. */
