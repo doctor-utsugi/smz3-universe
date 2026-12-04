@@ -4196,10 +4196,10 @@ index 0000000..95886cc
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..d4b3b57
+index 0000000..dd853ea
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7489 @@
+@@ -0,0 +1,7490 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -11064,10 +11064,11 @@ index 0000000..d4b3b57
 +    // the options that differ from the defaults, from the settings' "diff" list
 +    const char *d = strstr(r.settings, "\"diff\":[");
 +    int y = t + 95 - sm, bottom = t + h - 20, count = 0, shown = 0;
++    bool full = false;   // once one does not fit, the rest go into "+ N more" (a later short one would skip it)
 +    for (const char *q = d ? d + 8 : NULL; q && *q == '"'; count++) {
 +        const char *e = strchr(q + 1, '"');
 +        if (!e) break;
-+        if (y + 14 <= bottom - (e[1] == ',' ? 14 : 0)) {
++        if (!full && !(full = y + 14 > bottom - (e[1] == ',' ? 14 : 0))) {
 +            snprintf(line, sizeof line, "%.*s", (int)(e - q - 1), q + 1);
 +            fill(x, y + 6, x + 2, y + 8, ID_ACCENT);
 +            textFit(x + 6, y, iw - 6, ID_TEXT, line);

@@ -1740,7 +1740,7 @@ static void snapshot_run(SmzRun *r, SmzTracker *t, int finished)
         if (t->started && t->game != 3) { r->boss_mask |= t->boss_mask; r->crystal_mask |= t->crystal_mask; }
         return;
     }
-    if (!finished) r->play_ms = t->base_ms + t->pending_ms;
+    r->play_ms = t->base_ms + t->pending_ms;   /* the tracker stops counting at the finish, so this is the final time then */
     if (t->started) {
         r->game = (int)t->game;
         r->zelda_cleared = (int)t->zelda_cleared; r->metroid_cleared = (int)t->metroid_cleared;

@@ -7,11 +7,14 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - In the daily challenge the app no longer writes the attempt to the SD card once a minute while you play (each time
   it asked for the hints). The game's start and new hints are kept in memory and written with the run when the game
   stands still: the game menu, HOME, closing the lid, leaving and the finish.
+- A run's card at the bottom lists its changed rules in order and, when they don't fit, says how many more there are
+  under the last one shown; one could be left out and the count was drawn over the line below.
 - A daily challenge ends no sooner than 5 minutes of play, as the server takes no shorter time (it ended from 3 minutes,
   and a finish between 3 and 5 minutes was refused).
 
 ### PC, PortMaster and browser
 
+- A finished run shows its final time in the runs list; it showed the time of the last save before the finish.
 - The window is called SMZ3 Universe (it said SMZ3), and so is the tracker window and the Linux launcher entry.
 - In one window, the left panel shows the co-op players under the run as the 3DS does: a card each with their Link in
   their tunic, the tunic's colour, their name and where they are.
@@ -47,6 +50,7 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - The new version notice in the menus says where to read what changed: smz3.com/new.
 - The daily challenge card in the runs list keeps the clock whole on a narrow screen ("Started - 3m 2" cut it).
 - A Link to the Past or Super Metroid run's info screen lists Quick morph and the Redux options when they are on.
+- A Link to the Past alone: Light dark rooms can be set in a Custom run (only the Cozy run had it).
 - The selected row in Options reads in white, so the Update row stays readable on its highlight.
 - Quick morph works again in SMZ3 runs: the patch it needs was left out of the builds, so a run with it on could not be
   made.

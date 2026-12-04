@@ -346,7 +346,7 @@ int ui_opt_hidden(const SmzUi *u, int i)
     if (i == O_SM0 + O_SMGEN) return !sm || (!mr && smz_sm_maprando_state() == SMZ_MR_NONE);
     if (i >= O_SM0 + O_MRPRESET) return !mr;
     if (i >= O_SM0) return !sm || mr;
-    if (z3) return !(i == O_SEED || i == O_LINK || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_FLUTE || i == O_MOTH);
+    if (z3) return !(i == O_SEED || i == O_LINK || i == O_MAP || i == O_DARK || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_FLUTE || i == O_MOTH);
     if (mr && i == O_HELPS) return u->value[O_HELP] != 1;
     if (mr) return !(i == O_SEED || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_HELP);
     if (sm) return !(i == O_SEED || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_MORPH || i == O_SCREW || i == O_PBREV);
@@ -481,8 +481,8 @@ static int z3_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
         n += snprintf(out + n, cap - n, "%s\"%s: %s\"", first ? "" : ",", UI_OPTS[i].label, v);
         first = 0;
     }
-    static const int SHARED[] = {O_FLUTE, O_MOTH};
-    n = shared_diff(u, SHARED, 2, first, out, cap, n);
+    static const int SHARED[] = {O_DARK, O_FLUTE, O_MOTH};
+    n = shared_diff(u, SHARED, 3, first, out, cap, n);
     if (n < (int)cap) n += snprintf(out + n, cap - n, "]}");
     return n < (int)cap ? n : -1;
 }
