@@ -295,8 +295,9 @@ the game's own routines do, one change a frame, only at module `$07` submodule 0
   While the request waits for Link to be free (swimming, knocked back, paused), the host does not write that area bit
   itself, or `GiveMark` would find it set and give nothing.
 - Overworld (module `$09`, submodule 0): a bombed entrance (`$7EF280`+area bit 1) whose map16 tiles are not there yet
-  is drawn as the area load does (`$0DB4`/`$0DB5` at `kSecondaryOverlayPerOw[area]`, `$02:EB29`; tiles from `$0F:8000`
-  as `Overworld_AlterTileHardcore`).
+  is drawn as the area load does (`$02:EC6B`: `$0DAE`/`$0DAF` at `kSecondaryOverlayPerOw[area]`, `$02:EB29`; tiles
+  from `$0F:8000` as `Overworld_AlterTileHardcore`). The JP ROM the randomizer builds on uses `$0DAE`/`$0DAF`; zelda3
+  follows the US ROM, whose `$0DB4`/`$0DB5` are wall here.
 - An area event (`$7EF280`+area bit 5: the castle gate and Agahnim's barrier, Turtle Rock, Misery Mire, the pyramid
   hole, the weathervane and the like) is drawn at once, in three steps with the host (`$7F778A`, the area in
   `$7F778B`): when the host writes the partner's bit 5 for the area the player stands in, it keeps a copy of the map16

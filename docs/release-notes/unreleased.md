@@ -24,3 +24,9 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 
 - Safari: the game no longer drops to about 30 frames a second, with choppy sound, after the window has been on another
   desktop or behind other windows.
+
+### All platforms
+
+- Co-op in A Link to the Past: an entrance opened with a bomb (the small house in Kakariko, the Mini Moldorm Cave and
+  the others) is drawn whole again and lets you in. The co-op code redrew it each frame with the wrong tiles, which are
+  wall in this version of the game.

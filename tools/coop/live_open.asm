@@ -258,16 +258,17 @@ LiveNeighbours:
     JML $81B7EF
 
 ; The overworld area's bombed entrance ($7EF280 + area, bit 1) its tilemap does not show yet: drawn as the area load does
-; (Overworld_HandleOverlaysAndBombDoors, map16 $0DB4 and $0DB5 at kSecondaryOverlayPerOw[area], $02:EB29)
+; (Overworld_HandleOverlaysAndBombDoors, $02:EC6B: map16 $0DAE and $0DAF at kSecondaryOverlayPerOw[area], $02:EB29; the
+; US ROM zelda3 follows has $0DB4 and $0DB5, which are wall in this JP ROM)
 LiveOverworld:
     JSR LiveOwEvent : BCC + : RTS : +
     LDA.b $8A : AND.w #$00FF : CMP.w #$0080 : BCS .no : TAX
     LDA.l $7EF280,X : AND.w #$0002 : BEQ .no
     TXA : ASL : TAX : LDA.l $82EB29,X : BEQ .no
-    TAY : TAX : LDA.l $7E2000,X : CMP.w #$0DB4 : BEQ .no
+    TAY : TAX : LDA.l $7E2000,X : CMP.w #$0DAE : BEQ .no
     LDA.w $1000 : CMP.w #$00C0 : BCS .no   ; the upload list's room: two map16 tiles
-    TYX : LDA.w #$0DB4 : JSR LiveMap16
-    TYA : INC : INC : TAX : LDA.w #$0DB5 : JSR LiveMap16
+    TYX : LDA.w #$0DAE : JSR LiveMap16
+    TYA : INC : INC : TAX : LDA.w #$0DAF : JSR LiveMap16
     SEP #$20
     LDA.b #$01 : STA.b $14
     LDA.b #$1B : STA.w $012F           ; the secret's sound
