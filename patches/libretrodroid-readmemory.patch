@@ -12,7 +12,7 @@ index 536c8ed..a03865b 100644
      }
  }
 diff --git a/libretrodroid/src/main/cpp/CMakeLists.txt b/libretrodroid/src/main/cpp/CMakeLists.txt
-index 5a845df..40597ce 100644
+index 5a845df..733a6ee 100644
 --- a/libretrodroid/src/main/cpp/CMakeLists.txt
 +++ b/libretrodroid/src/main/cpp/CMakeLists.txt
 @@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.13.2)
@@ -24,11 +24,12 @@ index 5a845df..40597ce 100644
  
  add_definitions("-DVFS_FRONTEND -DHAVE_STRL")
  
-@@ -26,6 +28,7 @@ add_library(libretrodroid SHARED
+@@ -26,6 +28,8 @@ add_library(libretrodroid SHARED
          libretrodroidjni.cpp
          libretrodroid.h
          libretrodroid.cpp
 +        ../../../../../../core/ui/smz3_rewind.c
++        ../../../../../../core/ui/smz3_autorun.c
          log.h
          core.h
          core.cpp
@@ -58,7 +59,7 @@ index 2957566..264097f 100644
      Core(const std::string& soCorePath);
      ~Core();
 diff --git a/libretrodroid/src/main/cpp/libretrodroid.cpp b/libretrodroid/src/main/cpp/libretrodroid.cpp
-index 60640c4..cf3ddb8 100644
+index 60640c4..f672c0e 100644
 --- a/libretrodroid/src/main/cpp/libretrodroid.cpp
 +++ b/libretrodroid/src/main/cpp/libretrodroid.cpp
 @@ -173,6 +173,7 @@ JNIEXPORT jboolean JNICALL LibretroDroid::unserializeSRAM(int8_t* data, size_t s
@@ -260,7 +261,35 @@ index 60640c4..cf3ddb8 100644
      if (video) {
          video->onNewFrame(data, width, height, pitch);
  
-@@ -572,6 +718,7 @@ void LibretroDroid::reset() {
+@@ -551,11 +697,22 @@ int16_t LibretroDroid::handleSetInputState(
+     unsigned int index,
+     unsigned int id
+ ) {
+-    if (input) {
+-        return input->getInputState(port, device, index, id);
+-    }
+-    return 0;
+-}
++    if (!input) return 0;
++    int16_t state = input->getInputState(port, device, index, id);
++    int game = autoRunGame.load();
++    if (game < 0 || port != 0 || (device & RETRO_DEVICE_MASK) != RETRO_DEVICE_JOYPAD || !core) return state;
++    // called from inside the core's frame: its RAM is read directly, without coreLock
++    auto* wram = (const uint8_t*) core->retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
++    auto* sram = (const uint8_t*) core->retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
++    uint16_t bit = smz_autorun_bit(game, wram, wram ? core->retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) : 0,
++                                   sram, sram ? core->retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) : 0);
++    if (!bit) return state;
++    int button = 15 - __builtin_ctz(bit);   // SNES bit 0x8000 >> i is libretro button i
++    if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t) (state ^ (1 << button));
++    return (int) id == button ? (int16_t) !state : state;
++}
++
++void LibretroDroid::setAutoRun(int romGame) { autoRunGame.store(romGame); }
+ 
+ uintptr_t LibretroDroid::handleGetCurrentFrameBuffer() {
+     if (video) {
+@@ -572,6 +729,7 @@ void LibretroDroid::reset() {
  
  std::pair<int8_t*, size_t> LibretroDroid::serializeState() {
      std::lock_guard<std::mutex> lock(coreLock);
@@ -268,7 +297,7 @@ index 60640c4..cf3ddb8 100644
  
      size_t size = core->retro_serialize_size();
      auto data = new int8_t[size];
-@@ -643,6 +790,13 @@ void LibretroDroid::setViewport(Rect viewportRect) {
+@@ -643,6 +801,13 @@ void LibretroDroid::setViewport(Rect viewportRect) {
      }
  }
  
@@ -283,19 +312,20 @@ index 60640c4..cf3ddb8 100644
      this-> viewportAlignment = viewportAlignment;
  
 diff --git a/libretrodroid/src/main/cpp/libretrodroid.h b/libretrodroid/src/main/cpp/libretrodroid.h
-index b507aee..808bc2b 100644
+index b507aee..74f32e3 100644
 --- a/libretrodroid/src/main/cpp/libretrodroid.h
 +++ b/libretrodroid/src/main/cpp/libretrodroid.h
-@@ -45,6 +45,8 @@
+@@ -45,6 +45,9 @@
  #include "renderers/es2/imagerendereres2.h"
  #include "renderers/es3/imagerendereres3.h"
  #include "utils/rect.h"
 +#include "../../../../../../core/ui/smz3_rewind.h"
++#include "../../../../../../core/ui/smz3_autorun.h"
 +#include <atomic>
  
  namespace libretrodroid {
  
-@@ -71,6 +73,8 @@ public:
+@@ -71,6 +74,8 @@ public:
      bool unserializeState(int8_t *data, size_t size);
  
      std::pair<int8_t *, size_t> serializeSRAM();
@@ -304,7 +334,7 @@ index b507aee..808bc2b 100644
      jboolean unserializeSRAM(int8_t *data, size_t size);
  
      void onSurfaceCreated();
-@@ -130,10 +134,33 @@ public:
+@@ -130,10 +135,36 @@ public:
  
      void setAudioEnabled(bool enabled);
  
@@ -313,6 +343,9 @@ index b507aee..808bc2b 100644
 +     * present. The requests are carried out on the next frame. */
 +    void setRewindEnabled(bool enabled);
 +    void setHeld(bool held);
++    /* Auto run (SMZ3, core/ui/smz3_autorun.h): the game the ROM holds (SMZ_AUTORUN_*), or -1 for off. While on, the
++     * joypad reads flip Super Metroid's run button while Samus is in play. */
++    void setAutoRun(int romGame);
 +    void rewindOpen();
 +    void rewindHold(int direction);
 +    void rewindClose(bool playFromCursor);
@@ -338,7 +371,15 @@ index b507aee..808bc2b 100644
      void resetGlobalVariables();
  
      // Handle callbacks
-@@ -156,6 +183,23 @@ protected:
+@@ -143,6 +174,7 @@ public:
+     uintptr_t handleGetCurrentFrameBuffer();
+ 
+ private:
++    std::atomic<int> autoRunGame { -1 };
+     void updateAudioSampleRateMultiplier();
+     float findDefaultAspectRatio(const retro_system_av_info &system_av_info);
+     void afterGameLoad();
+@@ -156,6 +188,23 @@ protected:
      static void callback_retro_set_input_poll();
  
  private:
@@ -362,7 +403,7 @@ index b507aee..808bc2b 100644
      unsigned int frameSpeed = 1;
      bool audioEnabled = true;
      bool preferLowLatencyAudio = false;
-@@ -167,6 +211,7 @@ private:
+@@ -167,6 +216,7 @@ private:
  
      Rect viewportRect = Rect(0.0F, 0.0F, 1.0F, 1.0F);
      unsigned int viewportAlignment = V_ALIGN_CENTER;
@@ -371,10 +412,10 @@ index b507aee..808bc2b 100644
      int openglESVersion = 2;
      bool skipDuplicateFrames = false;
 diff --git a/libretrodroid/src/main/cpp/libretrodroidjni.cpp b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
-index 2ec15cf..adac403 100644
+index 2ec15cf..6b497d0 100644
 --- a/libretrodroid/src/main/cpp/libretrodroidjni.cpp
 +++ b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
-@@ -282,6 +282,86 @@ JNIEXPORT jbyteArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_seri
+@@ -282,6 +282,90 @@ JNIEXPORT jbyteArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_seri
      return nullptr;
  }
  
@@ -406,6 +447,10 @@ index 2ec15cf..adac403 100644
 +
 +JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setHeld(JNIEnv* env, jclass obj, jboolean held) {
 +    LibretroDroid::getInstance().setHeld(held);
++}
++
++JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setAutoRun(JNIEnv* env, jclass obj, jint romGame) {
++    LibretroDroid::getInstance().setAutoRun(romGame);
 +}
 +
 +JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setFrameHook(JNIEnv* env, jclass obj, jlong hook) {
@@ -461,7 +506,7 @@ index 2ec15cf..adac403 100644
  JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_reset(
      JNIEnv* env,
      jclass obj
-@@ -591,6 +671,14 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setViewpor
+@@ -591,6 +675,14 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setViewpor
      LibretroDroid::getInstance().setViewport(Rect(x, y, width, height));
  }
  
@@ -617,7 +662,7 @@ index 7eb8602..1f50c8d 100644
  
          const val MOTION_SOURCE_DPAD = LibretroDroid.MOTION_SOURCE_DPAD
 diff --git a/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java b/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
-index 50eafa1..0c68ed0 100644
+index 50eafa1..757d66a 100644
 --- a/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
 +++ b/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
 @@ -116,6 +116,8 @@ public class LibretroDroid {
@@ -629,7 +674,7 @@ index 50eafa1..0c68ed0 100644
      public static native byte[] serializeState();
      public static native boolean unserializeState(byte[] state);
  
-@@ -124,6 +126,20 @@ public class LibretroDroid {
+@@ -124,6 +126,22 @@ public class LibretroDroid {
  
      public static native byte[] serializeSRAM();
      public static native boolean unserializeSRAM(byte[] sram);
@@ -638,6 +683,8 @@ index 50eafa1..0c68ed0 100644
 +    public static native void setRewindEnabled(boolean enabled);
 +    public static native void rewindOpen();
 +    public static native void setHeld(boolean held);
++    /** Auto run (SMZ3): the game the ROM holds (0 SMZ3, 1 ALttP alone, 2 Super Metroid alone), or -1 for off. */
++    public static native void setAutoRun(int romGame);
 +    /** A native function (LibretroDroid::FrameHook) run after every core frame with the work and save RAM; 0 for none. */
 +    public static native void setFrameHook(long hook);
 +    /** A native function (LibretroDroid::VideoHook) that gets every picture before it is shown; 0 for none. */

@@ -36,6 +36,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 
 ### All platforms
 
+- Options > Auto run: in Super Metroid (in SMZ3 and alone) Samus runs without holding the run button, and holding it
+  walks. It follows the run button set in the game's own controller settings, and is off by default.
 - A run whose online finish the server refuses (daily, monthly or weekly) no longer counts toward the Finish runs world
   goal: the game sends the run's counters again without it.
 - Co-op in A Link to the Past: an entrance opened with a bomb (the small house in Kakariko, the Mini Moldorm Cave and

@@ -163,7 +163,7 @@ index 591688c..9dc0168 100644
  
      TEX_COUNT,
 diff --git a/source/3dsimpl.cpp b/source/3dsimpl.cpp
-index d4fca8e..16d9c7f 100644
+index d4fca8e..053b022 100644
 --- a/source/3dsimpl.cpp
 +++ b/source/3dsimpl.cpp
 @@ -8,6 +8,7 @@
@@ -356,6 +356,13 @@ index d4fca8e..16d9c7f 100644
  	}
  
      // instead of starting NDSP, we continue to mix 
+@@ -1583,5 +1659,5 @@ uint32 S9xReadJoypad (int which1_0_to_4)
+ 
+     prevConsoleJoyPad = consoleJoyPad;
+ 
+-    return consoleJoyPad;
++    return consoleJoyPad ^ smz3AutoRunBit();   // Options > Auto run: the game's run button held, held means walk
+ }
 diff --git a/source/3dsimpl_gpu.cpp b/source/3dsimpl_gpu.cpp
 index 456e211..6ac0292 100644
 --- a/source/3dsimpl_gpu.cpp
@@ -4189,10 +4196,10 @@ index 0000000..f7f9d2e
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..1164961
+index 0000000..d4b3b57
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7463 @@
+@@ -0,0 +1,7489 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -4218,6 +4225,7 @@ index 0000000..1164961
 +#include "smz3_ui.h"
 +#include "smz3_preview.h"
 +#include "smz3_counters.h"
++#include "smz3_autorun.h"
 +#include "smz3_wgnotice.h"
 +#include "smz3_goalicons.h"
 +#include "smz3_romderived.h"
@@ -5707,6 +5715,29 @@ index 0000000..1164961
 +    if (FILE *f = fopen(SEED_CODE_FILE, "w")) { fprintf(f, "%d\n", on ? 1 : 0); fclose(f); }
 +}
 +
++// Options > Auto run (smz3_autorun.h), off by default
++#define AUTO_RUN_FILE SMZ_DIR "/auto_run.txt"
++static int autoRun = -1;
++static bool autoRunOn()
++{
++    if (autoRun < 0) {
++        autoRun = 0;
++        if (FILE *f = fopen(AUTO_RUN_FILE, "r")) { int v; if (fscanf(f, "%d", &v) == 1) autoRun = v != 0; fclose(f); }
++    }
++    return autoRun;
++}
++static void autoRunSet(bool on)
++{
++    autoRun = on;
++    if (FILE *f = fopen(AUTO_RUN_FILE, "w")) { fprintf(f, "%d\n", on ? 1 : 0); fclose(f); }
++}
++unsigned smz3AutoRunBit(void)
++{
++    if (!smz3IsRun() || !autoRunOn() || !Memory.RAM || !Memory.SRAM) return 0;
++    int g = smzRunMode == SMZ_MODE_SM ? SMZ_AUTORUN_SM : smzRunMode == SMZ_MODE_Z3 ? SMZ_AUTORUN_Z3 : SMZ_AUTORUN_SMZ3;
++    return smz_autorun_bit(g, Memory.RAM, 0x20000, Memory.SRAM, 0x20000);
++}
++
 +static bool runMenu(char *romPathOut, size_t cap)
 +{
 +    static SmzUi ui;
@@ -5764,9 +5795,10 @@ index 0000000..1164961
 +    smzOnlineRequestLadders(ui_ladder_preset_key(&ui));   // the bottom screen shows them from the start
 +    ui_ladder_enable(&ui, 1);
 +    ui_daily_enable(&ui, 1);
-+    ui_home_enable(&ui, UI_OPT_SOUND | UI_OPT_SEED | UI_OPT_QUIT | (smzMapRandoHere() ? UI_OPT_MAPRANDO : 0));   // the buttons are set in the game menu, and the screen shape comes with each run
++    ui_home_enable(&ui, UI_OPT_SOUND | UI_OPT_SEED | UI_OPT_AUTORUN | UI_OPT_QUIT | (smzMapRandoHere() ? UI_OPT_MAPRANDO : 0));   // the buttons are set in the game menu, and the screen shape comes with each run
 +    ui_menu_music(&ui, smz3MusicEnabled());
 +    ui_seed_code(&ui, seedCodeShown());
++    ui_auto_run(&ui, autoRunOn());
 +    ui_mr_where(&ui, smzMapRandoWhere());
 +    ui_race_enable(&ui, 1);
 +    ui.race.coop_ok = 1;   // co-op rooms (smz3coop.h)
@@ -5966,6 +5998,7 @@ index 0000000..1164961
 +            if (act == ACT_OPTIONS && slot == UI_OPT_QUIT) { ui_busy(&ui, "Finishing the uploads ..."); drawUi(&ui); smz3SyncQuit(); quitAsked = true; break; }
 +            if (act == ACT_OPTIONS && slot == UI_OPT_SOUND) smz3MusicSetEnabled(ui.menu_music);
 +            if (act == ACT_OPTIONS && slot == UI_OPT_SEED) seedCodeSet(ui.seed_code);
++            if (act == ACT_OPTIONS && slot == UI_OPT_AUTORUN) autoRunSet(ui.auto_run);
 +            if (act == ACT_OPTIONS && slot == UI_OPT_MAPRANDO) {
 +                smzMapRandoSetWhere(ui.mr_where);
 +                smz_sm_set_maprando(smzMapRandoFetch, smzMapRandoOnline() ? SMZ_MR_READY : SMZ_MR_OFFLINE);
@@ -11658,10 +11691,10 @@ index 0000000..1164961
 +}
 diff --git a/source/smz3run.h b/source/smz3run.h
 new file mode 100644
-index 0000000..639d13d
+index 0000000..bc5983d
 --- /dev/null
 +++ b/source/smz3run.h
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,85 @@
 +#ifndef SMZ3RUN_H
 +#define SMZ3RUN_H
 +
@@ -11726,6 +11759,8 @@ index 0000000..639d13d
 +
 +// True while a generated run is loaded.
 +bool smz3IsRun(void);
++// Options > Auto run: the SNES controller bit S9xReadJoypad flips this frame (Super Metroid's run button), 0 for none.
++unsigned smz3AutoRunBit(void);
 +// True when the run being played allows no save states: its settings say so, or it is a monthly, weekly or daily run.
 +bool smz3NoStates(void);
 +// True when the run being played keeps an auto state (its settings allow save states).

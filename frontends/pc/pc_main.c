@@ -60,6 +60,7 @@ static int web_poll_event(SDL_Event *e)
 #include "pc_online.h"
 #include "pc_update.h"
 #include "pc_maprando.h"
+#include "smz3_autorun.h"
 #include "pc_race.h"
 #include "pc_store.h"
 #include "pc_route.h"
@@ -2970,6 +2971,14 @@ static void play(int slot, int game_save_only)
         int hide = !hold && !show && SDL_GetTicks() - mouse_at > 1500;
         if (hide != pointer_off) { SDL_ShowCursor(hide ? SDL_DISABLE : SDL_ENABLE); pointer_off = hide; }
         if (!hold) {
+            if (settings_auto_run()) {   /* Super Metroid's run button held for the player; holding it walks */
+                size_t awl, asl;
+                const uint8_t *aw = emu_wram(&awl);
+                const uint8_t *as = emu_sram(&asl);
+                int m = store_get_mode();
+                uint16_t bit = smz_autorun_bit(m == SMZ_MODE_SM ? SMZ_AUTORUN_SM : m == SMZ_MODE_Z3 ? SMZ_AUTORUN_Z3 : SMZ_AUTORUN_SMZ3, aw, awl, as, asl);
+                if (bit) input ^= 1 << (15 - __builtin_ctz(bit));   /* SNES bit 0x8000 >> i is libretro button i */
+            }
             emu_set_pad(input);
             /* fast forward keeps the music at its pitch: one frame of sound out of every four, each one blended into the
              * start of the next frame's sound so the joins do not click */
@@ -3789,9 +3798,10 @@ static void window_main(int start_slot)
     sync_init(&ui);
     ui_ladder_enable(&ui, 1);
     ui_daily_enable(&ui, 1);
-    ui_home_enable(&ui, UI_OPT_BUTTONS | UI_OPT_VIDEO | UI_OPT_SOUND | UI_OPT_SEED | UI_OPT_QUIT | UI_OPT_HOME_QUIT | (maprando_here() ? UI_OPT_MAPRANDO : 0));
+    ui_home_enable(&ui, UI_OPT_BUTTONS | UI_OPT_AUTORUN | UI_OPT_VIDEO | UI_OPT_SOUND | UI_OPT_SEED | UI_OPT_QUIT | UI_OPT_HOME_QUIT | (maprando_here() ? UI_OPT_MAPRANDO : 0));
     ui_menu_music(&ui, settings_menu_music());
     ui_seed_code(&ui, settings_seed_code());
+    ui_auto_run(&ui, settings_auto_run());
     ui_mr_where(&ui, settings_mr_where());
     maprando_where(ui.mr_where);
     menumusic_set(ui.menu_music);
@@ -4064,6 +4074,7 @@ static void window_main(int start_slot)
                 if (slot == UI_OPT_QUIT) { g_quit_ask = 1; menu_cue(UI_CUE_SELECT); }
                 else if (slot == UI_OPT_SOUND) { settings_set_menu_music(ui.menu_music); menumusic_set(ui.menu_music); }
                 else if (slot == UI_OPT_SEED) settings_set_seed_code(ui.seed_code);
+                else if (slot == UI_OPT_AUTORUN) settings_set_auto_run(ui.auto_run);
                 else if (slot == UI_OPT_MAPRANDO) { settings_set_mr_where(ui.mr_where); maprando_where(ui.mr_where); }
                 else settings_open_page(slot == UI_OPT_VIDEO);
             }

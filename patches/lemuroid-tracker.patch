@@ -1494,10 +1494,10 @@ index 0000000..5004db1
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 new file mode 100644
-index 0000000..c00e549
+index 0000000..ec7e346
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
-@@ -0,0 +1,1353 @@
+@@ -0,0 +1,1356 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.graphics.Paint
@@ -1601,6 +1601,7 @@ index 0000000..c00e549
 +private const val UI_OPT_SOUND = 4
 +private const val UI_OPT_QUIT = 8
 +private const val UI_OPT_SEED = 16
++private const val UI_OPT_AUTORUN = 128
 +private const val SMZ_MODE_Z3 = 1         // SMZ_MODE_* in core/ui/smz3_run.h
 +private const val SMZ_MODE_SM = 2
 +private const val UI_GAME_READY = 0       // UI_GAME_* in core/ui/smz3_ui.h
@@ -1876,9 +1877,10 @@ index 0000000..c00e549
 +        com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3CoopLook.apply(context)
 +        RaceClient.init(context)
 +        racePausedRow(context)
-+        Smz3Native.uiHomeEnable(UI_OPT_BUTTONS or UI_OPT_SOUND or UI_OPT_SEED or UI_OPT_QUIT)
++        Smz3Native.uiHomeEnable(UI_OPT_BUTTONS or UI_OPT_SOUND or UI_OPT_SEED or UI_OPT_AUTORUN or UI_OPT_QUIT)
 +        Smz3Native.uiMenuMusic(Smz3MenuMusic.enabled(context))
 +        Smz3Native.uiSeedCode(com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3SeedCode.shown(context))
++        Smz3Native.uiAutoRun(com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3AutoRun.enabled(context))
 +        if (!homeShown) { homeShown = true; Smz3Native.uiHomeOpen() }
 +        else if (RunStore.mode != "smz3") Smz3Native.uiGameEnter(RunStore.modeIndex())   // the menu made again after a run: back in that run's game
 +        AppUpdate.latest?.let { Smz3Native.uiUpdateJson(it) }
@@ -2469,6 +2471,7 @@ index 0000000..c00e549
 +                UI_OPT_QUIT -> (context as? android.app.Activity)?.finish()
 +                UI_OPT_SOUND -> Smz3MenuMusic.setEnabled(context, !Smz3MenuMusic.enabled(context))
 +                UI_OPT_SEED -> com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3SeedCode.let { it.set(context, !it.shown(context)) }
++                UI_OPT_AUTORUN -> com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3AutoRun.let { it.set(context, !it.enabled(context)) }
 +                UI_OPT_BUTTONS -> context.startActivity(android.content.Intent(context, com.swordfish.lemuroid.app.mobile.feature.input.Smz3ControlsActivity::class.java))
 +            }
 +            Act.RACE_CREATE, Act.RACE_JOIN -> {
@@ -8272,10 +8275,10 @@ index 0000000..a5aaa3c
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Native.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Native.kt
 new file mode 100644
-index 0000000..9968601
+index 0000000..50221db
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Native.kt
-@@ -0,0 +1,348 @@
+@@ -0,0 +1,349 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +/** JNI bridge to the shared C core (core/smz3_state.c). */
@@ -8387,6 +8390,7 @@ index 0000000..9968601
 +    @JvmStatic external fun uiHomeEnable(mask: Int)
 +    @JvmStatic external fun uiMenuMusic(on: Boolean)
 +    @JvmStatic external fun uiSeedCode(on: Boolean)
++    @JvmStatic external fun uiAutoRun(on: Boolean)
 +    @JvmStatic external fun uiHomeOpen()
 +    @JvmStatic external fun uiTick(ms: Int)
 +    @JvmStatic external fun uiBusy(message: String)
@@ -8704,10 +8708,10 @@ index 0000000..0574a4b
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt
 new file mode 100644
-index 0000000..95dba95
+index 0000000..2fa3ac7
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt
-@@ -0,0 +1,1593 @@
+@@ -0,0 +1,1600 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Presentation
@@ -10295,6 +10299,13 @@ index 0000000..95dba95
 +}
 +
 +/** Options > Seed code: the RUN tab shows the seed's code (ALttP's five icons) only when asked for; it reads like items otherwise. */
++object Smz3AutoRun {
++    private var on: Boolean? = null
++    private fun prefs(context: android.content.Context) = context.getSharedPreferences("smz3_auto_run", android.content.Context.MODE_PRIVATE)
++    fun enabled(context: android.content.Context): Boolean = on ?: prefs(context).getBoolean("on", false).also { on = it }
++    fun set(context: android.content.Context, value: Boolean) { on = value; prefs(context).edit().putBoolean("on", value).apply() }
++}
++
 +object Smz3SeedCode {
 +    private var on: Boolean? = null
 +    private fun prefs(context: android.content.Context) = context.getSharedPreferences("smz3_seed_code", android.content.Context.MODE_PRIVATE)
@@ -11094,10 +11105,10 @@ index 0000000..f2da9c3
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 new file mode 100644
-index 0000000..192e525
+index 0000000..04d7d69
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
-@@ -0,0 +1,580 @@
+@@ -0,0 +1,583 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Presentation
@@ -11306,6 +11317,9 @@ index 0000000..192e525
 +        smHash = if (smAlone || z3Alone) activeRun?.let { runCatching { org.json.JSONObject(it.settings).optString("hash") }.getOrNull() }.orEmpty() else ""
 +        mapRando = smAlone && com.swordfish.lemuroid.app.mobile.feature.runs.MapRando.isMapRando(activeRun?.settings)
 +        Smz3Native.setMode(RunStore.stateMode(activeRun?.settings))
++        com.swordfish.libretrodroid.LibretroDroid.setAutoRun(
++            if (!Smz3AutoRun.enabled(context)) -1 else when (RunStore.mode) { "z3" -> 1; "sm" -> 2; else -> 0 },   // SMZ_AUTORUN_* in core/ui/smz3_autorun.h
++        )
 +        loadGameMap(context, RunStore.activeSlot(context))
 +        val displays = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
 +        displays.registerDisplayListener(
