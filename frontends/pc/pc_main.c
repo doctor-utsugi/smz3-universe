@@ -1228,6 +1228,27 @@ static void panel_left(const SmzTracker *t, const SmzRun *r, float x, float w, f
         gfx_text(x + pad, y, 20 * u, C(0x87, 0x93, 0xA6), 0, "Race");
         y = race_lanes(race, x + pad, y + 28 * u, w - 2 * pad, u * 1.4f);
     }
+    SmzCoopRow cr[4];
+    int nc = coop_rows(cr);
+    if (nc) {   /* one window: the co-op players and where they are, as the RUN tab has them */
+        y += 40 * u;
+        gfx_text(x + pad, y, 20 * u, C(0xE9, 0xA2, 0x3B), 0, "Co-op");
+        y += 30 * u;
+        for (int i = 0; i < nc; i++, y += 48 * u) {
+            float nx = x + pad;
+            if (cr[i].tunic) {
+                int c = cr[i].tunic & 0x7FFF;
+                gfx_rect(nx, y + 3 * u, 12 * u, 12 * u, C((c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3));
+                nx += 20 * u;
+            }
+            char line[64], fit[72];
+            snprintf(line, sizeof line, "%s%s", cr[i].name, cr[i].me ? " (you)" : cr[i].away ? " (away)" : "");
+            float px = fit_text(fit, sizeof fit, line, 19 * u, x + w - pad - nx);
+            gfx_text(nx, y, px, cr[i].me ? C(0xE9, 0xA2, 0x3B) : cr[i].away ? C(0x5A, 0x63, 0x72) : C(0xE8, 0xEC, 0xF2), 0, fit);
+            px = fit_text(fit, sizeof fit, cr[i].zone[0] ? cr[i].zone : "-", 16 * u, w - 2 * pad);
+            gfx_text(x + pad, y + 22 * u, px, cr[i].away ? C(0x5A, 0x63, 0x72) : C(0x87, 0x93, 0xA6), 0, fit);
+        }
+    }
     minimap_at_bottom(t, mm, x, w, h, y + 30 * u);
 }
 

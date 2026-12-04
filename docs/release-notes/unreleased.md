@@ -9,6 +9,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 ### PC, PortMaster and browser
 
 - The window is called SMZ3 Universe (it said SMZ3), and so is the tracker window and the Linux launcher entry.
+- In one window, the left panel lists the co-op players under the run, with their tunic colour and where each one is,
+  as the tracker's RUN tab does.
 - In the daily challenge the attempt is no longer written to disk when a hint arrives or when the game starts; it is
   written with the run when the game stands still, on leaving and at the finish.
 - In an online run the game no longer looks on disk for the run's token once a minute after it has found it.
