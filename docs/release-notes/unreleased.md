@@ -32,6 +32,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 
 ### All platforms
 
+- A run whose online finish the server refuses (daily, monthly or weekly) no longer counts toward the Finish runs world
+  goal: the game sends the run's counters again without it.
 - Co-op in A Link to the Past: an entrance opened with a bomb (the small house in Kakariko, the Mini Moldorm Cave and
   the others) is drawn whole again and lets you in. The co-op code redrew it each frame with the wrong tiles, which are
   wall in this version of the game.

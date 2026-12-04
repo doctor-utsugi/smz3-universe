@@ -15,6 +15,7 @@
 #include "pc_online.h"
 #include "pc_store.h"
 #include "smz3_sync.h"
+#include "smz3_counters.h"
 
 static char *read_text(const char *path);
 
@@ -422,6 +423,15 @@ void online_flush(void)
     store_thread_mode(was);
 }
 
+/* A finish the server refused is no finished run: the run's world goal counters go again without it. */
+static void goals_unfinish(int slot)
+{
+    SmzRun r;
+    if (store_run_load(slot, &r) || !smz_counters_unfinish(r.goals)) return;
+    store_run_save(slot, &r);
+    online_goals_report(slot, r.created, 1, r.goals);
+}
+
 static void flush_game(void)
 {
     daily_flush();
@@ -453,6 +463,7 @@ static void flush_game(void)
                 char msg[1100];
                 int m = snprintf(msg, sizeof msg, "slot %d: %s", slot, reply);
                 store_write(store_path("runs/last_online_error.txt"), msg, (size_t)m);
+                goals_unfinish(slot);
             }
             if (code == 200 || code == 400) {
                 remove(store_path("runs/slot%d.finish", slot));
@@ -563,7 +574,7 @@ static void daily_flush(void)
     int code = http("POST", "/api/daily/finish", body, reply, sizeof reply);
     if (code != 200 && code != 400) return;   /* no answer: tried again later */
     char why[64] = "", num[16];
-    if (code == 400) { json_str(reply, "error", why, sizeof why); snprintf(line, sizeof line, "Not counted: %s", why[0] ? why : "refused"); }
+    if (code == 400) { json_str(reply, "error", why, sizeof why); snprintf(line, sizeof line, "Not counted: %s", why[0] ? why : "refused"); goals_unfinish(DAILY_SLOT); }
     else if (strstr(reply, "\"held\":true")) snprintf(line, sizeof line, "Held for a check before it counts");
     else if (strstr(reply, "\"late\":true")) snprintf(line, sizeof line, "After the window closed: on the late list, no prize");
     else {

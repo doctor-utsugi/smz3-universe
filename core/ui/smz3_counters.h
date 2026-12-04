@@ -40,5 +40,7 @@ void smz_counters_tick(SmzCounters *c, int game, const uint8_t *wram, size_t wra
 int smz_counters_text(const SmzCounters *c, char *out, size_t cap);
 /* Restores the counters from that text (a run file or a save state's); NULL or "" starts at 0. */
 void smz_counters_load(SmzCounters *c, const char *text);
+/* Takes the finished run out of that text, in place, for a run whose online finish the server refused; 1 if it was there. */
+int smz_counters_unfinish(char *text);
 
 #endif

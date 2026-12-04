@@ -143,3 +143,18 @@ void smz_counters_load(SmzCounters *c, const char *text)
         p = *end ? end + 1 : end;
     }
 }
+
+int smz_counters_unfinish(char *text)
+{
+    for (char *p = text; p && *p;) {
+        char *end = strchr(p, ',');
+        if (!strncmp(p, "runs=", 5)) {
+            if (end) memmove(p, end + 1, strlen(end + 1) + 1);
+            else if (p > text) p[-1] = 0;
+            else *p = 0;
+            return 1;
+        }
+        p = end ? end + 1 : NULL;
+    }
+    return 0;
+}

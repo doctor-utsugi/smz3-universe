@@ -1216,10 +1216,10 @@ index b4a1df8..3811237 100644
      SYSTEMS(MainRoute.SYSTEMS, R.string.title_systems, Icons.Filled.VideogameAsset, Icons.Outlined.VideogameAsset),
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt
 new file mode 100644
-index 0000000..b1ebd3f
+index 0000000..932a502
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt
-@@ -0,0 +1,216 @@
+@@ -0,0 +1,217 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -1412,6 +1412,7 @@ index 0000000..b1ebd3f
 +        val (code, text) = request("POST", "/api/daily/finish", body)
 +        if (code != 200 && code != 400) return   // no answer: sent again later
 +        val j = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
++        if (code == 400) OnlineLadder.unfinishGoals(context, SLOT, game)
 +        val line = when {
 +            code == 400 -> "Not counted: " + j.optString("error", "refused")
 +            j.optBoolean("held") -> "Held for a check before it counts"
@@ -2852,10 +2853,10 @@ index 0000000..c00e549
 +private fun Color.toArgb(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
 new file mode 100644
-index 0000000..1d062e2
+index 0000000..6268ab4
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
-@@ -0,0 +1,328 @@
+@@ -0,0 +1,342 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -3104,7 +3105,10 @@ index 0000000..1d062e2
 +            fields.getOrNull(1)?.takeIf { it.length in 1..9 && it.all { c -> c.isDigit() } }?.let { body.put("seed", it) }
 +            body.put("proof", runCatching { proofFile(context, slot, game).readText() }.getOrDefault(""))
 +            val (code, reply) = post("/api/finish", body)
-+            if (code == 400) runCatching { File(dir(context), "last_online_error.txt").writeText("slot ${slot + 1}: $reply") }
++            if (code == 400) {
++                runCatching { File(dir(context), "last_online_error.txt").writeText("slot ${slot + 1}: $reply") }
++                unfinishGoals(context, slot, game)
++            }
 +            if (code == 200 || code == 400) {
 +                finishFile(context, slot, game).delete()
 +                tokenFile(context, slot, game).delete()
@@ -3156,17 +3160,28 @@ index 0000000..1d062e2
 +    }.getOrNull()
 +
 +    /** Sends a run's world goal counters (key=n,key=n text); the run is told apart by its slot and when it was made. Call off the main thread. */
-+    fun reportGoals(context: Context, runId: String, online: Boolean, counters: String) {
++    fun reportGoals(context: Context, runId: String, online: Boolean, counters: String, evenEmpty: Boolean = false) {
 +        val counts = JSONObject()
 +        for (part in counters.split(',')) {
 +            val k = part.substringBefore('=', ""); val v = part.substringAfter('=', "").toLongOrNull()
 +            if (k.isNotEmpty() && !k.startsWith("_") && v != null) counts.put(k, v)
 +        }
-+        if (counts.length() == 0) return
++        if (counts.length() == 0 && !evenEmpty) return
 +        val (name, country) = profile(context)   // the name and flag last month's top 10 shows
 +        val body = JSONObject().put("install", installId(context)).put("run", runId).put("online", online).put("counts", counts).put("player", name)
 +        if (country.length == 2) body.put("country", country)
 +        post("/api/goals/report", body)
++    }
++
++    /** A finish the server refused is no finished run: the run's world goal counters go again without it. Call off the main thread. */
++    fun unfinishGoals(context: Context, slot: Int, game: String) {
++        val f = RunStore.goalsFile(context, slot, game)
++        val text = runCatching { f.readText().trim() }.getOrNull() ?: return
++        val kept = text.split(',').filterNot { it.startsWith("runs=") }.joinToString(",")
++        val id = RunStore.load(context, slot, game)?.id?.takeIf { it.isNotEmpty() } ?: return
++        if (kept == text) return
++        runCatching { f.writeText(kept) }
++        reportGoals(context, id, true, kept, evenEmpty = true)
 +    }
 +
 +    /** Downloads the three ladders of the game shown into the cache; true when the original one worked. Call off the main thread. */
