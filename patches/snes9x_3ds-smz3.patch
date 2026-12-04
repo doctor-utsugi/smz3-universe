@@ -4189,10 +4189,10 @@ index 0000000..f7f9d2e
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..a27b52f
+index 0000000..1164961
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7462 @@
+@@ -0,0 +1,7463 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -10110,7 +10110,7 @@ index 0000000..a27b52f
 +            snprintf(v, sizeof v, "%d%%", (int)(pct(all, allTotal) * fillP + 0.5f));
 +            int w = ui3dsGetStringWidth(v, 0, 0xffff, 20);
 +            bigText(304 - w, y, 20, fadeTo(0xFFE07A, rp), v);
-+        } else if (r == 2 && !cardZT) {   // Super Metroid alone: no Zelda row
++        } else if ((r == 2 && !cardZT) || (r == 3 && !cardMT)) {   // one game alone: no row for the other
 +        } else {
 +            unsigned got = r == 2 ? cardZ : cardM, of = r == 2 ? cardZT : cardMT;
 +            text(16, y, dim, r == 2 ? "ZELDA" : "METROID");
@@ -10695,6 +10695,7 @@ index 0000000..a27b52f
 +                queued = 1;
 +                dailyDoneMs = smzDailyNowMs() - smz_daily_clock_from(&dr);
 +                smzDailyQueueFinish(dailyDoneMs);
++                cardMs = dailyDoneMs;   // the card, up from this frame, shows the time sent, not the play time
 +            }
 +            if (online && trk.game == 3 && !queued && !finishedBefore && strstr(r1.settings, "\"defaultRules\":true")) {
 +                queued = 1;

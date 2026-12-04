@@ -2,6 +2,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 
 ### 3DS
 
+- The daily challenge's end card shows the time sent to the server (the real time from the game's start); it showed the
+  play time. An A Link to the Past or Super Metroid run's end card no longer has an empty row for the other game.
 - In the daily challenge the app no longer writes the attempt to the SD card once a minute while you play (each time
   it asked for the hints). The game's start and new hints are kept in memory and written with the run when the game
   stands still: the game menu, HOME, closing the lid, leaving and the finish.
