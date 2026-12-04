@@ -2116,10 +2116,10 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..3af89b5
+index 0000000..5662c4c
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,1845 @@
+@@ -0,0 +1,1850 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
@@ -2394,11 +2394,13 @@ index 0000000..3af89b5
 +    return kind;
 +}
 +
++static volatile int gTokenSlot = -1;   // the slot known to have its token: asked again, nothing touches the SD card
++
 +void smzOnlineMarkRun(int slot, int online, int kind, const char *preset)
 +{
 +    remove(pathOf(ONLINE_DIR "/slot%d.preset", slot));
 +    if (online && kind == 1 && preset && *preset) writeText(pathOf(ONLINE_DIR "/slot%d.preset", slot), preset, strlen(preset));
-+    remove(pathOf(ONLINE_DIR "/slot%d.token", slot));
++    remove(pathOf(ONLINE_DIR "/slot%d.token", slot)); if (gTokenSlot == slot) gTokenSlot = -1;
 +    remove(pathOf(ONLINE_DIR "/slot%d.finish", slot));
 +    remove(pathOf(ONLINE_DIR "/slot%d.proof", slot));
 +    const char *k = kind == 3 ? "weekly" : kind == 2 ? "monthly" : "original";
@@ -2518,7 +2520,7 @@ index 0000000..3af89b5
 +            if (code == 400) writeText(ONLINE_DIR "/last_error.txt", reply, strlen(reply));
 +            if (code == 200 || code == 400) {
 +                remove(pathOf(ONLINE_DIR "/slot%d.finish", slot));
-+                remove(pathOf(ONLINE_DIR "/slot%d.token", slot));
++                remove(pathOf(ONLINE_DIR "/slot%d.token", slot)); if (gTokenSlot == slot) gTokenSlot = -1;
 +                remove(pathOf(ONLINE_DIR "/slot%d.proof", slot));
 +            }
 +        }
@@ -2842,7 +2844,7 @@ index 0000000..3af89b5
 +static void tokenThread(void *arg)
 +{
 +    int slot = (int)(intptr_t)arg;
-+    if (exists(pathOf(ONLINE_DIR "/slot%d.token", slot))) return;
++    if (exists(pathOf(ONLINE_DIR "/slot%d.token", slot))) { gTokenSlot = slot; return; }
 +    int kind = smzOnlineSlotKind(slot);
 +    if (!kind) return;
 +    char id[40], req[200], reply[512], token[400], preset[40] = "";
@@ -2854,8 +2856,10 @@ index 0000000..3af89b5
 +        free(pt);
 +    }
 +    snprintf(req, sizeof req, "{\"install\":\"%s\",\"kind\":\"%s\"%s%s}", id, kind == 3 ? "weekly" : kind == 2 ? "monthly" : "original", gameField(), preset);
-+    if (httpRequest("POST", "/api/start", req, reply, sizeof reply) == 200 && jsonStr(reply, "token", token, sizeof token))
++    if (httpRequest("POST", "/api/start", req, reply, sizeof reply) == 200 && jsonStr(reply, "token", token, sizeof token)) {
 +        writeText(pathOf(ONLINE_DIR "/slot%d.token", slot), token, strlen(token));
++        gTokenSlot = slot;
++    }
 +}
 +
 +
@@ -2960,6 +2964,7 @@ index 0000000..3af89b5
 +
 +void smzOnlineEnsureToken(int slot)
 +{
++    if (gTokenSlot == slot) return;
 +    netUp();
 +    if (gHttpReady) spawn(tokenThread, (void *)(intptr_t)slot);
 +}
@@ -4128,10 +4133,10 @@ index 0000000..d7b5d18
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..a9f2138
+index 0000000..a220587
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7446 @@
+@@ -0,0 +1,7442 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -4239,7 +4244,7 @@ index 0000000..a9f2138
 +    SmzRaceItems items;   // the major items already told to the rivals
 +    int64_t shown, voteDone, voteNo;   // the vote last answered, the one last answered no
 +    char news[96], say[112], typed[84], muted[RACE_MAX][12];
-+    u64 newsUntil, sayAt, liveAt;
++    u64 newsUntil, sayAt;
 +    SmzRace room;
 +} rg;
 +
@@ -4349,8 +4354,6 @@ index 0000000..a9f2138
 +        t.data = NULL;
 +    }
 +}
-+
-+void smz3RunFlush(void) { runFlush(); }
 +
 +static int runSave(const char *path, const SmzRun *r) { runFlush(); return smz_run_save(path, r); }
 +
@@ -9286,7 +9289,6 @@ index 0000000..a9f2138
 +        mkdir(RUN_DIR, 0777);
 +        if (FILE *f = fopen(RACE_LIVE_FILE, "wb")) { fwrite(text, 1, (size_t)n, f); fclose(f); }
 +        rg.liveOn = true;
-+        rg.liveAt = osGetTime();
 +    } else if (!live && rg.liveOn && r->state != RACE_NONE) liveDrop();
 +    if (!rg.ended && (r->state == RACE_FINISHED || r->state == RACE_CANCELLED)) { rg.ended = rg.card = true; got = true; }
 +    if (rg.card && !rg.cheered && r->state != RACE_CANCELLED && raceFirst()) { rg.cheered = true; sfxPlay(SFX_FANFARE); }   // the run-complete fanfare, once
@@ -9323,8 +9325,9 @@ index 0000000..a9f2138
 +    }
 +}
 +
-+// The running race's state, about twice a minute (once on an Old 3DS): frozen to memory between two frames, as the rewind
-+// does, and written to the SD card by a thread.
++// The running race's state, for coming back to the race after the app closed: frozen to memory between two frames, as the
++// rewind does, and written to the SD card by a thread. Only while the game stands still (game menu, HOME, sleep, closing):
++// a write in play holds the emulation on the 3DS's SD card.
 +static struct { u8 *buf; size_t n; char goals[640]; int gn; } liveJob;
 +static void liveWrite(void *)
 +{
@@ -9337,13 +9340,10 @@ index 0000000..a9f2138
 +    liveJob.buf = NULL;
 +}
 +
-+static void raceLiveSave(bool now)
++static void raceLiveSave()
 +{
 +    if (!rg.on || !rg.liveOn || rg.card || rg.loadPending || raceFrozen() || raceWaiting() || holdBuf) return;
-+    u64 t = osGetTime();
-+    if (!now && (t - rg.liveAt < (settings3DS.isNew3DS ? 30000u : 60000u) || gTight)) return;   // an Old 3DS: a frame with room
 +    liveWait();
-+    rg.liveAt = t;
 +    if (!(liveJob.buf = (u8 *)malloc(RW_BUF_CAP))) return;
 +    LightLock_Lock(&snd3DS.snesAccessLock);
 +    liveJob.n = S9xFreezeToMemory(liveJob.buf, RW_BUF_CAP);
@@ -9351,6 +9351,8 @@ index 0000000..a9f2138
 +    liveJob.gn = smz_counters_text(&goalc, liveJob.goals, sizeof liveJob.goals);
 +    if (!liveJob.n || !(liveThread = threadCreate(liveWrite, NULL, 32 * 1024, 0x38, -2, false))) { free(liveJob.buf); liveJob.buf = NULL; }
 +}
++
++void smz3RunFlush(void) { runFlush(); raceLiveSave(); liveWait(); }   // HOME or sleep: on the card before the app may be closed
 +
 +// Once a second with the tracker: bosses and crystals go out as news and progress; the game's end sends the finish.
 +static void raceTick()
@@ -10756,7 +10758,7 @@ index 0000000..a9f2138
 +    if (report) smzOnlineGoalsReport(curSlot + 1, r.created, r.id, smzOnlineSlotKind(curSlot) > 0, r.goals);
 +}
 +
-+void smz3RunClosing(void) { if (smz3IsRun()) goalsLeave(false); coopLeave(); }
++void smz3RunClosing(void) { if (smz3IsRun()) goalsLeave(false); raceLiveSave(); liveWait(); coopLeave(); }
 +
 +// The game menu by buttons in a race (docs/BUTTONS.md): Select + Start in either order, the emulator's own menu hotkey, or
 +// a button bound to it.
@@ -10870,7 +10872,6 @@ index 0000000..a9f2138
 +    if (rg.on) raceInGame();
 +    if (cg.on && curSlot == gPlaySlot) coopInGame();
 +    raceHold(raceFrozen() || raceWaiting() || askState >= 0 || (rg.on && rg.card && !rg.paused));   // also while a state question or the race's card takes A and B
-+    raceLiveSave(false);
 +    if (tick || curSlot != gPlaySlot) { trackerUpdate(); debugTouches(); dirty = true; }
 +    static unsigned frames;
 +    if (++frames % 6 == 0 && curSlot >= 0 && curSlot == gPlaySlot && !goalsPending && !rwOpen && !pvOpen) {   // ~100 ms: an enemy's death is short
@@ -11470,7 +11471,7 @@ index 0000000..a9f2138
 +    char note[64] = "";
 +    int result = SMZ3_PAUSE_CLOSING;
 +    inLoad();
-+    raceLiveSave(true);   // the game stands still under the menu: a good moment for the race's state
++    raceLiveSave();
 +    runFlush();
 +    topBegin();
 +    input3dsWaitForRelease();

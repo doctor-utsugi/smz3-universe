@@ -17,3 +17,11 @@ release, check that it is there.
 
 Every step of a release (notes, tag, Apple silicon build, server, smz3.com Changelog and Downloads, browser version,
 checks) is in `docs/RELEASING.md`.
+
+## Fixing a problem
+
+A fix is not done when the case that was reported works. Before calling it fixed, look for every other place where the
+same cause is at work: the other modes (normal, online, daily, draft, races, co-op), the other platforms (3DS, Android,
+PC, PortMaster handhelds, the browser) and the other files that do the same thing. Fix each one, or name each one left
+and why, in the same answer. Never ask for or prepare a release while you know of a case still there: a known remaining
+case is said and dealt with before the release, never mentioned after it.
