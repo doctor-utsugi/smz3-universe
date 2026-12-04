@@ -30,6 +30,5 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - Co-op in A Link to the Past: an entrance opened with a bomb (the small house in Kakariko, the Mini Moldorm Cave and
   the others) is drawn whole again and lets you in. The co-op code redrew it each frame with the wrong tiles, which are
   wall in this version of the game.
-- Co-op in A Link to the Past: bushes, rocks and the like a partner changed in the area you stand in are kept as the
-  game keeps its own when you come back out of a house, with this version's tiles (the holes a pulled bush or rock leaves
-  were kept too).
+- Co-op in A Link to the Past: the bushes, rocks and the like a partner changes in the area you stand in are kept for
+  when you come back out of a house by this version's rules; the two tiles the game leaves out were the US version's.
