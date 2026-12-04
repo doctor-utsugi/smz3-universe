@@ -1230,23 +1230,33 @@ static void panel_left(const SmzTracker *t, const SmzRun *r, float x, float w, f
     }
     SmzCoopRow cr[4];
     int nc = coop_rows(cr);
-    if (nc) {   /* one window: the co-op players and where they are, as the RUN tab has them */
+    if (nc) {   /* one window: the co-op players as the RUN tab and the 3DS have them, a card each with their Link */
         y += 40 * u;
+        float cw = w - 2 * pad, ch = 50 * u;
         gfx_text(x + pad, y, 20 * u, C(0xE9, 0xA2, 0x3B), 0, "Co-op");
+        snprintf(s, sizeof s, "%d of 4", nc);
+        gfx_text(x + w - pad, y + 2 * u, 17 * u, C(0x87, 0x93, 0xA6), 2, s);
         y += 30 * u;
-        for (int i = 0; i < nc; i++, y += 48 * u) {
-            float nx = x + pad;
+        for (int i = 0; i < nc; i++, y += ch + 6 * u) {
+            float cx = x + pad;
+            if (cr[i].me) gfx_rect(cx - 2 * u, y - 2 * u, cw + 4 * u, ch + 4 * u, C(0xE9, 0xA2, 0x3B));
+            gfx_rect(cx, y, cw, ch, C(0x1D, 0x24, 0x30));
+            char key[64], line[64], fit[72];
+            const char *link = ui_coop_link(&ui, cr[i].name, cr[i].me);
+            if (cr[i].tunic) snprintf(key, sizeof key, "link/%s#%04x", link, cr[i].tunic);
+            else snprintf(key, sizeof key, "link/%s", link);
+            gfx_preview(key, cx + 5 * u, y + 4 * u, 30 * u, ch - 8 * u);
+            float nx = cx + 42 * u;
             if (cr[i].tunic) {
                 int c = cr[i].tunic & 0x7FFF;
-                gfx_rect(nx, y + 3 * u, 12 * u, 12 * u, C((c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3));
-                nx += 20 * u;
+                gfx_rect(nx, y + 9 * u, 11 * u, 11 * u, C((c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3));
+                nx += 17 * u;
             }
-            char line[64], fit[72];
             snprintf(line, sizeof line, "%s%s", cr[i].name, cr[i].me ? " (you)" : cr[i].away ? " (away)" : "");
-            float px = fit_text(fit, sizeof fit, line, 19 * u, x + w - pad - nx);
-            gfx_text(nx, y, px, cr[i].me ? C(0xE9, 0xA2, 0x3B) : cr[i].away ? C(0x5A, 0x63, 0x72) : C(0xE8, 0xEC, 0xF2), 0, fit);
-            px = fit_text(fit, sizeof fit, cr[i].zone[0] ? cr[i].zone : "-", 16 * u, w - 2 * pad);
-            gfx_text(x + pad, y + 22 * u, px, cr[i].away ? C(0x5A, 0x63, 0x72) : C(0x87, 0x93, 0xA6), 0, fit);
+            float px = fit_text(fit, sizeof fit, line, 19 * u, cx + cw - 6 * u - nx);
+            gfx_text(nx, y + 5 * u, px, cr[i].me ? C(0xE9, 0xA2, 0x3B) : cr[i].away ? C(0x5A, 0x63, 0x72) : C(0xE8, 0xEC, 0xF2), 0, fit);
+            px = fit_text(fit, sizeof fit, cr[i].zone[0] ? cr[i].zone : "-", 16 * u, cw - 48 * u);
+            gfx_text(cx + 42 * u, y + 28 * u, px, cr[i].away ? C(0x5A, 0x63, 0x72) : C(0x87, 0x93, 0xA6), 0, fit);
         }
     }
     minimap_at_bottom(t, mm, x, w, h, y + 30 * u);
