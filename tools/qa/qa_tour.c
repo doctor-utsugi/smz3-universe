@@ -99,7 +99,8 @@ static void chunk(FILE *f, const char *type, const uint8_t *d, uint32_t n)
 {
     uint8_t h[8]; be32(h, n); memcpy(h + 4, type, 4); fwrite(h, 1, 8, f);
     if (n) fwrite(d, 1, n, f);
-    uint32_t c = crc32(0, (const uint8_t *)type, 4); c = crc32(c, d, n);
+    uint32_t c = crc32(0, (const uint8_t *)type, 4);
+    if (n) c = crc32(c, d, n);   /* zlib resets the CRC when given NULL */
     be32(h, c); fwrite(h, 1, 4, f);
 }
 static void png_write(const char *path, const uint32_t *px, int w, int h)
