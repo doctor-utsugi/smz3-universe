@@ -1494,10 +1494,10 @@ index 0000000..5004db1
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 new file mode 100644
-index 0000000..74793ea
+index 0000000..27702eb
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
-@@ -0,0 +1,1356 @@
+@@ -0,0 +1,1375 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.graphics.Paint
@@ -1794,8 +1794,8 @@ index 0000000..74793ea
 +        Smz3MenuSelection.select(context, if (slot >= 0) slot else null)
 +    }
 +
-+    /** The world goal icons and the Original sprites (the carousel's Link and Samus) cut from the base ROMs once both are
-+     *  there, at start and after ROMs are added. The pictures asked for before, missing then, are dropped so they load again. */
++    /** The world goal icons and the Original sprites (the carousel's Link and Samus) cut from whichever base ROMs are there,
++     *  at start and after ROMs are added. The pictures asked for before, missing then, are dropped so they load again. */
 +    suspend fun cutRomArt() {
 +        if (runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RunGenerator.goalIconsAtStart(context, retrogradeDb.gameDao().selectListBySystem("snes")) } }.getOrDefault(false)) {
 +            previewCache.keys.removeAll { it.startsWith("goal/") || it.endsWith("/Original") }
@@ -1860,8 +1860,10 @@ index 0000000..74793ea
 +        Smz3Native.uiSetStaging(OnlineLadder.staging())
 +        context.getSharedPreferences("smz3_menu", Context.MODE_PRIVATE).getString("memory", null)?.let { Smz3Native.uiMemoryLoad(it) }
 +        MapRando.setup(context)
-+        Smz3Native.uiGameState(SMZ_MODE_SM, UI_GAME_NO_ROM)   // until their ROMs are found (checkSmRom)
-+        Smz3Native.uiGameState(SMZ_MODE_Z3, UI_GAME_NO_ROM)
++        // the kept copies at once, so SMZ3 is not dimmed while checkSmRom looks through the library
++        val (keptSm, keptZ3) = RunGenerator.keptRoms(context)
++        Smz3Native.uiGameState(SMZ_MODE_SM, if (keptSm) UI_GAME_READY else UI_GAME_NO_ROM)
++        Smz3Native.uiGameState(SMZ_MODE_Z3, if (keptZ3) UI_GAME_READY else UI_GAME_NO_ROM)
 +        Smz3Native.uiRomsScreen("Pick them from your files: sfc or zip")
 +        Smz3Native.uiSetSlotCount(RunStore.SLOTS)
 +        Smz3Native.uiSetSprites(0, spriteNames(context, 0))
@@ -1991,24 +1993,25 @@ index 0000000..74793ea
 +        picker.launch(arrayOf("*/*"))
 +    }
 +
-+    /** No usable base ROMs: says why when one is the wrong revision, asks for the two ROMs (files or zips), then [retry]. */
-+    suspend fun needRoms(wrong: String?, retry: () -> Unit) {
++    /** No usable base ROM for [game] ("sm", "z3", else SMZ3 and its two): says why when one is the wrong revision, asks for
++     *  the ROMs (files or zips), then [retry] once the game's own are in. */
++    suspend fun needRoms(wrong: String?, game: String, retry: () -> Unit) {
 +        if (wrong != null) {
 +            Smz3Native.uiBusy(wrong.take(43))
 +            version++
 +            kotlinx.coroutines.delay(3000)
 +        }
-+        Smz3Native.uiBusy("Pick your Super Metroid and ALttP ROMs")
++        Smz3Native.uiBusy(when (game) { "sm" -> "Pick your Super Metroid ROM"; "z3" -> "Pick your ALttP ROM"; else -> "Pick your Super Metroid and ALttP ROMs" })
 +        version++
 +        askRoms { uris ->
 +            if (uris.isEmpty()) { Smz3Native.uiIdle(); version++; return@askRoms }
 +            Smz3Native.uiBusy("Reading the ROMs ...")
 +            version++
-+            val message = RunGenerator.importRoms(context, uris)
++            val found = RunGenerator.importRoms(context, uris)
 +            checkSmRom()
 +            cutRomArt()
-+            if (message.startsWith("Both")) { retry(); return@askRoms }
-+            Smz3Native.uiBusy(message.take(43))
++            if (found.has(game)) { retry(); return@askRoms }
++            Smz3Native.uiBusy(found.short)
 +            version++
 +            kotlinx.coroutines.delay(4000)
 +            Smz3Native.uiIdle()
@@ -2016,10 +2019,11 @@ index 0000000..74793ea
 +        }
 +    }
 +
-+    /** Super Metroid alone: only its ROM and its own generator, a 4 MB ROM; online like SMZ3 (its own ladder). */
-+    suspend fun generateSm(slot: Int) {
++    /** Super Metroid alone: only its ROM and its own generator, a 4 MB ROM; online like SMZ3 (its own ladder). False when the
++     *  ROM is missing and the picker was opened instead (it generates again once the ROM is in). */
++    suspend fun generateSm(slot: Int, retry: () -> Unit): Boolean {
 +        val sm = RunGenerator.findSmRom(context, retrogradeDb.gameDao().selectListBySystem("snes"))
-+            ?: error(RunGenerator.wrongBaseRom ?: "Add the Super Metroid ROM first")
++            ?: run { needRoms(RunGenerator.wrongBaseRom, "sm", retry); return false }
 +        Smz3Native.uiBusy("Generating the seed ...")
 +        version++
 +        val raw = Smz3Native.uiSettingsJson(java.security.SecureRandom().nextInt(Int.MAX_VALUE))
@@ -2054,12 +2058,14 @@ index 0000000..74793ea
 +        OnlineLadder.markRun(context, slot, Smz3Native.uiOnline() == 1, if (Smz3Native.uiRunWeekly() == 1) "weekly" else if (Smz3Native.uiRunMonthly() == 1) "monthly" else "original", Smz3Native.uiRunPreset())
 +        val game = RunGenerator.registerGame(context, retrogradeDb, slot, name)
 +        RunStore.load(context, slot)?.let { RunStore.save(context, it.copy(gameId = game.id)) }
++        return true
 +    }
 +
-+    /** A Link to the Past alone: only its JP ROM and its own generator, a 2 MB ROM; online like SMZ3 (its own ladder). */
-+    suspend fun generateZ3(slot: Int) {
++    /** A Link to the Past alone: only its JP ROM and its own generator, a 2 MB ROM; online like SMZ3 (its own ladder). False
++     *  when the ROM is missing and the picker was opened instead. */
++    suspend fun generateZ3(slot: Int, retry: () -> Unit): Boolean {
 +        val z3 = RunGenerator.findZ3Rom(context, retrogradeDb.gameDao().selectListBySystem("snes"))
-+            ?: error(RunGenerator.wrongBaseRom ?: "Add the ALttP JP ROM first")
++            ?: run { needRoms(RunGenerator.wrongBaseRom, "z3", retry); return false }
 +        Smz3Native.uiBusy("Generating the seed ...")
 +        version++
 +        val link = JSONObject(Smz3Native.uiSettingsJson(1)).optString("linkSprite").takeIf { it.isNotEmpty() }?.let { spriteFile(context, 0, "$it.rdc") }
@@ -2085,6 +2091,7 @@ index 0000000..74793ea
 +        OnlineLadder.markRun(context, slot, Smz3Native.uiOnline() == 1, if (Smz3Native.uiRunWeekly() == 1) "weekly" else if (Smz3Native.uiRunMonthly() == 1) "monthly" else "original", Smz3Native.uiRunPreset())
 +        val game = RunGenerator.registerGame(context, retrogradeDb, slot, name)
 +        RunStore.load(context, slot)?.let { RunStore.save(context, it.copy(gameId = game.id)) }
++        return true
 +    }
 +
 +    fun generate(slot: Int) {
@@ -2092,12 +2099,12 @@ index 0000000..74793ea
 +        version++
 +        scope.launch {
 +            val outcome = runCatching {
-+                if (Smz3Native.uiGameMode() == SMZ_MODE_SM) { generateSm(slot); return@runCatching }
-+                if (Smz3Native.uiGameMode() == SMZ_MODE_Z3) { generateZ3(slot); return@runCatching }
++                if (Smz3Native.uiGameMode() == SMZ_MODE_SM) { if (!generateSm(slot) { generate(slot) }) return@launch; return@runCatching }
++                if (Smz3Native.uiGameMode() == SMZ_MODE_Z3) { if (!generateZ3(slot) { generate(slot) }) return@launch; return@runCatching }
 +                val games = retrogradeDb.gameDao().selectListBySystem("snes")
 +                val (sm, z3) = RunGenerator.findBaseRoms(context, games)
 +                    ?: run {   // none usable (missing or the wrong revision): ask for the ROMs, generation restarts afterwards
-+                        needRoms(RunGenerator.wrongBaseRom) { generate(slot) }
++                        needRoms(RunGenerator.wrongBaseRom, "smz3") { generate(slot) }
 +                        return@launch
 +                    }
 +                Smz3Native.uiBusy("Generating the seed ...")
@@ -2155,11 +2162,22 @@ index 0000000..74793ea
 +        }
 +    }
 +
-+    /** The message for a single game whose ROM is missing (SMZ3 asks for its two instead). */
-+    fun singleRomMissing(): String? = when (RunStore.mode) {
-+        "sm" -> RunGenerator.wrongBaseRom ?: "Add the Super Metroid ROM first"
-+        "z3" -> RunGenerator.wrongBaseRom ?: "Add the ALttP JP ROM first"
-+        else -> null
++    /** The message for a game whose ROM is missing. */
++    fun romMissing(): String = RunGenerator.wrongBaseRom ?: when (RunStore.mode) {
++        "sm" -> "Add the Super Metroid ROM first"
++        "z3" -> "Add the ALttP JP ROM first"
++        else -> "SMZ3 needs both ROMs"
++    }
++
++    /** The ready room's line (31 characters) when the ROM picker did not bring what [game] needs. */
++    fun raceRomNote(found: RomImport?, wrong: String?, game: String): String = when {
++        found == null -> (wrong ?: "Pick the base ROMs to race").take(31)
++        (game != "z3" && found.message.startsWith("Super Metroid must")) || (game != "sm" && found.message.startsWith("ALttP must")) -> found.short.take(31)
++        game == "sm" -> "Add the Super Metroid ROM"
++        game == "z3" -> "Add the ALttP JP ROM"
++        found.sm -> "SMZ3 needs ALttP too"
++        found.z3 -> "SMZ3 needs Super Metroid too"
++        else -> found.short.take(31)
 +    }
 +
 +    /** A challenge's or race's game from its settings [raw]: the ROM, its seed and the settings the run keeps (the single games' get the seed hash). */
@@ -2195,8 +2213,7 @@ index 0000000..74793ea
 +                val (sm, z3) = onlineBases()
 +                    ?: run {
 +                        quiet[0] = false
-+                        singleRomMissing()?.let { error(it) }
-+                        needRoms(RunGenerator.wrongBaseRom) { startDaily() }
++                        needRoms(RunGenerator.wrongBaseRom, RunStore.mode) { startDaily() }
 +                        return@launch
 +                    }
 +                val (attempt, server) = withContext(Dispatchers.IO) { DailyChallenge.start(context, window) }.getOrThrow()
@@ -2266,13 +2283,14 @@ index 0000000..74793ea
 +        scope.launch {
 +            val outcome = runCatching {
 +                val (sm, z3) = onlineBases()
-+                    ?: run {   // the ready room stays while the picker is open: the game is built again once both ROMs are in
-+                        singleRomMissing()?.let { error(it) }
++                    ?: run {   // the ready room stays while the picker is open: the game is built again once its ROMs are in
 +                        val wrong = RunGenerator.wrongBaseRom
++                        val game = RunStore.mode
 +                        askRoms { uris ->
-+                            val message = if (uris.isEmpty()) null else RunGenerator.importRoms(context, uris)
-+                            if (message?.startsWith("Both") == true) buildRace()
-+                            else { Smz3Native.uiRaceFail((message ?: wrong ?: "Pick the base ROMs to race").take(31)); version++ }
++                            val found = if (uris.isEmpty()) null else RunGenerator.importRoms(context, uris)
++                            if (found != null) { checkSmRom(); cutRomArt() }
++                            if (found?.has(game) == true) buildRace()
++                            else { Smz3Native.uiRaceFail(raceRomNote(found, wrong, game)); version++ }
 +                        }
 +                        return@launch
 +                    }
@@ -2317,7 +2335,7 @@ index 0000000..74793ea
 +                val kept = RunStore.load(context, RaceClient.COOP_SLOT)
 +                val same = runCatching { RaceClient.coopFile(context).readText() }.getOrDefault("") == code
 +                if (same && kept != null && File(kept.romPath).exists()) return@runCatching
-+                val (sm, z3) = onlineBases() ?: error(singleRomMissing() ?: "Add the ALttP JP ROM first")
++                val (sm, z3) = onlineBases() ?: error(romMissing())
 +                val made = Smz3Native.coopSettingsJson().ifEmpty { error("The room's settings do not fit") }
 +                if (MapRando.isMapRando(made)) error("Map Rando runs have no co-op")
 +                Smz3Native.uiSetPlando(null)
@@ -2445,14 +2463,15 @@ index 0000000..74793ea
 +            Act.GENERATE -> generate(slot)
 +            Act.ROMS -> askRoms { uris ->   // the ROMs screen: its cards follow checkSmRom
 +                if (uris.isEmpty()) return@askRoms
-+                val message = RunGenerator.importRoms(context, uris)
++                val found = RunGenerator.importRoms(context, uris)
 +                checkSmRom()
 +                cutRomArt()
++                // the screen's own line says what one ROM allows; the note adds what SMZ3 still needs
 +                Smz3Native.uiRomsNote(
 +                    when {
-+                        message.startsWith("Both") || message.startsWith("Only") -> ""
-+                        message.startsWith("Those") -> "Not Super Metroid or ALttP files"
-+                        else -> message.take(39)
++                        found.sm && found.z3 -> ""
++                        found.message.startsWith("Only") -> if (found.sm) "SMZ3 needs the ALttP ROM too" else "SMZ3 needs the Super Metroid ROM too"
++                        else -> found.short
 +                    },
 +                )
 +                version++
@@ -3263,10 +3282,10 @@ index 0000000..0176bf4
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
 new file mode 100644
-index 0000000..3123f9d
+index 0000000..29c0e50
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
-@@ -0,0 +1,343 @@
+@@ -0,0 +1,380 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -3285,6 +3304,21 @@ index 0000000..3123f9d
 +import java.nio.ByteOrder
 +
 +class Choice(val value: String, val label: String)
++
++/** What [RunGenerator.importRoms] leaves kept: which base ROMs, and a sentence saying what they allow. */
++class RomImport(val sm: Boolean, val z3: Boolean, val message: String) {
++    /** The ROMs [game] ("sm", "z3", else SMZ3) needs are in. */
++    fun has(game: String) = when (game) { "sm" -> sm; "z3" -> z3; else -> sm && z3 }
++
++    /** [message] short enough for the menu's lines (the core notice holds 39 characters). */
++    val short: String get() = when {
++        sm && z3 -> "Both ROMs found"
++        sm && message.startsWith("Only") -> "Only Super Metroid: SMZ3 needs ALttP too"
++        z3 && message.startsWith("Only") -> "Only ALttP: SMZ3 needs Super Metroid too"
++        message.startsWith("Those") -> "Not Super Metroid or ALttP files"
++        else -> message.take(39)
++    }
++}
 +
 +class LogicOption(val name: String, val label: String, val tip: String, val group: String, val default: Boolean)
 +
@@ -3494,18 +3528,27 @@ index 0000000..3123f9d
 +     * Cuts the world goal icons out of the base ROMs into filesDir/goals the first time (and when the set changes), and draws the
 +     * "Original" Link and Samus into filesDir/sprites for phones without the sprite folder on the SD card.
 +     */
-+    fun goalIcons(context: Context, sm: ByteArray, z3: ByteArray) {
-+        dungeonMaps(context, z3)
++    fun goalIcons(context: Context, sm: ByteArray?, z3: ByteArray?) {
++        z3?.let { dungeonMaps(context, it) }
 +        val dir = File(context.filesDir, "goals").also { it.mkdirs() }
++        // with one ROM the mark icon is never cut, so its half is cut again each time until the other ROM comes
 +        if (!File(dir, "$GOAL_ICONS_MARK.pv").exists()) runCatching { Smz3Native.goalIcons(sm, z3, dir.path) }
-+        if (!originalsReady(context)) runCatching {
++        if ((sm != null && !samusReady(context)) || (z3 != null && !linkReady(context))) runCatching {
 +            val sprites = File(context.filesDir, "sprites")
 +            File(sprites, "link").mkdirs(); File(sprites, "samus").mkdirs()
 +            Smz3Native.originalPreviews(sm, z3, sprites.path)
 +        }
 +    }
 +
-+    private fun originalsReady(context: Context) = File(context.filesDir, "sprites/samus/Original.pv").exists()
++    private fun linkReady(context: Context) = File(context.filesDir, "sprites/link/Original.pv").exists()
++    private fun samusReady(context: Context) = File(context.filesDir, "sprites/samus/Original.pv").exists()
++
++    /** The pictures cut from the ROMs, to tell whether a cut added any. */
++    private fun romArt(context: Context): Set<String> =
++        File(context.filesDir, "goals").list().orEmpty().toSet() + listOfNotNull(
++            "link".takeIf { linkReady(context) }, "samus".takeIf { samusReady(context) },
++            "maps".takeIf { File(com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3DungeonMaps.dir(context), "dungeon_maps.json").exists() },
++        )
 +
 +    /** The tracker's dungeon maps, drawn from the player's ALttP ROM once (they cannot ship in the app). */
 +    fun dungeonMaps(context: Context, z3: ByteArray) {
@@ -3513,12 +3556,22 @@ index 0000000..3123f9d
 +        if (!File(dir, "dungeon_maps.json").exists()) runCatching { dir.mkdirs(); Smz3Native.dungeonMaps(z3, dir.path) }
 +    }
 +
-+    /** The same for players who have their runs already: looks for the base ROMs as generation does. Returns whether icons were cut. */
++    /**
++     * The same for players who have their runs already, with whichever base ROMs are there (looked for as generation does).
++     * Returns whether a picture was added, so a menu with one ROM does not drop its pictures on every open.
++     */
 +    suspend fun goalIconsAtStart(context: Context, games: List<Game>): Boolean = withContext(Dispatchers.IO) {
-+        val maps = File(com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3DungeonMaps.dir(context), "dungeon_maps.json").exists()
-+        if (File(File(context.filesDir, "goals"), "$GOAL_ICONS_MARK.pv").exists() && originalsReady(context) && maps) return@withContext false
-+        findBaseRoms(context, games) != null
++        val before = romArt(context)
++        if (File(File(context.filesDir, "goals"), "$GOAL_ICONS_MARK.pv").exists() && "link" in before && "samus" in before && "maps" in before) return@withContext false
++        val (sm, z3) = searchBaseRoms(context, games, true, true)
++        if (sm == null && z3 == null) return@withContext false
++        goalIcons(context, sm, z3)
++        romArt(context) != before
 +    }
++
++    /** Which base ROMs the ROM picker kept (sm.bin, z3.bin: only the right revisions are kept), without reading them. */
++    fun keptRoms(context: Context): Pair<Boolean, Boolean> =
++        File(baseDir(context), "sm.bin").exists() to File(baseDir(context), "z3.bin").exists()
 +
 +    private const val GOAL_ICONS_MARK = "metroid_pirate"   // SMZ_GOAL_ICONS_MARK in core/gen/smz3_goalicons.h
 +
@@ -3526,9 +3579,9 @@ index 0000000..3123f9d
 +
 +    /**
 +     * Keeps the base ROMs among the files the player picked (loose or inside zips, with or without copier header) in the app's own
-+     * storage, so the originals are not needed again. Returns what was found, as a short sentence.
++     * storage, so the originals are not needed again. Returns what is kept and what it allows, as a sentence.
 +     */
-+    suspend fun importRoms(context: Context, uris: List<Uri>): String = withContext(Dispatchers.IO) {
++    suspend fun importRoms(context: Context, uris: List<Uri>): RomImport = withContext(Dispatchers.IO) {
 +        var gotSm = File(baseDir(context), "sm.bin").exists()
 +        var gotZ3 = File(baseDir(context), "z3.bin").exists()
 +        var wrong: String? = null
@@ -3553,13 +3606,16 @@ index 0000000..3123f9d
 +                }
 +            } else take(bytes)
 +        }
-+        when {
-+            gotSm && gotZ3 -> "Both ROMs found"
-+            wrong != null -> wrong!!
-+            gotSm -> "Only Super Metroid found: ALttP is still needed"
-+            gotZ3 -> "Only ALttP found: Super Metroid is still needed"
-+            else -> "Those files are not Super Metroid (JU) or ALttP (JP v1.0)"
-+        }
++        RomImport(
++            gotSm, gotZ3,
++            when {
++                gotSm && gotZ3 -> "Both ROMs found"
++                wrong != null -> wrong!!
++                gotSm -> "Only Super Metroid found: you can play Super Metroid. SMZ3 needs ALttP too."
++                gotZ3 -> "Only ALttP found: you can play A Link to the Past. SMZ3 needs Super Metroid too."
++                else -> "Those files are not Super Metroid (JU) or ALttP (JP v1.0)"
++            },
++        )
 +    }
 +
 +    /** Same layout as Rom.CombineSMZ3Rom in the tracker: 6 MB, Super Metroid banks interleaved, ALttP in the high banks. */
@@ -8385,10 +8441,10 @@ index 0000000..a5aaa3c
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Native.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Native.kt
 new file mode 100644
-index 0000000..50221db
+index 0000000..550aff2
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Native.kt
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,351 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +/** JNI bridge to the shared C core (core/smz3_state.c). */
@@ -8553,9 +8609,11 @@ index 0000000..50221db
 +    @JvmStatic external fun uiUpdateJson(json: String)
 +    /** Back to Options once the update is handed to the installer or failed, with a notice ("" for none). */
 +    @JvmStatic external fun uiUpdateEnd(msg: String)
-+    @JvmStatic external fun goalIcons(sm: ByteArray, z3: ByteArray, dir: String): Int
-+    /** The "Original" sprite previews drawn from the base ROMs, into dir/link and dir/samus (the folders must exist). */
-+    @JvmStatic external fun originalPreviews(sm: ByteArray, z3: ByteArray, dir: String): Int
++    /** The world goal icons cut from the base ROMs (null for a missing one: its icons and the mark icon are left out). */
++    @JvmStatic external fun goalIcons(sm: ByteArray?, z3: ByteArray?, dir: String): Int
++    /** The "Original" sprite previews drawn from the base ROMs, into dir/link and dir/samus (the folders must exist); each only
++     *  when its ROM is given. Returns what was drawn: 1 Link, 2 Samus. */
++    @JvmStatic external fun originalPreviews(sm: ByteArray?, z3: ByteArray?, dir: String): Int
 +    /** The game's dungeon maps drawn from the ALttP base ROM into dir (dungeon_maps.json and two RGBA atlases); 1 on success. */
 +    @JvmStatic external fun dungeonMaps(z3: ByteArray, dir: String): Int
 +    @JvmStatic external fun uiOption(opt: Int): Int

@@ -248,28 +248,52 @@ void ui_seed_code(SmzUi *u, int on) { u->seed_code = on; }
 void ui_auto_run(SmzUi *u, int on) { u->auto_run = on; }
 void ui_mr_where(SmzUi *u, int where) { u->mr_where = where >= UI_MR_AUTO && where <= UI_MR_SERVER ? where : UI_MR_AUTO; }
 void ui_home_open(SmzUi *u) { u->screen = UI_LOGO; u->logo_ms = LOGO_MS; u->home_cursor = 0; }
-static int roms_missing(const SmzUi *u) { return u->roms_on && (u->game_state[SMZ_MODE_SM] == UI_GAME_NO_ROM || u->game_state[SMZ_MODE_Z3] == UI_GAME_NO_ROM); }
+/* One ROM is enough to play its own game: the ROMs screen opens by itself only while neither is in. */
+static int roms_missing(const SmzUi *u) { return u->roms_on && u->game_state[SMZ_MODE_SM] == UI_GAME_NO_ROM && u->game_state[SMZ_MODE_Z3] == UI_GAME_NO_ROM; }
+static int rom_in(const SmzUi *u, int mode) { return u->game_state[mode] != UI_GAME_NO_ROM; }
 void ui_game_state(SmzUi *u, int mode, int state)
 {
     int was_missing = roms_missing(u);
-    if (mode >= 0 && mode < SMZ_MODE_COUNT) u->game_state[mode] = state;
-    if (u->screen == UI_ROMS && u->roms_auto && !roms_missing(u)) u->screen = UI_GAMES;   /* the host's look ended after the logo */
+    if (mode > SMZ_MODE_SMZ3 && mode < SMZ_MODE_COUNT) u->game_state[mode] = state;
+    u->game_state[SMZ_MODE_SMZ3] = rom_in(u, SMZ_MODE_SM) && rom_in(u, SMZ_MODE_Z3) ? UI_GAME_READY : UI_GAME_NO_ROM;   /* SMZ3 needs both */
+    if (u->screen == UI_ROMS && u->roms_auto && u->game_state[SMZ_MODE_SMZ3] == UI_GAME_READY) u->screen = UI_GAMES;   /* the host's look ended after the logo */
     else if (u->screen == UI_ROMS && was_missing && !roms_missing(u)) u->roms_cursor = 1;   /* the last one found: Play takes the focus */
 }
 void ui_roms_screen(SmzUi *u, int on, const char *hint) { u->roms_on = on; snprintf(u->roms_hint, sizeof u->roms_hint, "%s", hint ? hint : ""); }
 void ui_roms_note(SmzUi *u, const char *note) { snprintf(u->notice, sizeof u->notice, "%s", note ? note : ""); }
 
+static void face_playable(SmzUi *u);
 static void roms_input(SmzUi *u, UiButton b)
 {
     u->roms_auto = 0;
     if (b == BTN_LEFT || b == BTN_RIGHT) u->roms_cursor ^= 1;
     else if (b == BTN_B) u->screen = UI_GAMES;
     else if (b == BTN_A && u->roms_cursor == 0) u->action = ACT_ROMS;
-    else if (b == BTN_A) u->screen = UI_GAMES;
+    else if (b == BTN_A) {
+        u->screen = UI_GAMES; u->notice[0] = 0;
+        face_playable(u);
+    }
 }
+/* What the player is told when a game's ROM is missing, on the ROMs screen or the host's own. */
+static void rom_needed(SmzUi *u, int mode)
+{
+    if (mode == SMZ_MODE_SMZ3 && !rom_in(u, SMZ_MODE_SM) && !rom_in(u, SMZ_MODE_Z3)) snprintf(u->notice, sizeof u->notice, "SMZ3 needs both ROMs");
+    else if (mode == SMZ_MODE_SMZ3) snprintf(u->notice, sizeof u->notice, "SMZ3 needs the %s ROM too", rom_in(u, SMZ_MODE_SM) ? "ALttP" : "Super Metroid");
+    else snprintf(u->notice, sizeof u->notice, "%s needs its ROM", mode == SMZ_MODE_SM ? "Super Metroid" : "ALttP");
+}
+/* A card whose ROM is missing faces away: the ring turns to a game the player can start, without the turn. */
+static void face_playable(SmzUi *u)
+{
+    if (u->game_state[u->game_cursor] != UI_GAME_NO_ROM) return;
+    int g = rom_in(u, SMZ_MODE_Z3) ? SMZ_MODE_Z3 : rom_in(u, SMZ_MODE_SM) ? SMZ_MODE_SM : -1;
+    if (g < 0) return;
+    u->game_cursor = g;
+    u->game_spin = u->game_from = g * 1000; u->game_delta = 0; u->game_ms = 1000;
+}
+void ui_games_face_playable(SmzUi *u) { face_playable(u); }
 void ui_tick(SmzUi *u, int ms)
 {
-    if (u->screen == UI_LOGO && (u->logo_ms -= ms) <= 0) { u->screen = roms_missing(u) ? UI_ROMS : UI_GAMES; u->roms_auto = 1; u->roms_cursor = 0; }
+    if (u->screen == UI_LOGO && (u->logo_ms -= ms) <= 0) { u->screen = roms_missing(u) ? UI_ROMS : UI_GAMES; u->roms_auto = 1; u->roms_cursor = 0; face_playable(u); }
     if (u->screen == UI_GAMES) {   /* the ring turns to the front card the short way round, easing out to a stop in TURN_MS */
         enum { TURN_MS = 320 };
         int want = u->game_cursor * 1000;
@@ -298,6 +322,28 @@ static int option_rows(const SmzUi *u, int *kind)
 }
 
 static int paused_row(const SmzUi *u);
+
+/* The red cordon across a game card whose ROM is missing: a dark band with bright edges, slanted hazard stripes at each
+ * end (stepped rects, as the draw list has no rotation) and the words on the fronted card. */
+static void cordon(SmzUi *u, int x, int y, int w, float k, int words)
+{
+    int bh = (int)(22 * k) | 1, bx = x - (int)(8 * k), bw = w + (int)(16 * k), sw = (int)(5 * k) + 1, rows = 4;
+    rect(u, bx, y, bw, bh, C_BG);
+    rect(u, bx, y, bw, 2, C_WARN);
+    rect(u, bx, y + bh - 2, bw, 2, C_WARN);
+    int ends = words ? (int)(26 * k) : bw / 2;
+    for (int side = 0; side < 2; side++)
+        for (int sx = 0; sx < ends; sx += sw * 2)
+            for (int r = 0; r < rows; r++) {
+                int ry = y + 3 + r * (bh - 6) / rows, rh = (bh - 6) / rows + 1, off = side ? r : rows - 1 - r;
+                int px = side ? bx + bw - ends + sx + off : bx + sx + off;
+                rect(u, px, ry, sw, rh, C_WARN);
+            }
+    if (!words) return;
+    rect(u, bx + ends + 2, y + 4, 1, bh - 8, C_WARN);   /* thin ticks framing the words */
+    rect(u, bx + bw - ends - 3, y + 4, 1, bh - 8, C_WARN);
+    text(u, x + w / 2, y + bh / 2 - 6, C_TEXT, 1, "NO ROM");
+}
 
 static const char *const GAME_NAMES[SMZ_MODE_COUNT] = {"SMZ3", "A Link to the Past", "Super Metroid"};
 static const char *const GAME_LINES[SMZ_MODE_COUNT] = {"Zelda + Metroid", "Randomizer", "Randomizer"};
@@ -352,8 +398,11 @@ static void games_input(SmzUi *u, UiButton b)
     if (b == BTN_LEFT || b == BTN_RIGHT || b == BTN_L || b == BTN_R) u->game_cursor = (u->game_cursor + (b == BTN_LEFT || b == BTN_L ? SMZ_MODE_COUNT - 1 : 1)) % SMZ_MODE_COUNT;
     else if (b != BTN_A) return;
     else if (u->game_state[u->game_cursor] == UI_GAME_SOON) snprintf(u->notice, sizeof u->notice, "%s is coming soon", GAME_NAMES[u->game_cursor]);
-    else if (u->game_state[u->game_cursor] == UI_GAME_NO_ROM && u->roms_on) { u->screen = UI_ROMS; u->roms_cursor = 0; u->roms_auto = 0; }
-    else if (u->game_state[u->game_cursor] == UI_GAME_NO_ROM) snprintf(u->notice, sizeof u->notice, "Add the %s ROM first", u->game_cursor == SMZ_MODE_SM ? "Super Metroid" : "Zelda");
+    else if (u->game_state[u->game_cursor] == UI_GAME_NO_ROM) {   /* back to the ROMs, saying what is missing */
+        rom_needed(u, u->game_cursor);
+        if (u->roms_on) { u->screen = UI_ROMS; u->roms_cursor = 0; u->roms_auto = 0; }
+        else u->action = ACT_ROMS;
+    }
     else {
         if (u->game_mode != u->game_cursor) game_switch(u, u->game_cursor);
         u->picked = u->game_cursor;
@@ -2959,28 +3008,30 @@ void ui_draw(SmzUi *u)
         static const char *const NAME[2] = {"Super Metroid", "A Link to the Past"}, *const NEEDS[2] = {"Super Metroid (JU)", "ALttP, Japan v1.0"};
         title(u, "Your ROMs");
         text(u, UI_W / 2, 36, C_DIM, 1, "SMZ3 builds its games from your own ROM files");
-        int all = 1;
+        int all = 1, any = 0;
         for (int i = 0; i < 2; i++) {
             int y = 54 + i * 42, ok = u->game_state[i ? SMZ_MODE_Z3 : SMZ_MODE_SM] != UI_GAME_NO_ROM;
-            all &= ok;
+            all &= ok; any |= ok;
             rect(u, 24, y, UI_W - 48, 36, C_PANEL);
             rect(u, 24, y, 5, 36, ok ? C_GREEN : C_WARN);
             text(u, 38, y + 6, C_TEXT, 0, NAME[i]);
             text(u, 38, y + 20, C_DIM, 0, NEEDS[i]);
             text(u, UI_W - 32, y + 13, ok ? C_GREEN : C_WARN, 2, ok ? "Found" : "Missing");
         }
-        text(u, UI_W / 2, 144, all ? C_GREEN : C_DIM, 1, all ? "All good! Start playing!" : u->roms_hint);
+        const char *say = all ? "All good! Start playing!" : !any ? u->roms_hint
+                        : rom_in(u, SMZ_MODE_Z3) ? "Only ALttP: you can play A Link to the Past" : "Only Super Metroid: you can play Super Metroid";
+        text(u, UI_W / 2, 144, all ? C_GREEN : any ? C_GOLD : C_DIM, 1, say);
         int bw = (UI_W - 60) / 2;
         for (int i = 0; i < 2; i++) {
             int x = 24 + i * (bw + 12);
-            int play = i && all;   /* both ROMs in: Play lights up green */
+            int play = i && any;   /* a ROM in: Play lights up green */
             rect(u, x, 164, bw, 28, play ? C_GREEN : i == u->roms_cursor ? C_SEL : C_PANEL);
             if (play && i == u->roms_cursor) { rect(u, x, 164, bw, 2, C_TEXT); rect(u, x, 190, bw, 2, C_TEXT); }   /* its focus, as green hides C_SEL */
             hit(u, H_ROMS, i, x, 164, bw, 28);
-            text(u, x + bw / 2, 172, play ? C_BG : C_TEXT, 1, i ? (all ? "Play" : "Later") : "Add ROMs");
+            text(u, x + bw / 2, 172, play ? C_BG : C_TEXT, 1, i ? (any ? "Play" : "Later") : "Add ROMs");
         }
         if (u->notice[0]) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, u->notice);
-        legend(u, all ? "A Choose  Left Right Move" : "A Choose  Left Right Move  B Later");
+        legend(u, any ? "A Choose  Left Right Move" : "A Choose  Left Right Move  B Later");
         break;
     }
     case UI_GAMES: {
@@ -3001,10 +3052,11 @@ void ui_draw(SmzUi *u)
             rect(u, x - 2, y - 2, w + 4, h + 4, front ? C_ACCENT : C_PANEL);
             rect(u, x, y, w, h, front ? C_SEL : C_BG);
             put(u, 2, x + w / 4, y + h / 10, w / 2, h / 2, dim ? C_DIM : C_TEXT, 0, GAME_PICS[g]);
+            if (u->game_state[g] == UI_GAME_NO_ROM) cordon(u, x, y + h * 3 / 10, w, k, k >= 0.8f);
             hit(u, H_GAME, g, x, y, w, h);
             if (k < 0.8f) continue;   /* only the cards turned to the front carry their names */
             text(u, x + w / 2, y + h * 2 / 3, dim ? C_DIM : C_ACCENT, 1, GAME_NAMES[g]);
-            text(u, x + w / 2, y + h * 2 / 3 + 16, C_DIM, 1, u->game_state[g] == UI_GAME_SOON ? "Coming soon" : u->game_state[g] == UI_GAME_NO_ROM ? "ROM missing" : GAME_LINES[g]);
+            text(u, x + w / 2, y + h * 2 / 3 + 16, C_DIM, 1, u->game_state[g] == UI_GAME_SOON ? "Coming soon" : u->game_state[g] == UI_GAME_NO_ROM ? (g == SMZ_MODE_SMZ3 ? "Needs both ROMs" : "Add its ROM") : GAME_LINES[g]);
         }
         if (u->notice[0]) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, u->notice);
         else if (u->update[0]) { snprintf(buf, sizeof buf, "%s is out. See changes in smz3.com/new", u->update); text(u, UI_W / 2, UI_H - 30, C_GOLD, 1, buf); }

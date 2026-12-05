@@ -85,14 +85,22 @@ static const int SAMUS_T[][4] = {{998048, 0, 13, 12}, {954464, 0, 13, 20}, {9979
 
 int smz_original_previews(const uint8_t *sm, size_t sm_len, const uint8_t *z3, size_t z3_len, uint8_t *link_pv, uint8_t *samus_pv)
 {
-    if (sm_len < 0x200000 || z3_len < 0x100000) return 0;
-    uint8_t zpal[16][3] = {{0}}, spal[16][3] = {{0}};
-    for (int i = 0; i < 15; i++) colour(z3[0xDD308 + i * 2] | z3[0xDD309 + i * 2] << 8, zpal[i + 1]);
-    for (int i = 1; i < 16; i++) colour(sm[0xD9400 + i * 2] | sm[0xD9401 + i * 2] << 8, spal[i]);
-    Piece lp[10], sp[20];
-    for (int i = 0; i < 10; i++) lp[i] = (Piece){0x80000 + LINK_T[i][0] * 32, LINK_T[i][1], LINK_T[i][2], LINK_T[i][3]};
-    for (int i = 0; i < 20; i++) sp[i] = (Piece){SAMUS_T[i][0], SAMUS_T[i][1], SAMUS_T[i][2], SAMUS_T[i][3]};
-    draw(z3, zpal, lp, 10, 16, 24, link_pv);
-    draw(sm, spal, sp, 20, 32, 53, samus_pv);
-    return 1;
+    int drawn = 0;
+    if (z3 && z3_len >= 0x100000) {
+        uint8_t zpal[16][3] = {{0}};
+        for (int i = 0; i < 15; i++) colour(z3[0xDD308 + i * 2] | z3[0xDD309 + i * 2] << 8, zpal[i + 1]);
+        Piece lp[10];
+        for (int i = 0; i < 10; i++) lp[i] = (Piece){0x80000 + LINK_T[i][0] * 32, LINK_T[i][1], LINK_T[i][2], LINK_T[i][3]};
+        draw(z3, zpal, lp, 10, 16, 24, link_pv);
+        drawn |= SMZ_PV_LINK;
+    }
+    if (sm && sm_len >= 0x200000) {
+        uint8_t spal[16][3] = {{0}};
+        for (int i = 1; i < 16; i++) colour(sm[0xD9400 + i * 2] | sm[0xD9401 + i * 2] << 8, spal[i]);
+        Piece sp[20];
+        for (int i = 0; i < 20; i++) sp[i] = (Piece){SAMUS_T[i][0], SAMUS_T[i][1], SAMUS_T[i][2], SAMUS_T[i][3]};
+        draw(sm, spal, sp, 20, 32, 53, samus_pv);
+        drawn |= SMZ_PV_SAMUS;
+    }
+    return drawn;
 }

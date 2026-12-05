@@ -485,13 +485,14 @@ static void derive_data(const uint8_t *sm, const uint8_t *z3)
         if (dm && smz_dungeon_maps(z3, 0x100000, dm, (uint8_t *)(dm + 1), (uint8_t *)(dm + 1) + atlas)) store_write(dp, dm, sizeof *dm + 2 * atlas);
         free(dm);
     }
-    if (!sm || !z3) return;
     char lp[512], sp[512];
     snprintf(lp, sizeof lp, "%s", store_path("sprites/link/Original.pv"));
     snprintf(sp, sizeof sp, "%s", store_path("sprites/samus/Original.pv"));
-    if (access(lp, F_OK) != 0 || access(sp, F_OK) != 0) {
+    if ((z3 && access(lp, F_OK) != 0) || (sm && access(sp, F_OK) != 0)) {
         uint8_t l[SMZ_PV_LINK_LEN], s[SMZ_PV_SAMUS_LEN];
-        if (smz_original_previews(sm, 0x300000, z3, 0x100000, l, s)) { store_write(lp, l, sizeof l); store_write(sp, s, sizeof s); }
+        int drawn = smz_original_previews(sm, 0x300000, z3, 0x100000, l, s);
+        if (drawn & SMZ_PV_LINK) store_write(lp, l, sizeof l);
+        if (drawn & SMZ_PV_SAMUS) store_write(sp, s, sizeof s);
     }
     if (access(store_path("goals/" SMZ_GOAL_ICONS_MARK ".pv"), F_OK) != 0) smz_goal_icons(sm, 0x300000, z3, 0x100000, goal_icon_out, NULL);
 }
@@ -522,16 +523,18 @@ static SmzMapData map_data(void)
 }
 
 /* The carousel's single-game cards: each ready once its own ROM is there, the only one it needs. */
+static int g_roms_kept;   /* 1 Super Metroid, 2 ALttP, as last looked */
 static void sm_card(void)
 {
-    uint8_t *a;
+    uint8_t *a = NULL, *b = NULL;
     char err[64];
-    int ok = store_load_sm(&a, err, sizeof err) == 0;
-    if (ok) free(a);
-    ui_game_state(&ui, SMZ_MODE_SM, ok ? UI_GAME_READY : UI_GAME_NO_ROM);
-    ok = store_load_z3(&a, err, sizeof err) == 0;
-    if (ok) { derive_data(NULL, a); free(a); }   /* the dungeon maps of an A Link to the Past run */
-    ui_game_state(&ui, SMZ_MODE_Z3, ok ? UI_GAME_READY : UI_GAME_NO_ROM);
+    int sm = store_load_sm(&a, err, sizeof err) == 0, z3 = store_load_z3(&b, err, sizeof err) == 0;
+    if (sm != z3) derive_data(sm ? a : NULL, z3 ? b : NULL);   /* with both, base_ok derives them */
+    if (sm) free(a);
+    if (z3) free(b);
+    g_roms_kept = sm | z3 << 1;
+    ui_game_state(&ui, SMZ_MODE_SM, sm ? UI_GAME_READY : UI_GAME_NO_ROM);
+    ui_game_state(&ui, SMZ_MODE_Z3, z3 ? UI_GAME_READY : UI_GAME_NO_ROM);
 }
 
 static int g_base_checked;   /* 0 unknown, 1 ready, -1 not ready; reset when ROMs are added */
@@ -547,6 +550,8 @@ static int base_ok(void)
     g_base_checked = 1;
     return 1;
 }
+/* Which base ROMs are kept (1 Super Metroid, 2 ALttP): one is enough to play its own game. */
+static int base_kept(void) { base_ok(); return g_roms_kept; }
 
 /* Keeps a copy of a recognised ROM (without copier header) in the data folder, so the originals can move or go away. */
 static int keep_rom(const uint8_t *data, size_t n, int kind, char sm[512], char z3[512])
@@ -791,7 +796,14 @@ static int cmd_setup(int argc, char **argv)
     for (int i = 0; i < argc; i++) printf("%s: %s\n", argv[i], setup_path(argv[i]));
     uint8_t *a, *b;
     char err[200];
-    if (store_load_base(&a, &b, err, sizeof err)) { printf("not ready: %s\n", err); return 1; }
+    if (store_load_base(&a, &b, err, sizeof err)) {
+        printf("not ready for SMZ3: %s\n", err);
+        int sm = store_load_sm(&a, err, sizeof err) == 0, z3 = store_load_z3(&b, err, sizeof err) == 0;
+        if (sm != z3) { derive_data(sm ? a : NULL, z3 ? b : NULL); printf("%s can be played alone\n", sm ? "Super Metroid" : "A Link to the Past"); }
+        if (sm) free(a);
+        if (z3) free(b);
+        return 1;
+    }
     derive_data(a, b);
     free(a); free(b);
     printf("ready: both base ROMs are kept in %s\n", store_path("base"));
@@ -3553,11 +3565,12 @@ static void set_window_size(int w, int h)
 }
 static const char *setup_and_recheck(const char *path) { const char *m = setup_path(path); g_base_checked = 0; return m; }
 
-static int welcome_ready(void) { return base_ok(); }
+static int welcome_ready(void) { return base_kept(); }
 static void welcome_existing(char names[2][128], char md5[2][33])
 {
-    snprintf(names[0], 128, "saved copy"); snprintf(md5[0], 33, "%s", SMZ_MD5_SM);
-    snprintf(names[1], 128, "saved copy"); snprintf(md5[1], 33, "%s", SMZ_MD5_Z3);
+    int kept = base_kept();
+    if (kept & 1) { snprintf(names[0], 128, "saved copy"); snprintf(md5[0], 33, "%s", SMZ_MD5_SM); }
+    if (kept & 2) { snprintf(names[1], 128, "saved copy"); snprintf(md5[1], 33, "%s", SMZ_MD5_Z3); }
 }
 static const char *welcome_setup(const char *path)
 {
@@ -3868,7 +3881,7 @@ static void window_main(int start_slot)
         }
     }
     if (getenv("SMZ3_MODE_MENU")) ui.screen = UI_MODE;   /* test hook: open the run mode list */
-    if (!base_ok() || getenv("SMZ3_WELCOME")) welcome_open();
+    if (!base_kept() || getenv("SMZ3_WELCOME")) welcome_open();
     if (getenv("SMZ3_PLAY_BUTTON")) { welcome_nav(BTN_RIGHT); welcome_nav(BTN_A); }   /* test hook: press Play! */
     if (getenv("SMZ3_DROP")) { note(accept_rom(getenv("SMZ3_DROP"))); g_base_checked = 0; welcome_added(); }   /* test hook: drop a file on the welcome screen */
     detach(monthly_thread, NULL);
@@ -3887,6 +3900,9 @@ static void window_main(int start_slot)
     while (running && !g_menu_quit) {
         {
             Uint32 now = SDL_GetTicks();
+            static int welcome_was;   /* the welcome screen just closed: face a game its ROMs allow */
+            if (welcome_was && !welcome_active()) ui_games_face_playable(&ui);
+            welcome_was = welcome_active();
             if (!welcome_active()) ui_tick(&ui, (int)(now - last_tick));   /* the logo's time runs once the ROM files are in */
             if (ui.game_mode != store_get_mode()) {   /* a game entered from the carousel: its own runs, daily and seeds */
                 store_set_mode(ui.game_mode); refill_slots();
@@ -3942,7 +3958,7 @@ static void window_main(int start_slot)
         }
 #ifdef __EMSCRIPTEN__
         /* in the browser a pad with no mapping does nothing: once, before the first game, the controller setup */
-        if (!settings_pad_wizard() && !padwiz_active() && !welcome_active() && !settings_active() && pending_play < 0 && !g_err_box[0] && base_ok()) padwiz_open();
+        if (!settings_pad_wizard() && !padwiz_active() && !welcome_active() && !settings_active() && pending_play < 0 && !g_err_box[0] && base_kept()) padwiz_open();
 #endif
         int naming = ui.screen == UI_NAME && !settings_active() && !welcome_active() && !padwiz_active();   /* the name and room code screens take typing */
         if (naming && !SDL_IsTextInputActive()) SDL_StartTextInput();
@@ -3977,7 +3993,7 @@ static void window_main(int start_slot)
                 case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: b = BTN_L; break;
                 case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: b = BTN_R; break;
                 case SDL_CONTROLLER_BUTTON_BACK:
-                    if (base_ok() || settings_active() || welcome_active()) { b = BTN_SELECT; break; }
+                    if (base_kept() || settings_active() || welcome_active()) { b = BTN_SELECT; break; }
                     /* fall through: without the ROMs Select opens the settings too */
                 case SDL_CONTROLLER_BUTTON_START:
                     if (!settings_active() && !welcome_active() && ui.screen == UI_NAME) { b = BTN_START; break; }
@@ -4138,9 +4154,10 @@ static void window_main(int start_slot)
                 else { pending_play = slot; pending_state_only = 0; }
             } else if (act == ACT_LOAD_SAVE) { pending_play = slot; pending_state_only = 1; }
             else if (act == ACT_LOAD_STATE) { pending_play = slot; pending_state_only = 0; }
+            else if (act == ACT_ROMS) { welcome_open(); welcome_say(ui.notice); ui.notice[0] = 0; }   /* a game card without its ROM */
             else if (act == ACT_GENERATE) {
                 uint8_t *sm, *z3;
-                if (load_bases(&sm, &z3, err, sizeof err)) { ui_idle(&ui); note(err); welcome_open(); }
+                if (load_bases(&sm, &z3, err, sizeof err)) { ui_idle(&ui); welcome_open(); welcome_say(err); }
                 else {
                     ui_busy(&ui, "Generating...");
                     fit_width(ren);
@@ -4201,7 +4218,7 @@ static void window_main(int start_slot)
         }
         float k = gfx_ui(&ui, ww, wh, &ox, &oy);
         if (ui.screen == UI_SLOTS_SCREEN && !settings_active() && !welcome_active() && !padwiz_active()) {
-            if (!base_ok()) gfx_text(ww / 2.0f, wh - 28 * k / 2 - 8, 11 * k, C(0xE9, 0xA2, 0x3B), 1, "Select: find your ROM files (or drop them here)");
+            if (!base_kept()) gfx_text(ww / 2.0f, wh - 28 * k / 2 - 8, 11 * k, C(0xE9, 0xA2, 0x3B), 1, "Select: find your ROM files (or drop them here)");
             else {
                 static const HelpItem H[] = {{"A", "Enter", "Open"}, {"SELECT", "Tab", "Ladder"}, {"START", "F1", "Settings"}, {"B", "Esc", "Back"}};
                 help_bar(ox, oy + 224 * k, UI_W * k, 16 * k, H, 4);

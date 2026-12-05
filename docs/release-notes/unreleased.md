@@ -94,3 +94,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - Super Metroid alone: an online run's info screen says Race seed: On, as every online run is a race seed (it said Off).
 - SMZ3: A Link to the Past's spawn choice reads Link's House in a new run; it read サムス's House (the name SMZ3's new
   game data gives the file). Runs started before keep the old name in their save.
+- One ROM is enough to play its own game: with only Super Metroid you play Super Metroid and its modes (Map Rando
+  included), with only A Link to the Past you play ALttP and its modes; SMZ3 needs both. A card whose ROM is missing
+  carries a red NO ROM band, and choosing it opens the ROM screen saying what is missing. The ROM screen's Play button
+  works with one ROM and says what it allows; PC and the browser show PLAY ALTTP or PLAY SUPER METROID. The Original
+  sprite pictures and the world goal icons are cut from whichever ROM is there and completed when the second one comes.

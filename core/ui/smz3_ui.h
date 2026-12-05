@@ -305,7 +305,10 @@ void ui_home_open(SmzUi *u);
 /* The game carousel, the first screen after the logo: the three games turn on a ring and A enters one (u->game_mode), which
  * opens the start menu above for that game; B there turns back to the carousel. The host sets each game's state. */
 enum { UI_GAME_READY, UI_GAME_NO_ROM, UI_GAME_SOON };
+/* Hosts set SM and Z3; the SMZ3 card follows them (it needs both ROMs). */
 void ui_game_state(SmzUi *u, int mode, int state);
+/* After the host's own ROM screen closes: the carousel turns to a game the player can start when it faces one without its ROM. */
+void ui_games_face_playable(SmzUi *u);
 /* The ROMs screen: the first one after the logo while the Super Metroid or ALttP ROM is missing, and where a game card
  * without its ROM leads. Its Add button comes back as ACT_ROMS; the host then takes ROMs (a file picker, a new look in
  * its folders), updates ui_game_state and may say how it went with ui_roms_note. hint tells the player how. */

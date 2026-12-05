@@ -1090,16 +1090,24 @@ static void goal_icon_file(const char *name, const uint8_t *pv, size_t n, void *
     fclose(f);
 }
 
-/* Cuts the world goal icons out of the base ROMs into dir (goals/<name>.pv); returns how many. */
+/* A base ROM that may be missing (null): its bytes and length, NULL and 0 when it is not there. */
+static jbyte *rom_or_null(JNIEnv *env, jbyteArray a, jsize *len)
+{
+    *len = a ? (*env)->GetArrayLength(env, a) : 0;
+    return a ? (*env)->GetByteArrayElements(env, a, NULL) : NULL;
+}
+static void rom_release(JNIEnv *env, jbyteArray a, jbyte *p) { if (a && p) (*env)->ReleaseByteArrayElements(env, a, p, JNI_ABORT); }
+
+/* Cuts the world goal icons out of the base ROMs (either may be null) into dir (goals/<name>.pv); returns how many. */
 JNIEXPORT jint JNICALL NATIVE(goalIcons)(JNIEnv *env, jclass cls, jbyteArray sm, jbyteArray z3, jstring dir)
 {
-    jsize sl = (*env)->GetArrayLength(env, sm), zl = (*env)->GetArrayLength(env, z3);
-    jbyte *s = (*env)->GetByteArrayElements(env, sm, NULL), *z = (*env)->GetByteArrayElements(env, z3, NULL);
+    jsize sl, zl;
+    jbyte *s = rom_or_null(env, sm, &sl), *z = rom_or_null(env, z3, &zl);
     const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
     int n = smz_goal_icons((const uint8_t *)s, (size_t)sl, (const uint8_t *)z, (size_t)zl, goal_icon_file, (void *)d);
     (*env)->ReleaseStringUTFChars(env, dir, d);
-    (*env)->ReleaseByteArrayElements(env, z3, z, JNI_ABORT);
-    (*env)->ReleaseByteArrayElements(env, sm, s, JNI_ABORT);
+    rom_release(env, z3, z);
+    rom_release(env, sm, s);
     return n;
 }
 
@@ -1154,19 +1162,21 @@ JNIEXPORT jint JNICALL NATIVE(dungeonMaps)(JNIEnv *env, jclass cls, jbyteArray z
     return ok;
 }
 
-/* Writes the standing Link and Samus drawn from the base ROMs to dir/link/Original.pv and dir/samus/Original.pv; returns 1 on success. */
+/* Writes the standing Link (from ALttP) and Samus (from Super Metroid) to dir/link/Original.pv and dir/samus/Original.pv,
+ * each only when its ROM is given (either may be null); returns what was drawn, SMZ_PV_LINK | SMZ_PV_SAMUS. */
 JNIEXPORT jint JNICALL NATIVE(originalPreviews)(JNIEnv *env, jclass cls, jbyteArray sm, jbyteArray z3, jstring dir)
 {
-    jsize sl = (*env)->GetArrayLength(env, sm), zl = (*env)->GetArrayLength(env, z3);
-    jbyte *s = (*env)->GetByteArrayElements(env, sm, NULL), *z = (*env)->GetByteArrayElements(env, z3, NULL);
+    jsize sl, zl;
+    jbyte *s = rom_or_null(env, sm, &sl), *z = rom_or_null(env, z3, &zl);
     const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
     static uint8_t l[SMZ_PV_LINK_LEN], m[SMZ_PV_SAMUS_LEN];
-    int ok = smz_original_previews((const uint8_t *)s, (size_t)sl, (const uint8_t *)z, (size_t)zl, l, m);
-    if (ok) { goal_icon_file("link/Original", l, sizeof l, (void *)d); goal_icon_file("samus/Original", m, sizeof m, (void *)d); }
+    int drawn = smz_original_previews((const uint8_t *)s, (size_t)sl, (const uint8_t *)z, (size_t)zl, l, m);
+    if (drawn & SMZ_PV_LINK) goal_icon_file("link/Original", l, sizeof l, (void *)d);
+    if (drawn & SMZ_PV_SAMUS) goal_icon_file("samus/Original", m, sizeof m, (void *)d);
     (*env)->ReleaseStringUTFChars(env, dir, d);
-    (*env)->ReleaseByteArrayElements(env, z3, z, JNI_ABORT);
-    (*env)->ReleaseByteArrayElements(env, sm, s, JNI_ABORT);
-    return ok;
+    rom_release(env, z3, z);
+    rom_release(env, sm, s);
+    return drawn;
 }
 
 /* The rewind screen's sounds (SMZ_RW_SFX_*) as mono 16-bit PCM. */

@@ -70,10 +70,11 @@ static int emit(const char *name, int w, int h, void (*out)(const char *, const 
     return 1;
 }
 
-static int sm_icons(const uint8_t *sm, size_t sm_len, void (*out)(const char *, const uint8_t *, size_t, void *), void *ctx)
+static int sm_icons(const uint8_t *sm, size_t sm_len, int mark, void (*out)(const char *, const uint8_t *, size_t, void *), void *ctx)
 {
     int made = 0;
     for (size_t k = 0; k < sizeof SM_ICONS / sizeof SM_ICONS[0]; k++) {
+        if (!mark && !strcmp(SM_ICONS[k].name, SMZ_GOAL_ICONS_MARK)) continue;
         uint32_t h = 0xA00000u | SM_ICONS[k].id;
         unsigned size = at16(sm, sm_len, h), bank = at(sm, sm_len, h + 0x0C);
         uint32_t pal = bank << 16 | at16(sm, sm_len, h + 2), tiles = at16(sm, sm_len, h + 0x36) | at(sm, sm_len, h + 0x38) << 16;
@@ -142,5 +143,6 @@ int smz_goal_icons(const uint8_t *sm, size_t sm_len, const uint8_t *z3, size_t z
                    void (*out)(const char *name, const uint8_t *pv, size_t n, void *ctx), void *ctx)
 {
     int made = z3 ? z3_icons(z3, z3_len, out, ctx) : 0;
-    return made + (sm ? sm_icons(sm, sm_len, out, ctx) : 0);   /* the mark icon (Super Metroid) last: a cut stopped halfway is done again */
+    /* the mark icon (Super Metroid) last and only with both ROMs: a cut stopped halfway, or one ROM short, is done again */
+    return made + (sm ? sm_icons(sm, sm_len, z3 != NULL, out, ctx) : 0);
 }

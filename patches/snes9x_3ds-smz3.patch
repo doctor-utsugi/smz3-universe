@@ -4309,10 +4309,10 @@ index 0000000..d2e2c3e
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..9039019
+index 0000000..1de9bd7
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7558 @@
+@@ -0,0 +1,7600 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -4395,6 +4395,7 @@ index 0000000..9039019
 +#define SPRITE_DIR SMZ_DIR "/sprites"
 +#define SPRITE_ROMFS "romfs:/smz3/sprites"   // the community sprites shipped in the app
 +#define GOALS_DIR SMZ_DIR "/goals"   // the world goal icons cut from the base ROMs
++#define GOALS_CUT GOALS_DIR "/cut.txt"   // which ROMs' icons were cut (1 Super Metroid, 2 ALttP)
 +
 +static bool gChallenge = false;   // a daily challenge or a co-op room's run: no fast forward, rewind or save states
 +static bool gRewindRun = false;   // the run being played allows rewind (an option of offline runs)
@@ -4601,11 +4602,11 @@ index 0000000..9039019
 +    closedir(d);
 +}
 +
-+// smOnly: Super Metroid alone needs only its ROM (z3Out may then be NULL and is not written).
-+// smOnly: Super Metroid's alone; z3Only: A Link to the Past's alone (into z3Out, *sm stays NULL)
++// smOnly: Super Metroid's alone (z3Out may be NULL); z3Only: A Link to the Past's alone (into z3Out, *sm stays NULL).
++// onlyPath: that one file (ROM or zip) instead of the folders, for a ROM whose place is known.
 +static char foundRom[2][PATH_MAX];   // where the last search found Super Metroid [0] and A Link to the Past [1]
 +
-+static bool findBaseRoms(unsigned char **sm, unsigned char *z3Out, bool smOnly = false, bool z3Only = false)
++static bool findBaseRoms(unsigned char **sm, unsigned char *z3Out, bool smOnly = false, bool z3Only = false, const char *onlyPath = NULL)
 +{
 +    wrongRom[0] = 0;
 +    const char *cur = "";
@@ -4624,39 +4625,43 @@ index 0000000..9039019
 +        } else if (sm_ && !*sm && !z3Only) { memmove(b, b + off, len - off); *sm = b; b = NULL; snprintf(foundRom[0], PATH_MAX, "%s", cur); }
 +        else if (!sm_ && !z3 && z3Out) { memcpy(z3Out, b + off, len - off); z3 = true; snprintf(foundRom[1], PATH_MAX, "%s", cur); }
 +    };
++    auto tryFile = [&](const char *path, const char *name) {
++        struct stat st;
++        if (stat(path, &st)) return;
++        bool rom = st.st_size == 0x300000 || st.st_size == 0x300200 || st.st_size == 0x100000 || st.st_size == 0x100200;
++        bool zip = st.st_size > 1000 && st.st_size < 0x500000 && strlen(name) > 4 && !strcasecmp(name + strlen(name) - 4, ".zip");
++        if (!rom && !zip) return;
++        if (rom && (st.st_size >= 0x300000 ? *sm != NULL || z3Only : z3 || smOnly)) return;   // that one is found already (or not needed)
++        size_t len;
++        cur = path;
++        unsigned char *b = readFile(path, &len);
++        if (b && rom) offer(b, len);
++        else if (b && smz_is_zip(b, len)) {
++            for (int i = 0;; i++) {
++                size_t k;
++                unsigned char *img = smz_zip_entry(b, len, i, &k);
++                if (!img) break;
++                offer(img, k);
++                free(img);
++            }
++        }
++        free(b);
++    };
++    if (onlyPath) tryFile(onlyPath, onlyPath);
 +    for (const char *d : dirs) {
-+        DIR *dir = opendir(d);
++        DIR *dir = onlyPath ? NULL : opendir(d);
 +        if (!dir) continue;
 +        while (struct dirent *e = readdir(dir)) {
 +            if (e->d_type == DT_DIR) continue;
 +            char path[PATH_MAX];
 +            snprintf(path, sizeof path, "%s/%s", d, e->d_name);
-+            struct stat st;
-+            if (stat(path, &st)) continue;
-+            bool rom = st.st_size == 0x300000 || st.st_size == 0x300200 || st.st_size == 0x100000 || st.st_size == 0x100200;
-+            bool zip = st.st_size > 1000 && st.st_size < 0x500000 && strlen(e->d_name) > 4 && !strcasecmp(e->d_name + strlen(e->d_name) - 4, ".zip");
-+            if (!rom && !zip) continue;
-+            if (rom && (st.st_size >= 0x300000 ? *sm != NULL || z3Only : z3 || smOnly)) continue;   // that one is found already (or not needed)
-+            size_t len;
-+            cur = path;
-+            unsigned char *b = readFile(path, &len);
-+            if (b && rom) offer(b, len);
-+            else if (b && smz_is_zip(b, len)) {
-+                for (int i = 0;; i++) {
-+                    size_t k;
-+                    unsigned char *img = smz_zip_entry(b, len, i, &k);
-+                    if (!img) break;
-+                    offer(img, k);
-+                    free(img);
-+                }
-+            }
-+            free(b);
++            tryFile(path, e->d_name);
 +        }
 +        closedir(dir);
 +        if (*sm && (z3 || smOnly)) return true;
 +        if (z3Only && z3) return true;
 +    }
-+    if (*sm && smOnly) return true;
++    if (*sm && (z3 || smOnly)) return true;
 +    if (z3Only) return z3;
 +    if (*sm && !z3) { free(*sm); *sm = NULL; }
 +    return false;
@@ -4691,12 +4696,32 @@ index 0000000..9039019
 +    fclose(f);
 +}
 +
++// One game's base ROM (0 Super Metroid, 1 ALttP): read from where it was last seen, the folders searched only when it moved.
++static bool loadBaseRom(int game, unsigned char **sm, unsigned char *z3Out)
++{
++    if (!foundRom[game][0]) romSeen(game);
++    if (foundRom[game][0] && findBaseRoms(sm, z3Out, !game, game, foundRom[game])) return true;
++    return findBaseRoms(sm, z3Out, !game, game);
++}
++
 +// Looks again for the ROMs still missing and shows the result on the carousel and the ROMs screen.
 +static void lookForRoms(SmzUi *u)
 +{
 +    bool searched = false;
-+    if (!smFound && !(smFound = romSeen(0))) { unsigned char *sm = NULL; smFound = findBaseRoms(&sm, NULL, true); free(sm); searched = true; }
-+    if (!z3Found && !(z3Found = romSeen(1))) { unsigned char *sm = NULL; z3Found = findBaseRoms(&sm, romScratch() + SMZ_HOST_ROM_SIZE, false, true); searched = true; }
++    char wrong[sizeof wrongRom] = "";   // each search clears wrongRom: the missing game's own complaint is kept
++    if (!smFound && !(smFound = romSeen(0))) {
++        unsigned char *sm = NULL;
++        smFound = findBaseRoms(&sm, NULL, true);
++        free(sm); searched = true;
++        if (!smFound && wrongRom[0] == 'S') snprintf(wrong, sizeof wrong, "%s", wrongRom);
++    }
++    if (!z3Found && !(z3Found = romSeen(1))) {
++        unsigned char *sm = NULL;
++        z3Found = findBaseRoms(&sm, romScratch() + SMZ_HOST_ROM_SIZE, false, true);
++        searched = true;
++        if (!z3Found && wrongRom[0] == 'A' && !wrong[0]) snprintf(wrong, sizeof wrong, "%s", wrongRom);
++    }
++    snprintf(wrongRom, sizeof wrongRom, "%s", wrong);
 +    if (searched && (smFound || z3Found)) romsSeenStore();
 +    ui_game_state(u, SMZ_MODE_SM, smFound ? UI_GAME_READY : UI_GAME_NO_ROM);
 +    ui_game_state(u, SMZ_MODE_Z3, z3Found ? UI_GAME_READY : UI_GAME_NO_ROM);
@@ -5778,7 +5803,7 @@ index 0000000..9039019
 +    return true;
 +}
 +
-+static void deriveFromRoms(SmzUi *u);
++static void deriveFromRoms(SmzUi *u, bool again = false);
 +static void trackerRelease();
 +static void rewindFree();
 +static void applyScreen();
@@ -5934,7 +5959,9 @@ index 0000000..9039019
 +    u64 nextWorld = 0;   // the world goals: fetched once they come on screen, then once a minute while they stay
 +    bool worldShown = false;
 +    ui_roms_screen(&ui, 1, "Copy them to /3ds/SMZ3, then Add ROMs");
++    bool hadSm = smFound, hadZ3 = z3Found;
 +    lookForRoms(&ui);
++    deriveFromRoms(&ui, smFound != hadSm || z3Found != hadZ3);   // a first start knows the ROMs only now; a ROM copied in meanwhile completes the pictures
 +    if (boot) smz3BootProgress(7);
 +    // Map Rando comes from the server: offered while the console has a network, checked again with the retries below
 +    smz_sm_set_maprando(smzMapRandoFetch, smzMapRandoOnline() ? SMZ_MR_READY : SMZ_MR_OFFLINE);
@@ -6126,9 +6153,14 @@ index 0000000..9039019
 +                smzUpdateStart(versionJson);
 +            }
 +            if (act == ACT_ROMS) {
++                bool hadSm = smFound, hadZ3 = z3Found;
 +                lookForRoms(&ui);
-+                if (!smFound || !z3Found)
-+                    ui_roms_note(&ui, !wrongRom[0] ? "Not found yet: check the folder" : wrongRom[0] == 'S' ? "Super Metroid must be the (JU) dump" : "ALttP must be the Japanese v1.0 dump");
++                char wrong = wrongRom[0];   // the reading below searches again and clears it
++                if (smFound != hadSm || z3Found != hadZ3) deriveFromRoms(&ui, true);   // the new ROM's pictures and maps, this session
++                if (wrong) ui_roms_note(&ui, wrong == 'S' ? "Super Metroid must be the (JU) dump" : "ALttP must be the Japanese v1.0 dump");
++                else if (!smFound && !z3Found) ui_roms_note(&ui, "Not found yet: check the folder");
++                else if (!smFound || !z3Found) ui_roms_note(&ui, smFound ? "Super Metroid found. SMZ3 needs ALttP" : "ALttP found. SMZ3 needs Super Metroid");
++                else ui_roms_note(&ui, "");
 +            }
 +            if (act == ACT_LADDER) smzOnlineRequestLadders(ui_ladder_preset_key(&ui));
 +            else if (act == ACT_DELETE) { smz3SyncDeleted(slot); deleteRun(slot); refreshSlots(&ui); }
@@ -7912,36 +7944,46 @@ index 0000000..9039019
 +}
 +
 +// Reads the dungeon maps, the standing Link and Samus ("Original" previews) and the world goal icons out of the base ROMs
-+// the first time the menu opens; quick afterwards.
-+static void deriveFromRoms(SmzUi *u)
++// there are, each from its own; quick afterwards. again: a ROM was just added, look once more this session.
++static void deriveFromRoms(SmzUi *u, bool again)
 +{
 +    struct stat st;
-+    bool maps = stat(DUNGEON_FILE, &st) != 0, icons = stat(GOALS_DIR "/" SMZ_GOAL_ICONS_MARK ".pv", &st) != 0;
-+    bool originals = stat(SPRITE_DIR "/link/Original.pv", &st) != 0 || stat(SPRITE_DIR "/samus/Original.pv", &st) != 0;
 +    static bool tried;
-+    if ((!maps && !icons && !originals) || tried) return;
++    if (again) tried = false;
++    if (tried) return;
++    // what is still to make, from the ROMs that can make it: with one ROM the other's part stays missing and is not looked for
++    bool smIn = foundRom[0][0] || romSeen(0), z3In = foundRom[1][0] || romSeen(1);
++    bool maps = z3In && stat(DUNGEON_FILE, &st) != 0;
++    bool link = z3In && stat(SPRITE_DIR "/link/Original.pv", &st) != 0, samus = smIn && stat(SPRITE_DIR "/samus/Original.pv", &st) != 0;
++    // the icons are done once the mark is cut (both ROMs); with one ROM, once GOALS_CUT says that ROM's were cut
++    int present = smIn | z3In << 1, cut = 0;
++    if (FILE *f = fopen(GOALS_CUT, "r")) { if (fscanf(f, "%d", &cut) != 1) cut = 0; fclose(f); }
++    bool icons = present && stat(GOALS_DIR "/" SMZ_GOAL_ICONS_MARK ".pv", &st) != 0 && (present == 3 || (present & ~cut));
++    if (!maps && !link && !samus && !icons) return;
 +    tried = true;
++    int screen = u->screen;   // called from the ROMs and home screens too: back to where it was, not to the run list
 +    ui_busy(u, maps ? "Reading the dungeon maps ..." : "Reading the game pictures ...");
 +    drawUi(u);
 +    // ALttP and the dungeon atlas go into the emulator's idle ROM buffer, Super Metroid's 3 MB are freed before the atlas
-+    unsigned char *scratch = romScratch(), *sm, *z3 = scratch + ROM_SCRATCH_SIZE - 0x100000 - 0x200;
-+    bool ok = findBaseRoms(&sm, z3);
-+    bool z3ok = ok || (maps && findBaseRoms(&sm, z3, false, true));   // the dungeon maps need only A Link to the Past
++    unsigned char *scratch = romScratch(), *sm = NULL, *none = NULL, *z3 = scratch + ROM_SCRATCH_SIZE - 0x100000 - 0x200;
++    bool smOk = (samus || icons) && smIn && loadBaseRom(0, &sm, NULL);
++    bool z3Ok = (maps || link || icons) && z3In && loadBaseRom(1, &none, z3);
 +    static u8 linkPv[SMZ_PV_LINK_LEN], samusPv[SMZ_PV_SAMUS_LEN];
-+    if (ok && originals && smz_original_previews(sm, 0x300000, z3, 0x100000, linkPv, samusPv)) {
-+        mkdir(SPRITE_DIR, 0777); mkdir(SPRITE_DIR "/link", 0777); mkdir(SPRITE_DIR "/samus", 0777);
-+        if (FILE *f = fopen(SPRITE_DIR "/link/Original.pv", "wb")) { fwrite(linkPv, 1, sizeof linkPv, f); fclose(f); }
-+        if (FILE *f = fopen(SPRITE_DIR "/samus/Original.pv", "wb")) { fwrite(samusPv, 1, sizeof samusPv, f); fclose(f); }
-+        for (auto &p : previews) if (!strcmp(p.key, "link/Original") || !strcmp(p.key, "samus/Original")) p.key[0] = 0;   // drawn blank before
-+    }
-+    if (ok && icons) {
++    int drawn = (link && z3Ok) || (samus && smOk) ? smz_original_previews(smOk ? sm : NULL, 0x300000, z3Ok ? z3 : NULL, 0x100000, linkPv, samusPv) : 0;
++    if (drawn) { mkdir(SPRITE_DIR, 0777); mkdir(SPRITE_DIR "/link", 0777); mkdir(SPRITE_DIR "/samus", 0777); }
++    if (drawn & SMZ_PV_LINK) if (FILE *f = fopen(SPRITE_DIR "/link/Original.pv", "wb")) { fwrite(linkPv, 1, sizeof linkPv, f); fclose(f); }
++    if (drawn & SMZ_PV_SAMUS) if (FILE *f = fopen(SPRITE_DIR "/samus/Original.pv", "wb")) { fwrite(samusPv, 1, sizeof samusPv, f); fclose(f); }
++    for (auto &p : previews)   // drawn blank before
++        if (((drawn & SMZ_PV_LINK) && !strcmp(p.key, "link/Original")) || ((drawn & SMZ_PV_SAMUS) && !strcmp(p.key, "samus/Original"))) p.key[0] = 0;
++    if (icons && (smOk || z3Ok)) {
 +        mkdir(GOALS_DIR, 0777);
-+        smz_goal_icons(sm, 0x300000, z3, 0x100000, goalIconOut, NULL);
++        smz_goal_icons(smOk ? sm : NULL, 0x300000, z3Ok ? z3 : NULL, 0x100000, goalIconOut, NULL);
++        if (FILE *f = fopen(GOALS_CUT, "w")) { fprintf(f, "%d\n", smOk | z3Ok << 1); fclose(f); }
 +        for (auto &p : previews) if (!strncmp(p.key, "goal/", 5)) p.key[0] = 0;   // a goal drawn before now had no picture
 +    }
 +    free(sm);
 +    static_assert((size_t)DM_PIXELS * 8 <= ROM_SCRATCH_SIZE - 0x100000 - 0x200, "the dungeon atlas fits beside ALttP");
-+    u8 *rgba = z3ok && maps ? scratch : NULL;
++    u8 *rgba = z3Ok && maps ? scratch : NULL;
 +    u16 *out = (u16 *)rgba;   // converted in place: each 16-bit pixel lands at or before the 32-bit one it comes from
 +    if (out && smz_dungeon_maps(z3, 0x100000, &dmeta, rgba, rgba + (size_t)DM_PIXELS * 4)) {
 +        for (size_t k = 0; k < (size_t)DM_PIXELS * 2; k++) {
@@ -7953,7 +7995,7 @@ index 0000000..9039019
 +        FILE *f = fopen(DUNGEON_FILE, "wb");
 +        if (f) { fwrite(&dmeta, sizeof dmeta, 1, f); fwrite(out, 2, (size_t)DM_PIXELS * 2, f); fclose(f); }
 +    }
-+    ui_idle(u);
++    u->screen = (UiScreen)screen;
 +}
 +
 +static bool dungeonAvailable()

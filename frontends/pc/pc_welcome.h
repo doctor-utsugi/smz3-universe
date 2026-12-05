@@ -9,7 +9,7 @@
 
 typedef struct {
     const char *(*setup)(const char *path);   /* keeps the ROMs found at a path; reports each judged file through welcome_report */
-    int (*ready)(void);                       /* both base ROMs are kept in the data folder */
+    int (*ready)(void);                       /* which base ROMs are kept: 1 Super Metroid, 2 ALttP (3 both); one is enough to play */
     void (*browse)(void);                     /* opens the file browser */
     void (*existing)(char names[2][128], char md5[2][33]);   /* fills the cards from the kept copies; returns nothing when there are none */
 } WelcomeHooks;
@@ -18,6 +18,8 @@ void welcome_init(const WelcomeHooks *hooks);
 int welcome_active(void);
 /* Shows the screen. With ROMs already kept it opens ready, otherwise empty. */
 void welcome_open(void);
+/* A line under the cards saying why the screen opened ("SMZ3 needs the ALttP ROM too"); gone once a ROM is added. */
+void welcome_say(const char *note);
 /* One judged file: kind as smz3_romsetup.h, md5 of the image, kept = 1 when it was copied into the data folder. */
 void welcome_report(const char *source, int kind, const char *md5, int kept);
 /* Files were added (drop or browser): re-reads the state and celebrates when both ROMs are now there. */
