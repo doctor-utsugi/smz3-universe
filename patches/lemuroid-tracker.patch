@@ -11158,10 +11158,10 @@ index 0000000..f2da9c3
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 new file mode 100644
-index 0000000..3da9f7c
+index 0000000..5ab1cd2
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
-@@ -0,0 +1,600 @@
+@@ -0,0 +1,601 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Presentation
@@ -11672,7 +11672,8 @@ index 0000000..3da9f7c
 +                            if (finished && slot == com.swordfish.lemuroid.app.mobile.feature.runs.DailyChallenge.SLOT) {
 +                                // the challenge's time is the real clock from the game's start; the server ranks it
 +                                val daily = com.swordfish.lemuroid.app.mobile.feature.runs.DailyChallenge
-+                                val attempt = daily.attempt(context)
++                                daily.flushAttempt(context)   // the game's start is kept in memory until the game stops
++                                val attempt = daily.attempt(context)?.let { if (it.beganAt == 0L && daily.beganHere != 0L) it.copy(beganAt = daily.beganHere) else it }
 +                                val realMs = attempt?.let { System.currentTimeMillis() - it.clockFrom } ?: totalMs
 +                                daily.queueFinish(context, realMs)
 +                                awaitResult({ daily.flush(context) }, { daily.result(context) })
