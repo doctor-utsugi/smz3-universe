@@ -66,3 +66,4 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - Co-op in A Link to the Past: what a partner changes in the area you stand in (a bush lifted, a hole dug) is remembered
   or forgotten when you go into a house the same way your own changes are; it used the US version's rules, which kept a
   dug hole and cut grass.
+- Races on PC and 3DS: finishing a race without opening any check sends an empty proof; it sent leftover bytes.

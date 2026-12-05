@@ -29,6 +29,7 @@ void smz_proof_parse(SmzProof *p, const char *text)
 size_t smz_proof_format(const SmzProof *p, char *out, size_t cap)
 {
     size_t n = 0;
+    if (cap) out[0] = 0;   /* a run with no check sends an empty proof */
     for (int i = 0; i < p->n; i++) {
         int w = snprintf(out + n, cap - n, "%d %lld\n", p->loc[i], (long long)p->ms[i]);
         if (w < 0 || (size_t)w >= cap - n) break;
