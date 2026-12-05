@@ -12019,10 +12019,10 @@ index 0000000..bc5983d
 +#endif
 diff --git a/source/smz3sync.cpp b/source/smz3sync.cpp
 new file mode 100644
-index 0000000..294fdcf
+index 0000000..e556529
 --- /dev/null
 +++ b/source/smz3sync.cpp
-@@ -0,0 +1,823 @@
+@@ -0,0 +1,837 @@
 +// Cloud sync on the 3DS: frontends/pc/pc_sync.c over libcurl, with this emulator's paths and states.
 +#include "smz3sync.h"
 +#include "smz3online.h"
@@ -12473,7 +12473,20 @@ index 0000000..294fdcf
 +static void say(const char *m) { snprintf(gMsg, sizeof gMsg, "%.47s", m); gMsgReady = 1; }
 +
 +// curl and mbedtls's handshake want a big stack; below the menu's priority, so a sync never holds up a frame
-+static bool start(ThreadFunc fn, void *arg) { return threadCreate(fn, arg, 256 * 1024, 0x38, -2, true) != NULL; }
++static volatile int gRunning;   // every sync thread still going: closing the app waits for them, as they write the SD card
++struct Started { ThreadFunc fn; void *arg; };
++static void started(void *p) { Started st = *(Started *)p; free(p); st.fn(st.arg); __sync_sub_and_fetch(&gRunning, 1); }
++static bool start(ThreadFunc fn, void *arg)
++{
++    Started *st = (Started *)malloc(sizeof *st);
++    if (!st) return false;
++    st->fn = fn; st->arg = arg;
++    __sync_add_and_fetch(&gRunning, 1);
++    if (threadCreate(started, st, 256 * 1024, 0x38, -2, true)) return true;
++    __sync_sub_and_fetch(&gRunning, 1);
++    free(st);
++    return false;
++}
 +
 +static void loginThread(void *)
 +{
@@ -12844,7 +12857,8 @@ index 0000000..294fdcf
 +
 +void smz3SyncQuit(void)
 +{
-+    for (u64 since = osGetTime(); gPending > 0 && osGetTime() - since < 30000;) svcSleepThread(50000000LL);
++    gLoginCancel = true;   // a sign-in waiting for the code ends now
++    for (u64 since = osGetTime(); (gPending > 0 || gRunning > 0) && osGetTime() - since < 30000;) svcSleepThread(50000000LL);
 +}
 diff --git a/source/smz3sync.h b/source/smz3sync.h
 new file mode 100644
