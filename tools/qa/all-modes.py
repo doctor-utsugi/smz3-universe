@@ -6,7 +6,8 @@ the weekly's rules, the race presets, every value of every Custom option on its 
 generate, boot into play and keep running (tools/qa/qa_boot.c; an SMZ3 ROM also from A Link to the Past), and the presets
 must give the same ROM twice for one seed. Needs ./build-pc.sh first and the two base ROMs.
 
-Usage: tools/qa/all-modes.py [--quick] [--random N] [--seeds N] [--jobs N] [--games smz3,z3,sm,mr] [--keep]
+Usage: tools/qa/all-modes.py [--quick] [--random N] [--seeds N] [--jobs N] [--games smz3,z3,sm,mr] [--keep] [--tour]
+--tour then runs tools/qa/tour.py (pictures of fixed places checked against the original games, and the endings).
 Writes build/qa/report.txt and build/qa/results.jsonl; exits 1 when a case failed."""
 import argparse, concurrent.futures as cf, hashlib, json, os, random, re, shutil, subprocess, sys, time
 
@@ -156,6 +157,7 @@ def main():
     ap.add_argument("--games", default="smz3,z3,sm,mr")
     ap.add_argument("--rng", type=int, default=1)
     ap.add_argument("--keep", action="store_true", help="keep the ROMs that passed too")
+    ap.add_argument("--tour", action="store_true", help="then the graphics tour and endings (tools/qa/tour.py)")
     args = ap.parse_args()
     args.games = args.games.split(",")
     if not os.path.exists(SMZ3): sys.exit("build/pc/smz3 is missing: run ./build-pc.sh first")
@@ -196,7 +198,11 @@ def main():
     open(os.path.join(OUT, "report.txt"), "w").write("\n".join(lines) + "\n")
     print("\n".join(lines[:len(args.games)]))
     print("%d failed of %d in %ds; build/qa/report.txt" % (len(fails), len(results), time.time() - t0))
-    sys.exit(1 if fails else 0)
+    tour = 0
+    if args.tour:
+        tour = subprocess.call([sys.executable, os.path.join(ROOT, "tools/qa/tour.py"), "--games", ",".join(args.games),
+                                "--seeds", str(args.seeds), "--jobs", str(min(4, args.jobs))])
+    sys.exit(1 if fails or tour else 0)
 
 
 if __name__ == "__main__":
