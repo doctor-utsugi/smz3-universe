@@ -216,20 +216,24 @@ void help_bar(float x, float y, float w, float h, const HelpItem *all, int count
     }
 }
 
-void help_prompt(float cx, float y, float h, const HelpItem *all, int count)
+void help_prompt_boxes(float cx, float y, float h, const HelpItem *all, int count, SDL_FRect *boxes)
 {
     HelpItem items[8];
-    int n = 0;
-    for (int i = 0; i < count && n < 8; i++) if (shown(&all[i])) items[n++] = all[i];
+    int n = 0, at[8];
+    for (int i = 0; i < count && n < 8; i++) if (shown(&all[i])) { at[n] = i; items[n++] = all[i]; }
+    for (int i = 0; boxes && i < count; i++) boxes[i] = (SDL_FRect){0, 0, 0, 0};
     float total = 0, gap = h * 1.6f;
     for (int i = 0; i < n; i++) total += item_w(h, &items[i]) + (i ? gap : 0);
     float px = cx - total / 2, cy = y + h / 2;
     for (int i = 0; i < n; i++) {
         float iw = help_icon(px, cy, h, items[i].pad, items[i].kb);
         gfx_text(px + iw + h * 0.3f, cy - h * 0.34f, h * 0.58f, rgb(0xC7, 0xD0, 0xDE, 1), 0, items[i].label);
+        if (boxes) boxes[at[i]] = (SDL_FRect){px - gap / 4, y - h * 0.25f, item_w(h, &items[i]) + gap / 2, h * 1.5f};
         px += item_w(h, &items[i]) + gap;
     }
 }
+
+void help_prompt(float cx, float y, float h, const HelpItem *all, int count) { help_prompt_boxes(cx, y, h, all, count, NULL); }
 
 /* ---- the hint text of the shared menus ("A choose  Right: Random  B back") into buttons ---- */
 static const struct { const char *word, *pad, *kb; } KEYWORD[] = {

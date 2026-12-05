@@ -2123,10 +2123,10 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..f282db3
+index 0000000..54dfdba
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,1938 @@
+@@ -0,0 +1,2004 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
@@ -2660,7 +2660,7 @@ index 0000000..f282db3
 +    return r;
 +}
 +
-+struct GoalReport { int slot; bool online; int64_t created; char run[48], text[640]; };
++struct GoalReport { int slot; bool online, kept; int64_t created; char run[48], text[640]; };
 +
 +#define REFUSED_FILE ONLINE_DIR "/refused.txt"   // the runs whose online finish the server refused, one id a line, the last few
 +
@@ -2692,26 +2692,89 @@ index 0000000..f282db3
 +    LightLock_Unlock(&gLock);
 +}
 +
++// A JSON string's inside: quotes, backslashes and control characters escaped.
++static void jsonEscape(const char *in, char *out, size_t cap)
++{
++    size_t n = 0;
++    for (const unsigned char *c = (const unsigned char *)in; *c && n + 7 < cap; c++) {
++        if (*c == '"' || *c == '\\') { out[n++] = '\\'; out[n++] = (char)*c; }
++        else if (*c < 32) n += (size_t)snprintf(out + n, cap - n, "\\u%04x", *c);
++        else out[n++] = (char)*c;
++    }
++    out[n] = 0;
++}
++
++static void goalsBody(GoalReport *g, char *run, size_t runCap, char *body, size_t cap)
++{
++    char id[40], name[32], country[4], esc[200];
++    installId(id);
++    playerOf(name, country);
++    jsonEscape(name, esc, sizeof esc);
++    if (g->run[0]) snprintf(run, runCap, "%s", g->run);   // the same run on every device
++    else snprintf(run, runCap, "%s%d-%lld", modeNow() == SMZ_MODE_SM ? "m" : modeNow() == SMZ_MODE_Z3 ? "z" : "s", g->slot, (long long)g->created);   // the games' slots apart
++    int n = snprintf(body, cap, "{\"install\":\"%s\",\"run\":\"%s\",\"online\":%s,\"player\":\"%s\",", id, run, g->online ? "true" : "false", esc);
++    if (country[0]) n += snprintf(body + n, cap - (size_t)n, "\"country\":\"%s\",", country);
++    n += snprintf(body + n, cap - (size_t)n, "\"counts\":{");
++    if (refusedRun(run)) smz_counters_unfinish(g->text);   // a refused finish is no finished run
++    for (const char *p = g->text; *p && n < (int)cap - 64;) {   // "key=n,..." without the "_" keys
++        const char *eq = strchr(p, '='), *end = strchr(p, ',');
++        if (!end) end = p + strlen(p);
++        if (eq && eq < end && *p != '_') n += snprintf(body + n, cap - (size_t)n, "%s\"%.*s\":%.*s", body[n - 1] == '{' ? "" : ",", (int)(eq - p), p, (int)(end - eq - 1), eq + 1);
++        p = *end ? end + 1 : end;
++    }
++    snprintf(body + n, cap - (size_t)n, "}}");
++}
++
++// Reports wait in GOALS_DIR, the latest of each run ("<seconds>\n<body>"), until the server takes or refuses them.
++#define GOALS_DIR ONLINE_DIR "/goals"
++#define GOALS_KEEP_S (14 * 86400)   // a month's goals are settled by then
++static LightLock gGoalsLock = 1;
++
++static void goalsKeep(const char *run, const char *body)
++{
++    mkdir(SMZ_DIR, 0777); mkdir(ONLINE_DIR, 0777); mkdir(GOALS_DIR, 0777);
++    char path[128], *t = (char *)malloc(strlen(body) + 24);
++    if (!t) return;
++    snprintf(path, sizeof path, GOALS_DIR "/%.60s.txt", run);
++    int n = sprintf(t, "%lld\n%s", (long long)time(NULL), body);
++    writeText(path, t, (size_t)n);
++    free(t);
++}
++
++// Sends every report waiting (the caller holds gGoalsLock). Off the network the rest waits for the next try.
++static void goalsFlush()
++{
++    DIR *d = opendir(GOALS_DIR);
++    if (!d) return;
++    char path[320], reply[256];
++    while (struct dirent *e = readdir(d)) {
++        size_t l = strlen(e->d_name);
++        if (l < 5 || strcmp(e->d_name + l - 4, ".txt")) continue;
++        snprintf(path, sizeof path, GOALS_DIR "/%s", e->d_name);
++        char *t = readText(path, NULL), *body = t ? strchr(t, '\n') : NULL;
++        if (!body || (long long)time(NULL) - atoll(t) > GOALS_KEEP_S) { free(t); remove(path); continue; }
++        int code = httpRequest("POST", "/api/goals/report", body + 1, reply, sizeof reply);
++        if (code == 200 || code == 400) {   // a 400 is bad data, never taken: dropped
++            char *now = readText(path, NULL);
++            if (now && !strcmp(now, t)) remove(path);   // unless a newer report of the run came meanwhile
++            free(now);
++        }
++        free(t);
++        if (code < 0) break;
++    }
++    closedir(d);
++}
++
++static void goalsFlushThread(void *) { LightLock_Lock(&gGoalsLock); goalsFlush(); LightLock_Unlock(&gGoalsLock); }
++
 +static void goalsReportThread(void *arg)
 +{
 +    GoalReport *g = (GoalReport *)arg;
-+    char id[40], run[64], reply[256], body[2048], name[32], country[4];
-+    installId(id);
-+    playerOf(name, country);
-+    if (g->run[0]) snprintf(run, sizeof run, "%s", g->run);   // the same run on every device
-+    else snprintf(run, sizeof run, "%s%d-%lld", modeNow() == SMZ_MODE_SM ? "m" : modeNow() == SMZ_MODE_Z3 ? "z" : "s", g->slot, (long long)g->created);   // the games' slots apart
-+    int n = snprintf(body, sizeof body, "{\"install\":\"%s\",\"run\":\"%s\",\"online\":%s,\"player\":\"%s\",", id, run, g->online ? "true" : "false", name);
-+    if (country[0]) n += snprintf(body + n, sizeof body - (size_t)n, "\"country\":\"%s\",", country);
-+    n += snprintf(body + n, sizeof body - (size_t)n, "\"counts\":{");
-+    if (refusedRun(run)) smz_counters_unfinish(g->text);   // a refused finish is no finished run
-+    for (const char *p = g->text; *p && n < (int)sizeof body - 64;) {   // "key=n,..." without the "_" keys
-+        const char *eq = strchr(p, '='), *end = strchr(p, ',');
-+        if (!end) end = p + strlen(p);
-+        if (eq && eq < end && *p != '_') n += snprintf(body + n, sizeof body - (size_t)n, "%s\"%.*s\":%.*s", body[n - 1] == '{' ? "" : ",", (int)(eq - p), p, (int)(end - eq - 1), eq + 1);
-+        p = *end ? end + 1 : end;
-+    }
-+    snprintf(body + n, sizeof body - (size_t)n, "}}");
-+    httpRequest("POST", "/api/goals/report", body, reply, sizeof reply);
++    static char run[64], body[2048];   // one thread at a time, under the lock
++    LightLock_Lock(&gGoalsLock);
++    if (!g->kept) { goalsBody(g, run, sizeof run, body, sizeof body); goalsKeep(run, body); }
++    goalsFlush();
++    LightLock_Unlock(&gGoalsLock);
 +    free(g);
 +}
 +
@@ -2908,7 +2971,7 @@ index 0000000..f282db3
 +    tMode = was;
 +    LightLock_Unlock(&gFlushLock);
 +}
-+static void startupThread(void *) { tMode = SMZ_MODE_SMZ3; bool seeds = fetchSeeds(); flushAll(); gStarted = seeds ? 2 : 0; }
++static void startupThread(void *) { tMode = SMZ_MODE_SMZ3; bool seeds = fetchSeeds(); flushAll(); goalsFlushThread(NULL); gStarted = seeds ? 2 : 0; }
 +static void seedsThread(void *) { int m = modeNow(); gSeedsAsked[m] = fetchSeeds() ? 2 : 0; }
 +static void flushThread(void *) { flushAll(); }
 +static void tokenThread(void *arg)
@@ -2986,17 +3049,20 @@ index 0000000..f282db3
 +    if (!busy && !spawn(versionThread, NULL)) unbusy(&gVersionState);
 +}
 +
-+void smzOnlineGoalsReport(int slot, int64_t created, const char *runId, bool online, const char *counters)
++void smzOnlineGoalsReport(int slot, int64_t created, const char *runId, bool online, const char *counters, bool keepNow)
 +{
 +    if (!counters || !*counters) return;
 +    netUp();
-+    if (!gHttpReady) return;
 +    GoalReport *g = (GoalReport *)calloc(1, sizeof *g);
 +    if (!g) return;
 +    g->slot = slot; g->online = online; g->created = created;
 +    snprintf(g->run, sizeof g->run, "%s", runId ? runId : "");
 +    snprintf(g->text, sizeof g->text, "%s", counters);
-+    spawn(goalsReportThread, g);
++    static char run[64], body[2048];   // the game's thread only
++    if (keepNow || !gHttpReady) { goalsBody(g, run, sizeof run, body, sizeof body); goalsKeep(run, body); g->kept = true; }
++    if (gHttpReady && spawn(goalsReportThread, g)) return;
++    if (!g->kept) { goalsBody(g, run, sizeof run, body, sizeof body); goalsKeep(run, body); }   // no thread free: sent with the next one
++    free(g);
 +}
 +
 +static void playingThread(void *arg)
@@ -4067,10 +4133,10 @@ index 0000000..f282db3
 +}
 diff --git a/source/smz3online.h b/source/smz3online.h
 new file mode 100644
-index 0000000..df9a9ed
+index 0000000..d2e2c3e
 --- /dev/null
 +++ b/source/smz3online.h
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,164 @@
 +#ifndef SMZ3ONLINE_H
 +#define SMZ3ONLINE_H
 +
@@ -4124,7 +4190,8 @@ index 0000000..df9a9ed
 +// After a .cia install: starts the new title once the app closes; false for the .3dsx or when the console says no.
 +bool smzUpdateRelaunch(void);
 +// Sends a run's goal counters (smz_counters_text) on a thread under runId, or "s<slot>-<created>" for a run older than the sync.
-+void smzOnlineGoalsReport(int slot, int64_t created, const char *runId, bool online, const char *counters);
++// The report waits on the SD card until the server has it; keepNow writes it there before returning (the app is closing).
++void smzOnlineGoalsReport(int slot, int64_t created, const char *runId, bool online, const char *counters, bool keepNow = false);
 +// A slot of the game *mode whose online finish the server refused (its run is no finished run), or -1 when none is left.
 +int smzOnlineTakeRefused(int *mode);
 +// Puts a run on the refused list: its goal reports go without the finished run from then on.
@@ -4236,10 +4303,10 @@ index 0000000..df9a9ed
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..62bfa9a
+index 0000000..9039019
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7503 @@
+@@ -0,0 +1,7558 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -5712,7 +5779,8 @@ index 0000000..62bfa9a
 +static bool pvOpen;   // the picture screen is open (drawPicture)
 +
 +static void uiCueSound(UiCue c);
-+static void goalsLeave(bool report);
++static void goalsLeave(bool closing);
++static bool runOpen;   // the run's game is on: false once it was left for the menu, whose carousel can enter another game
 +static void drawIdlePanel(const SmzUi *u);
 +
 +// The menu goes to black and the game comes two seconds after the press; black stays over whatever is drawn until the menu closes.
@@ -5783,7 +5851,8 @@ index 0000000..62bfa9a
 +    static SmzUi ui;
 +    static char linkNames[UI_MAX_SPRITES][32], samusNames[UI_MAX_SPRITES][32];
 +    int left = smz3IsRun() ? gPlaySlot : -1;   // the run just left keeps the cursor
-+    if (smz3IsRun()) { goalsLeave(true); impl3dsSaveStateAuto(); smz3SyncLeft(gPlaySlot); }   // now, while the flags still belong to the run that was being played
++    if (smz3IsRun() && runOpen) { goalsLeave(false); impl3dsSaveStateAuto(); smz3SyncLeft(gPlaySlot); }   // now, while the flags still belong to the run that was being played
++    runOpen = false;
 +    bool fromRace = raceLeave();
 +    if (coopLeave()) fromRace = true;
 +    trackerRelease();   // the game's map pictures (about 4 MB) wait on the heap otherwise, through the next generation
@@ -6663,6 +6732,7 @@ index 0000000..62bfa9a
 +static SmzCounters goalc;        // the world goal counters of the run being played
 +static char goalsLoaded[640];    // a save state's counters, taken in once the tracker has the run
 +static bool goalsPending;
++static int curMode;   // the game of curSlot: smzRunMode moves with the menu's carousel
 +static SmzProof proof;
 +static SmzDiscovery disc;
 +static int curSlot = -1;
@@ -6691,6 +6761,8 @@ index 0000000..62bfa9a
 +// 2 ended without it (left, a race's end, or a finished run played again). Once ended, this screen shows the details.
 +static int cardState = 0;
 +static bool wantRunList = false;
++static bool cardKeeps();
++static void cardKeep();
 +
 +struct TrkHelp { int mode, count, used, given; char hints[SMZ_HOST_HELP_COUNT][SMZ_HOST_HELP_TEXT]; };
 +static TrkHelp help;   // the run's <rom>.help file: mode 0 all, 1 limited, 2 none
@@ -9177,7 +9249,11 @@ index 0000000..62bfa9a
 +    if (t >= T_BUTTONS) {
 +        int a = (int)(255 * clamp01((t - T_BUTTONS) / 0.3f));
 +        float by = cy + ch - 26 + (1 - easeOut((t - T_BUTTONS) / 0.3f)) * 4;
-+        cvButton(mx - (18 + ui3dsGetStringWidth("Back to the runs")) / 2.0f, by, "A", "Back to the runs", a);
++        if (cardKeeps()) {   // the race card's pair
++            int w1 = 18 + ui3dsGetStringWidth("Back to the runs"), w2 = 18 + ui3dsGetStringWidth("Keep playing"), bx = (int)(mx - (w1 + 24 + w2) / 2.0f);
++            cvButton(bx, by, "A", "Back to the runs", a);
++            cvButton(bx + w1 + 24, by, "B", "Keep playing", a);
++        } else cvButton(mx - (18 + ui3dsGetStringWidth("Back to the runs")) / 2.0f, by, "A", "Back to the runs", a);
 +    }
 +    if (t < 0.35f) cvRect(0, 0, cvW, CV_H, 0xFFFAEB, (int)(150 * (1 - t / 0.35f)));
 +    drawWgNotice(6);   // a finished run can add to a goal under the card
@@ -10205,11 +10281,16 @@ index 0000000..62bfa9a
 +            if (bw > 0) fill(16, y + 17, 16 + bw, y + 23, fadeTo(r == 2 ? 0x5BD46A : 0xFF8A3D, rp));
 +        }
 +    }
-+    if (t >= T_BUTTONS) {   // one way out
++    if (t >= T_BUTTONS) {   // the way out, and on a normal run Keep playing beside it as on the race's card
 +        float bp = easeOut((t - T_BUTTONS) / 0.3f);
-+        int y = CARD_BTN_Y + (int)((1 - bp) * 6);
-+        fill(80, y, 240, y + 32, fadeTo(0xF2A33A, bp));
-+        text(80, y + 9, fadeTo(0x10161F, bp, fadeTo(0xF2A33A, bp)), "Back to the runs", HALIGN_CENTER, 240);
++        int y = CARD_BTN_Y + (int)((1 - bp) * 6), x0 = cardKeeps() ? 12 : 80, x1 = cardKeeps() ? 156 : 240;
++        fill(x0, y, x1, y + 32, fadeTo(0xF2A33A, bp));
++        text(x0, y + 9, fadeTo(0x10161F, bp, fadeTo(0xF2A33A, bp)), "Back to the runs", HALIGN_CENTER, x1);
++        if (cardKeeps()) {
++            fill(164, y, 308, y + 32, fadeTo(0x1D2430, bp));
++            fill(164, y, 308, y + 1, fadeTo(0x4A5568, bp));
++            text(164, y + 9, fadeTo(0xE8ECF2, bp, fadeTo(0x1D2430, bp)), "Keep playing", HALIGN_CENTER, 308);
++        }
 +    }
 +}
 +
@@ -10514,7 +10595,11 @@ index 0000000..62bfa9a
 +            }
 +            if (cardState) {   // the details: a tap before their buttons only jumps to them
 +                touching = false;
-+                if (cardSkip() || t.py < CARD_BTN_Y || t.py >= CARD_BTN_Y + 32 || t.px < 80 || t.px >= 240) return true;
++                if (cardSkip() || t.py < CARD_BTN_Y || t.py >= CARD_BTN_Y + 32) return true;
++                if (cardKeeps()) {
++                    if (t.px >= 164 && t.px < 308) { cardKeep(); return true; }
++                    if (t.px < 12 || t.px >= 156) return true;
++                } else if (t.px < 80 || t.px >= 240) return true;
 +                cardState = 2;   // Back to the runs: the touch opens the menu, which goes on to the run list
 +                dirty = true;
 +                wantRunList = true;
@@ -10596,6 +10681,23 @@ index 0000000..62bfa9a
 +static int slotOnline;
 +static bool debugFiles;
 +
++// A normal run's card offers Keep playing; ladder, daily, race, Draft and co-op runs keep their card as it is.
++static bool cardKeeps() { return cardState == 1 && !daily && slotOnline < 1 && !rg.on && !cg.on && curSlot != SMZ_RACE_SLOT && curSlot != SMZ_COOP_SLOT; }
++static bool keepAsked;   // the console resets after the frame, from the game's own save
++static bool kept;   // Keep playing: the save's finished goal or credits bring no details back
++
++// The run stays finished with its time: it is played on as a finished run loaded again (no card, nothing sent).
++static void cardKeep()
++{
++    finalMs = cardMs;
++    finalRun.zelda_cleared = (int)cardZ; finalRun.zelda_total = (int)cardZT; finalRun.metroid_cleared = (int)cardM; finalRun.metroid_total = (int)cardMT;
++    finishedBefore = true;
++    cardState = 0;
++    keepAsked = kept = true;
++    uiCueSound(UI_CUE_CONFIRM);
++    dirty = true;
++}
++
 +static void trackerUpdate()
 +{
 +    static u64 startedAt = 0;
@@ -10617,7 +10719,7 @@ index 0000000..62bfa9a
 +    if (sum.started && !startedAt) startedAt = osGetTime();
 +    if (!sum.started) startedAt = 0;
 +    // play time, proof of run and the online ladder: the shared tracker reads the same memory as the other frontends
-+    static int calls = 0, proofDirty = 0, queued = 0, finWritten = 0;
++    static int calls = 0, proofDirty = 0, queued = 0, finWritten = 0, finGoals = 0;
 +    static u64 lastMs = 0, nextToken = 0;
 +    static int deadBosses = 0;
 +    static int64_t nextHintAsk = 0, nextBeat = 0, nextPlayersNote = 0, nextChatPoll = 0;
@@ -10626,6 +10728,7 @@ index 0000000..62bfa9a
 +    snprintf(discPath, sizeof discPath, "%s/slot%d.discovery", runDir(), curSlot);
 +    if (gPlaySlot != curSlot) {
 +        curSlot = gPlaySlot;
++        curMode = smzRunMode;
 +        runCacheSlot = -1;
 +        snprintf(discPath, sizeof discPath, "%s/slot%d.discovery", runDir(), curSlot);
 +        SmzRun r0;
@@ -10666,6 +10769,7 @@ index 0000000..62bfa9a
 +        raceStart();
 +        coopStart();
 +        finishedBefore = r0.game == 3;
++        kept = false;
 +        finalMs = r0.play_ms;
 +        cardState = 0;
 +        finalRun = r0;
@@ -10703,7 +10807,7 @@ index 0000000..62bfa9a
 +        barNoteUntil = 0;
 +        portalBaseReady = false;
 +        lastMs = osGetTime();
-+        calls = proofDirty = queued = finWritten = 0;
++        calls = proofDirty = queued = finWritten = finGoals = 0;
 +        ladderSent = false;
 +        nextToken = 0;
 +        readHelp();
@@ -10731,7 +10835,7 @@ index 0000000..62bfa9a
 +    logicTick();
 +    dungeonReadLive();
 +    raceTick();
-+    if (trk.game == 3 && !cardState) { cardBegin(); if (rg.on) cardState = 2; }   // a race has its own card; this screen shows the details
++    if (trk.game == 3 && !cardState && !kept) { cardBegin(); if (rg.on) cardState = 2; }   // a race has its own card; this screen shows the details
 +    if (daily && trk.started && smz_daily_note_began(&dr, smzDailyNowMs())) dailyDirty = true;   // the clock starts with the game, as in the ladder
 +    int online = curSlot >= 0 && !finishedBefore ? slotOnline : 0;   // a finished run played again sends nothing
 +    if ((online || ((daily || rg.on) && !finishedBefore)) && trk.started && smz_proof_note(&proof, trk.cleared, SMZ_TRK_MAX_LOCS, trk.base_ms + trk.pending_ms)) proofDirty = 1;
@@ -10754,6 +10858,11 @@ index 0000000..62bfa9a
 +        if (runCacheSlot != curSlot) runCacheSlot = runLoad(rp, &runCache) == 0 ? curSlot : -1;
 +        bool have = runCacheSlot == curSlot && trk.started;
 +        if (have) r1 = runCache;
++        if (have && fin && !finishedBefore && !finGoals) {   // the finish goes to the world goals at once, with this run counted
++            finGoals = 1;
++            smz_counters_tick(&goalc, 3, Memory.RAM, 0x20000, Memory.SRAM, 0x20000, (int)(trk.zelda_cleared + trk.metroid_cleared));
++            nextGoals = 0;
++        }
 +        if (have) smz_counters_text(&goalc, r1.goals, sizeof r1.goals);
 +        if (have && nowMs >= nextGoals) { nextGoals = nowMs + 300000; smzOnlineGoalsReport(curSlot + 1, r1.created, r1.id, slotOnline > 0, r1.goals); }
 +        if (have && nowMs >= nextPlaying && (slotOnline == 2 || slotOnline == 3)) nextPlaying = nowMs + (smzOnlinePlaying(curSlot) ? 240000 : 15000);   // no token yet: soon again
@@ -10882,10 +10991,17 @@ index 0000000..62bfa9a
 +    if (t) { snprintf(goalsLoaded, sizeof goalsLoaded, "%.*s", (int)n, t); goalsPending = true; free(t); }
 +}
 +
++// A state loaded from the pause menu is taken in by the next tracker pass; leaving or saving before it takes it in now.
++static void goalsTakePending()
++{
++    if (goalsPending && curSlot >= 0 && curSlot == gPlaySlot) { goalsPending = false; smz_counters_load(&goalc, goalsLoaded); }
++}
++
 +void smz3StateSaved(const char *path)
 +{
 +    runFlush();   // the player chose to save: the run's own files go with the state
 +    if (!smz3IsRun() || curSlot < 0) return;
++    goalsTakePending();
 +    char gp[PATH_MAX], t[640];
 +    snprintf(gp, sizeof gp, "%s.goals", path);
 +    int n = smz_counters_text(&goalc, t, sizeof t);
@@ -10899,11 +11015,12 @@ index 0000000..62bfa9a
 +
 +void smz3SramSaved(const char *path) { if (smz3IsRun()) smz3SyncOwn(gPlaySlot, SMZ_SYNC_SRM, path); }
 +
-+// Leaving the run: its file keeps the counters, and the server gets them.
-+static void goalsLeave(bool report)
++// Leaving the run: its file keeps the counters, and the server gets them (closing: kept on the SD card first).
++static void goalsLeave(bool closing)
 +{
 +    runFlush();
-+    if (curSlot < 0 || curSlot != gPlaySlot) return;
++    if (curSlot < 0 || curSlot != gPlaySlot || curMode != smzRunMode) return;
++    goalsTakePending();
 +    char rp[96];
 +    SmzRun r;
 +    snprintf(rp, sizeof rp, "%s/slot%d.run", runDir(), curSlot);
@@ -10918,10 +11035,11 @@ index 0000000..62bfa9a
 +        if (trk.save_ms > 0) { r.save_ms = trk.save_ms; r.save_zelda = trk.save_zelda; r.save_metroid = trk.save_metroid; }
 +    }
 +    if (runSave(rp, &r) == 0) smz_tracker_commit(&trk);
-+    if (report) smzOnlineGoalsReport(curSlot + 1, r.created, r.id, smzOnlineSlotKind(curSlot) > 0, r.goals);
++    smzOnlineGoalsReport(curSlot + 1, r.created, r.id, smzOnlineSlotKind(curSlot) > 0, r.goals, closing);
 +}
 +
-+void smz3RunClosing(void) { if (smz3IsRun()) goalsLeave(false); raceLiveSave(); liveWait(); coopLeave(); }
++// Closed from the menu the run was already left: smzRunMode and runDir() may be another game's by then.
++void smz3RunClosing(void) { if (smz3IsRun() && runOpen) goalsLeave(true); runOpen = false; raceLiveSave(); liveWait(); coopLeave(); }
 +
 +// The game menu by buttons in a race (docs/BUTTONS.md): Select + Start in either order, the emulator's own menu hotkey, or
 +// a button bound to it.
@@ -11003,6 +11121,7 @@ index 0000000..62bfa9a
 +    }
 +    if (!(keysDown & (KEY_A | KEY_B))) return 0;
 +    if (cardSkip()) return KEY_A | KEY_B;
++    if ((keysDown & KEY_B) && cardKeeps()) { cardKeep(); return KEY_A | KEY_B; }
 +    wantRunList = *openMenu = true;   // A or B: back to the runs
 +    cardState = 2;
 +    dirty = true;
@@ -11042,6 +11161,7 @@ index 0000000..62bfa9a
 +        wgAfterTick(&goalc);
 +    }
 +    runPendingState();
++    if (keepAsked) { keepAsked = false; impl3dsResetConsole(); }
 +    if (barNoteUntil && now >= barNoteUntil) { barNoteUntil = 0; dirty = true; }
 +    if (chatNoteUntil && now >= chatNoteUntil) { chatNoteUntil = 0; dirty = true; }
 +    if (noStatesUntil && now >= noStatesUntil) { noStatesUntil = 0; dirty = true; }
@@ -11235,6 +11355,8 @@ index 0000000..62bfa9a
 +{
 +    curSlot = -2;   // the tracker starts over, also when the same run is chosen again
 +    runCacheSlot = -1;
++    goalsPending = false;   // the run left before its state's counters were taken in: not this run's
++    runOpen = true;
 +    gRunStates = gNextStates;
 +    return gNextLoadState && smz3AutoStates();
 +}

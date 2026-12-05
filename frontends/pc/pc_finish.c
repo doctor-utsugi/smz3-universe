@@ -124,6 +124,15 @@ static void fmt_time(int64_t ms, char *out, size_t cap)
 
 static int pct(unsigned a, unsigned b) { return b ? (int)(100.0 * a / b + 0.5) : 0; }
 
+static SDL_FRect hit_box[2];
+static int hit_n;
+
+int finish_hit(float x, float y)
+{
+    for (int i = 0; i < hit_n; i++) if (x >= hit_box[i].x && x < hit_box[i].x + hit_box[i].w && y >= hit_box[i].y && y < hit_box[i].y + hit_box[i].h) return i + 1;
+    return 0;
+}
+
 void finish_draw(const FinishCard *f, int ww, int wh)
 {
     float t = now(), dt = fminf(0.05f, fmaxf(0, t - last_t));
@@ -202,9 +211,11 @@ void finish_draw(const FinishCard *f, int ww, int wh)
         }
     }
 
+    hit_n = 0;
     if (t >= T_BUTTONS) {
-        static const HelpItem OK[] = {{"A", "Enter", "Main menu"}};
-        help_prompt(mx, cy + ch - 56 * u + (1 - ease_out((t - T_BUTTONS) / 0.3f)) * 10 * u, 34 * u, OK, 1);
+        static const HelpItem OK[] = {{"A", "Enter", "Main menu"}}, KEEP[] = {{"A", "Enter", "Main menu"}, {"B", "Esc", "Keep playing"}};
+        hit_n = f->keep ? 2 : 1;
+        help_prompt_boxes(mx, cy + ch - 56 * u + (1 - ease_out((t - T_BUTTONS) / 0.3f)) * 10 * u, 34 * u, f->keep ? KEEP : OK, hit_n, hit_box);
     }
 
     if (t < 0.35f) gfx_rect(0, 0, (float)ww, (float)wh, (SDL_Color){255, 250, 235, (Uint8)(150 * (1 - t / 0.35f))});
@@ -284,6 +295,12 @@ void finish_screen(const FinishCard *f, int ww, int wh, int open, FinishButtons 
     }
     if (t < S_BUTTONS) return;
     float a = ease_out((t - S_BUTTONS) / 0.3f), by = h - 130 * u + (1 - a) * 16 * u;
+    if (open && f->keep) {   /* a normal run: the way back and Keep playing side by side, as on Android */
+        big_button(&b->menu, lx, by, w / 2 - 20 * u - lx, 96 * u, "Main menu", with_a(gold, a), with_a(card, a), 36 * u);
+        big_button(&b->keep, w / 2 + 20 * u, by, rx - w / 2 - 20 * u, 96 * u, "Keep playing", with_a(track, a), with_a(textc, a), 36 * u);
+        b->n = 2;
+        return;
+    }
     big_button(&b->menu, w / 2 - 260 * u, by, 520 * u, 96 * u, open ? "Main menu" : "Back to menu", with_a(gold, a), with_a(card, a), 36 * u);
     b->n = 1;
 }

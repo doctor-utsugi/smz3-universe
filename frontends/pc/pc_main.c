@@ -1006,14 +1006,7 @@ static void wg_draw(float gx, float gw, int wh, float top)
     gfx_fade(1);
 }
 
-typedef struct { int slot, online; int64_t created; char text[640]; } GoalReport;
-static void *goals_report_thread(void *arg)
-{
-    GoalReport *g = arg;
-    online_goals_report(g->slot, g->created, g->online, g->text);
-    free(g);
-    return NULL;
-}
+static void *goals_flush_thread(void *arg) { (void)arg; online_goals_flush(); return NULL; }
 
 static volatile int g_ping_ok;   /* the last "playing" call was answered: the next one in 4 minutes, not 15 seconds */
 static void *playing_thread(void *arg) { g_ping_ok = online_playing_ping((int)(intptr_t)arg); return NULL; }
@@ -1022,13 +1015,12 @@ static void *playing_thread(void *arg) { g_ping_ok = online_playing_ping((int)(i
  * otherwise writes them only while the game stands still (a write in play holds the game on a handheld's SD card). */
 static int g_flush;
 
+/* Kept on disk at once (the app may be closing), sent on a thread. */
 static void goals_report(int slot, const SmzRun *run, int online)
 {
-    GoalReport *g = calloc(1, sizeof *g);
-    if (!g) return;
-    g->slot = slot; g->created = run->created; g->online = online > 0;
-    if (smz_counters_text(&g_goalc, g->text, sizeof g->text) <= 0) { free(g); return; }
-    detach(goals_report_thread, g);
+    char text[640];
+    if (smz_counters_text(&g_goalc, text, sizeof text) <= 0) return;
+    if (online_goals_keep(slot, run->created, online > 0, text)) detach(goals_flush_thread, NULL);
 }
 
 static int quick_state(int slot, int q, int save)
@@ -2560,6 +2552,9 @@ static void play(int slot, int game_save_only)
     if (daily || online_slot_kind(slot + 1) || slot + 1 == RACE_SLOT) route_ranked();
     if (win2) dual_open(slot + 1, &run);
     int done_popup = 0, finished_before = run.game == 3;   /* the run-complete card, shown once when the run ends in this session */
+    /* Keep playing on the card of a normal run (not ladder, daily, race, Draft or co-op): the console restarts from the game's save */
+    int keep_ok = !daily && !slot_kind && !coop_run && slot + 1 != RACE_SLOT, keep_asked = 0;
+    int kept = 0;   /* Keep playing: the save's finished goal or credits are no second end */
     int64_t final_ms = 0;
     Uint32 tracker_tip_at = SDL_GetTicks();   /* when the button that opens the tracker started showing */
     memset(&rg, 0, sizeof rg); g_side_goal[0] = 0;
@@ -2675,6 +2670,12 @@ static void play(int slot, int game_save_only)
                 SDL_GetWindowSize(win, &sw, &sh);
                 if (sw > 0 && sh > 0) { mx = mx * ow / sw; my = my * oh / sh; }
 #endif
+                if (done_popup && !exit_at) {   /* the card's buttons */
+                    int h = finish_hit(mx, my);
+                    if (h == 2 && keep_ok && !rg.on) keep_asked = 1;
+                    else if (h == 1) { done_popup = 0; exit_at = SDL_GetTicks(); }
+                    continue;
+                }
                 int id = exit_at || rg.card || leaving ? 0 : game_hit_at(mx, my);
                 if (id == GH_ASK_PAUSE && show) { if (race_pause_from_chat()) show = 0; }
                 else if (id == GH_CHAT_OFF && show) { rg.chat_off = !rg.chat_off; sfx_play(SFX_SELECT); }
@@ -2698,7 +2699,11 @@ static void play(int slot, int game_save_only)
                 if (rg.on && race_vote_open()) { if (k == SDLK_RETURN || k == SDLK_SPACE) race_vote(1); else if (k == SDLK_ESCAPE) race_vote(0); continue; }
                 if (rg.on && !show && !leaving && race_vote_back() && (k == SDLK_ESCAPE || k == pad_key(PA_LEAVE))) { race_vote(0); continue; }   /* the ask, or a yes, taken back */
                 if (done_popup && (k == SDLK_RETURN || k == SDLK_SPACE || k == SDLK_ESCAPE) && finish_skip()) continue;   /* the first press only ends the animation */
-                if (done_popup) { if (k == SDLK_RETURN || k == SDLK_SPACE || k == SDLK_ESCAPE) { done_popup = 0; exit_at = SDL_GetTicks(); } continue; }
+                if (done_popup) {
+                    if (k == SDLK_ESCAPE && keep_ok && !rg.on) keep_asked = 1;
+                    else if (k == SDLK_RETURN || k == SDLK_SPACE || k == SDLK_ESCAPE) { done_popup = 0; exit_at = SDL_GetTicks(); }
+                    continue;
+                }
                 if (fail_popup) { if (k == SDLK_RETURN || k == SDLK_SPACE) fail_popup = 0; else if (k == SDLK_ESCAPE) { fail_popup = 0; exit_at = SDL_GetTicks(); } continue; }
                 if (rw_open) {
                     if (k == SDLK_RETURN || k == pad_key(PA_A)) rw_cmd = 1;
@@ -2773,7 +2778,11 @@ static void play(int slot, int game_save_only)
                 if (rg.on && race_vote_open()) { if (b == SDL_CONTROLLER_BUTTON_A) race_vote(1); else if (b == SDL_CONTROLLER_BUTTON_B) race_vote(0); continue; }
                 if (rg.on && !show && !leaving && race_vote_back() && b == SDL_CONTROLLER_BUTTON_B) { race_vote(0); continue; }
                 if (done_popup && (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_B) && finish_skip()) continue;
-                if (done_popup) { if (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_B) { done_popup = 0; exit_at = SDL_GetTicks(); } continue; }
+                if (done_popup) {
+                    if (b == SDL_CONTROLLER_BUTTON_B && keep_ok && !rg.on) keep_asked = 1;
+                    else if (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_B) { done_popup = 0; exit_at = SDL_GetTicks(); }
+                    continue;
+                }
                 if (fail_popup) { if (b == SDL_CONTROLLER_BUTTON_A) fail_popup = 0; else if (b == SDL_CONTROLLER_BUTTON_B) { fail_popup = 0; exit_at = SDL_GetTicks(); } continue; }
                 if (rw_open) {
                     if (b == SDL_CONTROLLER_BUTTON_A) rw_cmd = 1;
@@ -2862,8 +2871,20 @@ static void play(int slot, int game_save_only)
         if (win2) {   /* the finish buttons on the tracker's screen */
             int act = dual_take();
             if (act == DUAL_MENU && !exit_at) { done_popup = 0; exit_at = SDL_GetTicks(); }
+            else if (act == DUAL_KEEP && done_popup && keep_ok && !rg.on) keep_asked = 1;
             else if (act == DUAL_PAUSE && rg.on && !rg.pick && !leaving && race_can_pause(go_in)) pause_open();
         }
+        if (keep_asked && done_popup && !exit_at) {   /* Keep playing: the run stays finished with its time, played on as a finished run loaded again */
+            snapshot_run(&run, &trk, finished);
+            smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
+            store_run_save(slot + 1, &run);
+            done_popup = finished = 0;
+            finished_before = 1;
+            kept = 1;
+            emu_reset();
+            sfx_play(SFX_SELECT);
+        }
+        keep_asked = 0;
         {   /* the panel's sounds, from what changed since the last frame */
             static int was_show = -1, was_tab, was_scroll, was_leaving, was_pause, was_follow, was_exit, was_vpanel, was_vrow, was_vchanges;
             static DungeonView was_dv;
@@ -3064,10 +3085,10 @@ static void play(int slot, int game_save_only)
                 if (rg.on && rg.draft) race_set_progress(smz_goal_progress_live(&trk.goal, &g_goalc, wram, wl, sram, sl, rg.items.got, 0));
                 /* before the finish: the check that meets a goal comes in the same frame and must be in the proof sent */
                 if (trk.started && smz_proof_note(&proof, trk.cleared, SMZ_TRK_MAX_LOCS, trk.base_ms + trk.pending_ms)) proof_dirty = 1;
-                if (trk.game == 3 && !finished) {
+                if (trk.game == 3 && !finished && !kept) {
                     finished = 1;
                     states = 0;   /* no state can take a finished run back */
-                    if (!finished_before) { done_popup = !rg.on; final_ms = trk.base_ms + trk.pending_ms; }   /* a race has its own card */
+                    if (!finished_before) { done_popup = !rg.on; final_ms = trk.base_ms + trk.pending_ms; goals_report(slot + 1, &run, slot_kind); }   /* a race has its own card; the world goals hear of the finish at once */
                     else if (win2) finish_start();   /* a finished run played again: its details come up on the tracker's screen */
                     if (rg.on && !rg.finish_sent && ui.race.room.state == RACE_RUNNING) {   /* the time is the server's, from the start to this request or to finishAt if the server was down */
                         rg.finish_sent = 1;
@@ -3288,7 +3309,7 @@ static void play(int slot, int game_save_only)
             const uint8_t *ow = emu_wram(&owl);
             FinishCard fc = {daily ? "CHALLENGE COMPLETE" : "RUN COMPLETE", run.name, "", C(0x87, 0x93, 0xA6), finished_before ? run.play_ms : final_ms,
                              finished_before ? (unsigned)run.zelda_cleared : trk.zelda_cleared, trk.zelda_total,
-                             finished_before ? (unsigned)run.metroid_cleared : trk.metroid_cleared, trk.metroid_total};
+                             finished_before ? (unsigned)run.metroid_cleared : trk.metroid_cleared, trk.metroid_total, done_popup && keep_ok && !rg.on};
             DualFrame df = {&trk, &disc, discovered_only, have_logic ? in_logic : NULL, ow, sram, owl, sl, have_live ? &live : NULL, daily ? &dr : NULL,
                             !daily ? -1 : finished ? final_ms : online_now_ms() - smz_daily_clock_from(&dr), finished ? &fc : NULL, done_popup != 0, states, QSLOTS, &qslot, rg.on ? &ui.race.room : NULL,
                             daily ? &rg.dchat : NULL, daily_say, rg.me, rg.on && !rg.pick && !rg.card && race_can_pause(go_in)};
@@ -3350,7 +3371,7 @@ static void play(int slot, int game_save_only)
             }
             FinishCard fc = {daily ? "CHALLENGE COMPLETE" : "RUN COMPLETE", run.name, lad,
                              daily || (slot_kind && is_default) ? C(0x4F, 0xC3, 0xF7) : C(0x87, 0x93, 0xA6),
-                             final_ms, trk.zelda_cleared, trk.zelda_total, trk.metroid_cleared, trk.metroid_total};
+                             final_ms, trk.zelda_cleared, trk.zelda_total, trk.metroid_cleared, trk.metroid_total, keep_ok && !rg.on};
             finish_draw(&fc, ww, wh);
         }
         if (finished && !done_popup && gx > 0 && !ren2) {   /* the credits: the run's details instead of the tracker */

@@ -1,4 +1,5 @@
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #ifndef _WIN32
@@ -378,9 +379,26 @@ static int refused_run(const char *id)
     return hit;
 }
 
-int online_goals_report(int slot, int64_t created, int online, const char *counters)
+/* A JSON string's inside: quotes, backslashes and control characters escaped. */
+static void json_escape(const char *in, char *out, size_t cap)
 {
-    char id[48], run[64], body[2048], reply[256];
+    size_t n = 0;
+    for (const unsigned char *c = (const unsigned char *)in; *c && n + 7 < cap; c++) {
+        if (*c == '"' || *c == '\\') { out[n++] = '\\'; out[n++] = (char)*c; }
+        else if (*c < 32) n += (size_t)snprintf(out + n, cap - n, "\\u%04x", *c);
+        else out[n++] = (char)*c;
+    }
+    out[n] = 0;
+}
+
+/* Reports wait in pending_goals/, the latest of each run ("<seconds>\n<body>"), until the server takes or refuses them. */
+#define GOALS_KEEP_S (14 * 86400)   /* a month's goals are settled by then */
+static pthread_mutex_t goals_lock = PTHREAD_MUTEX_INITIALIZER;
+static int goals_flushing;   /* one flush at a time; the lock is let go during each request */
+
+int online_goals_keep(int slot, int64_t created, int online, const char *counters)
+{
+    char id[48], run[64], body[2048];
     install_id(id);
     SmzRun r;
     if (store_run_load(slot, &r) == 0 && r.id[0]) snprintf(run, sizeof run, "%s", r.id);   /* the same run on every device */
@@ -388,19 +406,61 @@ int online_goals_report(int slot, int64_t created, int online, const char *count
     char kept[640];
     snprintf(kept, sizeof kept, "%s", counters ? counters : "");
     if (refused_run(run)) smz_counters_unfinish(kept);
-    int n = snprintf(body, sizeof body, "{\"install\":\"%s\",\"run\":\"%s\",\"online\":%s,\"counts\":{", id, run, online ? "true" : "false");
+    int n = snprintf(body, sizeof body, "%lld\n{\"install\":\"%s\",\"run\":\"%s\",\"online\":%s,\"counts\":{", (long long)time(NULL), id, run, online ? "true" : "false");
     for (const char *p = kept; *p && n < (int)sizeof body - 64;) {
         const char *eq = strchr(p, '='), *end = strchr(p, ',');
         if (!end) end = p + strlen(p);
         if (eq && eq < end && *p != '_') n += snprintf(body + n, sizeof body - (size_t)n, "%s\"%.*s\":%.*s", body[n - 1] == '{' ? "" : ",", (int)(eq - p), p, (int)(end - eq - 1), eq + 1);
         p = *end ? end + 1 : end;
     }
-    char name[32], country[4];
+    char name[32], country[4], esc[200];
     profile(name, country);   /* the name and flag last month's top 10 shows */
-    n += snprintf(body + n, sizeof body - (size_t)n, "},\"player\":\"%s\"", name);
-    if (country[0]) n += snprintf(body + n, sizeof body - (size_t)n, ",\"country\":\"%s\"", country);
+    json_escape(name, esc, sizeof esc);
+    n += snprintf(body + n, sizeof body - (size_t)n, "},\"player\":\"%s\"", esc);
+    if (isupper((unsigned char)country[0]) && isupper((unsigned char)country[1])) n += snprintf(body + n, sizeof body - (size_t)n, ",\"country\":\"%.2s\"", country);
     snprintf(body + n, sizeof body - (size_t)n, "}");
-    return http("POST", "/api/goals/report", body, reply, sizeof reply) == 200;
+    pthread_mutex_lock(&goals_lock);
+    int e = store_write(store_path("pending_goals/%.60s.txt", run), body, strlen(body));
+    pthread_mutex_unlock(&goals_lock);
+    return e == 0;
+}
+
+void online_goals_flush(void)
+{
+    char dir[1024], path[1400], reply[256];
+    pthread_mutex_lock(&goals_lock);
+    if (goals_flushing) { pthread_mutex_unlock(&goals_lock); return; }
+    goals_flushing = 1;
+    snprintf(dir, sizeof dir, "%s/pending_goals", store_dir());
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    while (d && (e = readdir(d))) {
+        size_t l = strlen(e->d_name);
+        if (l < 5 || strcmp(e->d_name + l - 4, ".txt")) continue;
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        char *t = read_text(path), *body = t ? strchr(t, '\n') : NULL;
+        if (!body || (long long)time(NULL) - atoll(t) > GOALS_KEEP_S) { free(t); remove(path); continue; }
+        pthread_mutex_unlock(&goals_lock);   /* a report kept meanwhile replaces the file, and stays */
+        int code = http("POST", "/api/goals/report", body + 1, reply, sizeof reply);
+        pthread_mutex_lock(&goals_lock);
+        if (code == 200 || code == 400) {   /* a 400 is bad data, never taken: dropped */
+            char *now = read_text(path);
+            if (now && !strcmp(now, t)) remove(path);
+            free(now);
+        }
+        free(t);
+        if (code < 0) break;   /* off the network: the rest waits for the next try */
+    }
+    if (d) closedir(d);
+    goals_flushing = 0;
+    pthread_mutex_unlock(&goals_lock);
+}
+
+int online_goals_report(int slot, int64_t created, int online, const char *counters)
+{
+    int kept = online_goals_keep(slot, created, online, counters);
+    online_goals_flush();
+    return kept;
 }
 
 int online_playing_ping(int slot)
@@ -449,6 +509,7 @@ void online_flush(void)
     }
     store_thread_mode(was);
     pthread_mutex_unlock(&lock);
+    online_goals_flush();   /* world goal reports lost to a closed app or the network */
 }
 
 /* A finish the server refused is no finished run: the run goes on the refused list, whose runs report their counters

@@ -38,6 +38,10 @@ int online_ladder_json(int tab, const char *preset, char *out, size_t cap);
 int online_goals_json(char *out, size_t cap);
 /* Sends a run's world goal counters (smz_counters_text); the run is told apart by its slot and when it was made. Blocks. */
 int online_goals_report(int slot, int64_t created, int online, const char *counters);
+/* The report kept on disk, the latest per run, until online_goals_flush (or online_flush) gets it to the server. Quick. */
+int online_goals_keep(int slot, int64_t created, int online, const char *counters);
+/* Sends the reports kept; one a refusal (400) or a 200 takes away, the others wait for the next try. Blocks. */
+void online_goals_flush(void);
 /* Tells the server a ranked monthly or weekly run is being played now (its "Playing" count); nothing for other runs. */
 int online_playing_ping(int slot);
 int online_weekly_days_left(void);

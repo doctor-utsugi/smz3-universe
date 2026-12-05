@@ -29,6 +29,8 @@ void help_hint_none(void);
 void help_hint_end(void);
 /* A prompt line with inline buttons: "<A> leave and save   <B> stay". */
 void help_prompt(float cx, float y, float h, const HelpItem *items, int n);
+/* The same, with each item's click box in boxes[i] (empty for an item the device does not show). */
+void help_prompt_boxes(float cx, float y, float h, const HelpItem *items, int n, SDL_FRect *boxes);
 
 /* A list of controls for the help page: one row per item the current device has (button, then its action); an item whose
  * label starts with '#' is a section heading. Draws from y down and returns the height used (draw = 0 only measures). */

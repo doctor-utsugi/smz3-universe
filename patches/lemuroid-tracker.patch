@@ -1494,7 +1494,7 @@ index 0000000..5004db1
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 new file mode 100644
-index 0000000..ec7e346
+index 0000000..74793ea
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 @@ -0,0 +1,1356 @@
@@ -1890,7 +1890,7 @@ index 0000000..ec7e346
 +                pendingMonthly[m].set(OnlineLadder.monthly(context, game)); pendingWeekly[m].set(OnlineLadder.weekly(context, game))
 +            }
 +        }.start()
-+        Thread { DailyChallenge.flush(context) }.start()   // a challenge finished offline
++        Thread { DailyChallenge.flush(context); OnlineLadder.flushGoals(context) }.start()   // a challenge finished offline, world goal reports not sent
 +        CloudSync.attach(context)
 +        refreshSlots()
 +        onDispose { }
@@ -2856,10 +2856,10 @@ index 0000000..ec7e346
 +private fun Color.toArgb(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
 new file mode 100644
-index 0000000..bf53e59
+index 0000000..0176bf4
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
-@@ -0,0 +1,362 @@
+@@ -0,0 +1,401 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -3102,6 +3102,7 @@ index 0000000..bf53e59
 +    @Synchronized
 +    fun flush(context: Context) {
 +        for (game in RunStore.ONLINE_GAMES) flush(context, game)
++        flushGoals(context)   // world goal reports lost to a closed app or the network
 +    }
 +
 +    private fun flush(context: Context, game: String) {
@@ -3134,6 +3135,16 @@ index 0000000..bf53e59
 +            }
 +        }
 +    }
++
++    private fun post(path: String, body: String): Int = runCatching {
++        val c = open(path) {
++            it.requestMethod = "POST"
++            it.doOutput = true
++            it.setRequestProperty("Content-Type", "application/json")
++            it.outputStream.use { o -> o.write(body.toByteArray()) }
++        }
++        c.responseCode.also { c.disconnect() }
++    }.getOrDefault(-1)
 +
 +    private fun post(path: String, body: JSONObject): Pair<Int, String> = runCatching {
 +        val c = open(path) {
@@ -3177,8 +3188,20 @@ index 0000000..bf53e59
 +        c.inputStream.bufferedReader().use { it.readText() }.also { c.disconnect() }
 +    }.getOrNull()
 +
-+    /** Sends a run's world goal counters (key=n,key=n text); the run is told apart by its slot and when it was made. Call off the main thread. */
++    /** Sends a run's world goal counters (key=n,key=n text): [keepGoals] then [flushGoals]. Call off the main thread. */
 +    fun reportGoals(context: Context, runId: String, online: Boolean, counters: String, evenEmpty: Boolean = false) {
++        keepGoals(context, runId, online, counters, evenEmpty)
++        flushGoals(context)
++    }
++
++    /** Reports wait in pending_goals/, the latest of each run ("<seconds>\n<body>"), until the server takes or refuses them. */
++    private fun pendingGoalsDir(context: Context) = File(dir(context), "pending_goals")
++    private const val GOALS_KEEP_MS = 14 * 86_400_000L   // a month's goals are settled by then
++    private val goalsFlushing = java.util.concurrent.atomic.AtomicBoolean(false)
++    private val goalsLock = Any()   // not the object's: flush holds that one through its requests
++
++    /** Keeps the run's report on disk, quick enough for the main thread (the app may be closing). */
++    fun keepGoals(context: Context, runId: String, online: Boolean, counters: String, evenEmpty: Boolean = false) {
 +        val counts = JSONObject()
 +        val unfinished = refused(context, runId)
 +        for (part in counters.split(',')) {
@@ -3186,10 +3209,26 @@ index 0000000..bf53e59
 +            if (k.isNotEmpty() && !k.startsWith("_") && v != null && !(unfinished && k == "runs")) counts.put(k, v)
 +        }
 +        if (counts.length() == 0 && !evenEmpty) return
++        if (!runId.matches(Regex("[A-Za-z0-9_-]{1,64}"))) return
 +        val (name, country) = profile(context)   // the name and flag last month's top 10 shows
 +        val body = JSONObject().put("install", installId(context)).put("run", runId).put("online", online).put("counts", counts).put("player", name)
 +        if (country.length == 2) body.put("country", country)
-+        post("/api/goals/report", body)
++        synchronized(goalsLock) { runCatching { pendingGoalsDir(context).mkdirs(); File(pendingGoalsDir(context), "$runId.txt").writeText("${System.currentTimeMillis()}\n$body") } }
++    }
++
++    /** Sends the reports kept; a 200 or a refusal (400) takes one away, the others wait for the next try. Call off the main thread. */
++    fun flushGoals(context: Context) {
++        if (!goalsFlushing.compareAndSet(false, true)) return
++        try {
++            for (f in pendingGoalsDir(context).listFiles { p -> p.name.endsWith(".txt") }.orEmpty()) {
++                val text = runCatching { f.readText() }.getOrNull() ?: continue
++                val at = text.substringBefore('\n').toLongOrNull()
++                if (at == null || System.currentTimeMillis() - at > GOALS_KEEP_MS || !text.contains('\n')) { f.delete(); continue }
++                val code = post("/api/goals/report", text.substringAfter('\n'))
++                if (code == 200 || code == 400) synchronized(goalsLock) { if (runCatching { f.readText() }.getOrNull() == text) f.delete() }   // unless a newer report came meanwhile
++                if (code < 0) break   // off the network: the rest waits
++            }
++        } finally { goalsFlushing.set(false) }
 +    }
 +
 +    private fun refusedFile(context: Context) = File(dir(context), "refused.txt")
@@ -4069,7 +4108,7 @@ index b3a4e58..2eeede2 100644
          if (activity.isBusy()) {
              activity.activity().displayToast(R.string.game_interactory_busy)
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt
-index 6d06420..8b29433 100644
+index 6d06420..2ea0744 100644
 --- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt
 @@ -21,6 +21,7 @@ import com.swordfish.lemuroid.app.shared.ImmersiveActivity
@@ -4212,7 +4251,7 @@ index 6d06420..8b29433 100644
                      is GameViewModelSideEffects.UiEffect.SuccessfulFinish -> performSuccessfulActivityFinish()
                      is GameViewModelSideEffects.UiEffect.FailureFinish -> performErrorFinish(it.message)
                      is GameViewModelSideEffects.UiEffect.SaveQuickSave -> performSaveQuickSave()
-@@ -262,11 +312,59 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+@@ -262,11 +312,65 @@ abstract class BaseGameActivity : ImmersiveActivity() {
          baseGameScreenViewModel.loadQuickSave()
      }
  
@@ -4229,10 +4268,16 @@ index 6d06420..8b29433 100644
 +        val (zc, zt) = pair(zelda)
 +        val (mc, mt) = pair(metroid)
 +        val daily = name.startsWith("Daily ")
++        // Keep playing on a normal run's card only: not a ladder run, the daily challenge or a race
++        val slot = com.swordfish.lemuroid.app.mobile.feature.runs.RunStore.activeSlot(this)
++        val keep = !daily && slot != null && slot != com.swordfish.lemuroid.app.mobile.feature.runs.DailyChallenge.SLOT &&
++            slot != com.swordfish.lemuroid.app.mobile.feature.runs.RaceClient.SLOT && com.swordfish.lemuroid.app.mobile.feature.runs.OnlineLadder.slotKind(this, slot) == 0
 +        // blue for every line about the ladder, as on PC's card
-+        fin.start(com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Finish.Card(if (daily) "CHALLENGE COMPLETE" else "RUN COMPLETE", name, ladder, daily || (ladder != "Offline run" && !ladder.startsWith("Changed rules")), ms, zc, zt, mc, mt))
++        fin.start(com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Finish.Card(if (daily) "CHALLENGE COMPLETE" else "RUN COMPLETE", name, ladder, daily || (ladder != "Offline run" && !ladder.startsWith("Changed rules")), ms, zc, zt, mc, mt,
++            b = if (keep) "Keep playing" else null))
 +        fin.onA = { runOnUiThread { finishDialog?.dismiss(); baseGameScreenViewModel.requestFinish() } }
-+        fin.onB = fin.onA
++        // the console restarts from the game's own save; the run keeps its finish (completedAt) and time
++        fin.onB = if (!keep) fin.onA else ({ runOnUiThread { finishDialog?.dismiss(); fin.keepPlaying(); GlobalScope.launch { baseGameScreenViewModel.reset() } } })
 +        finishDialog = fin.host(this)
 +    }
 +
@@ -4272,7 +4317,7 @@ index 6d06420..8b29433 100644
          val handled = baseGameScreenViewModel.sendMotionEvent(event)
          if (handled) {
              return true
-@@ -274,10 +372,23 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+@@ -274,10 +378,23 @@ abstract class BaseGameActivity : ImmersiveActivity() {
          return super.onGenericMotionEvent(event)
      }
  
@@ -4296,7 +4341,7 @@ index 6d06420..8b29433 100644
          val handled = baseGameScreenViewModel.sendKeyEvent(keyCode, event)
          if (handled) {
              return true
-@@ -289,6 +400,7 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+@@ -289,6 +406,7 @@ abstract class BaseGameActivity : ImmersiveActivity() {
          keyCode: Int,
          event: KeyEvent,
      ): Boolean {
@@ -4304,7 +4349,7 @@ index 6d06420..8b29433 100644
          val handled = baseGameScreenViewModel.sendKeyEvent(keyCode, event)
          if (handled) {
              return true
-@@ -329,9 +441,20 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+@@ -329,9 +447,26 @@ abstract class BaseGameActivity : ImmersiveActivity() {
          finishAndExitProcess()
      }
  
@@ -4321,11 +4366,17 @@ index 6d06420..8b29433 100644
 +        coopOverlay?.stop(true)
 +        val app = applicationContext
          GlobalScope.launch {
-+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Tracker.flushAndWait(app, 1000) }
++            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
++                com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Tracker.flushAndWait(app, 1000)
++                // onDestroy may never run once the process ends: the world goals hear of the run here
++                com.swordfish.lemuroid.app.mobile.feature.runs.RunStore.activeSlot(app)?.let { slot ->
++                    com.swordfish.lemuroid.app.mobile.feature.runs.RunStore.load(app, slot)?.let { com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Tracker.reportGoals(app, slot, it.id) }
++                }
++            }
              delay(animationDuration().toLong())
              GameService.requestTermination()
          }
-@@ -343,14 +466,36 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+@@ -343,14 +478,36 @@ abstract class BaseGameActivity : ImmersiveActivity() {
          finishTriggered = true
      }
  
@@ -4347,7 +4398,7 @@ index 6d06420..8b29433 100644
 +        com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Hotkeys.leave = null
 +        com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Idle.hideBlack()
 +        com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Tracker.onRunComplete = null
-+        com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Finish.clear()
++        com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Finish.reset()
 +        com.swordfish.lemuroid.app.mobile.feature.runs.RunStore.activeSlot(this)?.let { slot ->   // the world goals hear about the run as it closes
 +            val run = com.swordfish.lemuroid.app.mobile.feature.runs.RunStore.load(this, slot)
 +            if (run != null) com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Tracker.reportGoals(applicationContext, slot, run.id)
@@ -4365,7 +4416,7 @@ index 6d06420..8b29433 100644
          if (!isChangingConfigurations) {
              GameService.requestTermination()
          }
-@@ -381,7 +526,7 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+@@ -381,7 +538,7 @@ abstract class BaseGameActivity : ImmersiveActivity() {
                  }
              }
              if (data?.getBooleanExtra(GameMenuContract.RESULT_QUIT, false) == true) {
@@ -4374,7 +4425,7 @@ index 6d06420..8b29433 100644
              }
              if (data?.hasExtra(GameMenuContract.RESULT_CHANGE_DISK) == true) {
                  val index = data.getIntExtra(GameMenuContract.RESULT_CHANGE_DISK, 0)
-@@ -397,16 +542,9 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+@@ -397,16 +554,9 @@ abstract class BaseGameActivity : ImmersiveActivity() {
                  }
              }
              if (data?.hasExtra(GameMenuContract.RESULT_ENABLE_FAST_FORWARD) == true) {
@@ -5949,10 +6000,10 @@ index 0000000..e6987d7
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Finish.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Finish.kt
 new file mode 100644
-index 0000000..c361b43
+index 0000000..fbcb73d
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Finish.kt
-@@ -0,0 +1,478 @@
+@@ -0,0 +1,484 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.annotation.SuppressLint
@@ -5999,7 +6050,7 @@ index 0000000..c361b43
 +        val win: Boolean = true,
 +        val accent: Int = Color.rgb(0xF2, 0xA3, 0x3A),
 +        @Volatile var a: String = "Main menu",
-+        /** A second button (a race's); a run's card has none. */
++        /** A second button: a race's, or Keep playing on a normal run's card. */
 +        @Volatile var b: String? = null,
 +    )
 +
@@ -6024,7 +6075,7 @@ index 0000000..c361b43
 +    @Volatile var open = false
 +    /** The card's A button (Main menu for a run): set by whoever shows the card. */
 +    @Volatile var onA: (() -> Unit)? = null
-+    /** Its B button (on a run's card, the same as A). */
++    /** Its B button (Keep playing on a normal run's card, else the same as A). */
 +    @Volatile var onB: (() -> Unit)? = null
 +
 +    /** Back to the menu: what A and B do on a card that is not open (a finished run played again, the credits after a race's card). */
@@ -6034,11 +6085,16 @@ index 0000000..c361b43
 +
 +    /** The game reached its end without a card (a finished run played again): the bottom screen shows the run's details. */
 +    fun ended(c: Card) {
-+        if (card != null) return
++        if (card != null || kept) return
 +        card = c; startedAt = SystemClock.uptimeMillis(); open = false; skipped = false
 +    }
 +
 +    fun clear() { card = null; open = false }
++
++    /** Keep playing: the card goes and the game restarts; the save's finished goal or credits bring no details back. */
++    @Volatile private var kept = false
++    fun keepPlaying() { kept = true; clear() }
++    fun reset() { kept = false; clear() }
 +
 +    fun time(): Float = (SystemClock.uptimeMillis() - startedAt) / 1000f
 +
@@ -6391,6 +6447,7 @@ index 0000000..c361b43
 +                else -> {
 +                    val zelda = r == 2
 +                    val got = if (zelda) card.zelda else card.metroid; val of = if (zelda) card.zeldaTotal else card.metroidTotal
++                    if (of == 0) continue   // a single game: no row for the other, as on PC and 3DS
 +                    text(c, if (zelda) "ZELDA" else "METROID", lx, y, 28 * u, dim)
 +                    text(c, "$got/$of   ${Smz3Finish.pct(got, of)}%", rx, y - 4 * u, 40 * u, Smz3Finish.alpha(Smz3Finish.TEXT, rp), Paint.Align.RIGHT)
 +                    val by = y + 58 * u
@@ -11158,10 +11215,10 @@ index 0000000..f2da9c3
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 new file mode 100644
-index 0000000..5ab1cd2
+index 0000000..35fc76d
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
-@@ -0,0 +1,601 @@
+@@ -0,0 +1,602 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Presentation
@@ -11344,11 +11401,12 @@ index 0000000..5ab1cd2
 +        RunStore.activeSlot(context)?.let { slot -> runCatching { RunStore.goalsStateFile(context, slot, index).readText() }.getOrNull()?.let { Smz3Native.countersLoad(it) } }
 +    }
 +
-+    /** Sends the run's world goal counters in the background (every few minutes, at the end and when the game closes). */
++    /** Sends the run's world goal counters (every few minutes, at the end and when the game closes): kept on disk at once, sent in the background. */
 +    fun reportGoals(context: Context, slot: Int, runId: String) {
 +        val text = Smz3Native.countersText()
 +        val online = OnlineLadder.slotKind(context, slot) != 0
-+        Thread { OnlineLadder.reportGoals(context, runId, online, text) }.start()
++        OnlineLadder.keepGoals(context, runId, online, text)
++        Thread { OnlineLadder.flushGoals(context) }.start()
 +    }
 +
 +    /** Sends a finish and puts the server's answer on the card, also one that comes later: while that card is up the result is

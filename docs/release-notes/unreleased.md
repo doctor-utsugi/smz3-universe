@@ -12,6 +12,9 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - A daily challenge ends no sooner than 5 minutes of play, as the server takes no shorter time (it ended from 3 minutes,
   and a finish between 3 and 5 minutes was refused).
 
+- Closing the app from the menu after moving the runs list no longer writes the run's world goal counters into another
+  run in the same slot (an SMZ3 run's counters went into an A Link to the Past run).
+
 ### PC, PortMaster and browser
 
 - A finished run shows its final time in the runs list; it showed the time of the last save before the finish.
@@ -35,6 +38,7 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
   session; the server could refuse that run's online finish.
 - After a race's end card is closed in the credits, Back to menu leaves to the menu; it brought up a Run complete card
   again and again.
+- A Super Metroid or A Link to the Past run's details card no longer has a row for the other game with 0/0.
 
 ### Browser
 
@@ -79,3 +83,10 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - Android: the daily challenge's time counts from the game's start, as on PC and 3DS; a run played in one go counted from
   Start in the menu, so the title and file select screens were added to it. The tracker's clock for it counts from the
   game's start too, as the clock over the game does.
+- World goals: a run's counters are sent at the finish (PC and 3DS sent them only every 5 minutes and on leaving the
+  game, and the 3DS not when the app was closed), and a send that fails is kept on disk and sent again later, also
+  after the app is restarted. A finished A Link to the Past or Super Metroid run now adds to its game's Finish runs goal.
+- World goals: a player name with a quote or a backslash no longer makes the server refuse the counters (PC and 3DS).
+- Keep playing: the run complete card of a normal run (not a ladder, daily, race, draft or co-op run) has a Keep playing
+  button (B) that starts the game again from its last save; the run stays finished with its time.
+- Super Metroid alone: an online run's info screen says Race seed: On, as every online run is a race seed (it said Off).

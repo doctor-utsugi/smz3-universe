@@ -436,6 +436,7 @@ static int sm_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
         if (ui_opt_hidden(u, i) || (i == O_SM0 + O_SMGEN && !mr)) continue;
         char v[44];
         ui_value_text(u, i, v, sizeof v);
+        if (i == O_SM0 + O_SMRACE && race) snprintf(v, sizeof v, "On");   /* an online run is a race seed, whatever the menu said */
         n += snprintf(out + n, cap - n, "%s\"%s: %s\"", first ? "" : ",", UI_OPTS[i].label, v);
         first = 0;
     }
