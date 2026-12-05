@@ -14,7 +14,6 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 
 - Closing the app from the menu after moving the runs list no longer writes the run's world goal counters into another
   run in the same slot (an SMZ3 run's counters went into an A Link to the Past run).
-
 - A console that starts without sound (no dspfirm.cdc) saves states again: the tracker's Save said Not saved and the
   automatic state was never written, and a state saved from the game menu came back silent on a console with sound.
 
@@ -93,3 +92,5 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - Keep playing: the run complete card of a normal run (not a ladder, daily, race, draft or co-op run) has a Keep playing
   button (B) that starts the game again from its last save; the run stays finished with its time.
 - Super Metroid alone: an online run's info screen says Race seed: On, as every online run is a race seed (it said Off).
+- SMZ3: A Link to the Past's spawn choice reads Link's House in a new run; it read サムス's House (the name SMZ3's new
+  game data gives the file). Runs started before keep the old name in their save.

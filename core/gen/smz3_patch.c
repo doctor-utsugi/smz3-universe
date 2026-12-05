@@ -103,6 +103,11 @@ static void metadata(P *p)
     put(p, SNES(0x80FFC0), title, 21);
     put2(p, SNES(0xF47000), 1);
     if (p->seed->world.metroid_keysanity) put2(p, SNES(0xF47006), 1);
+    /* the new game's ALttP file name (zsm.ips leaves "サムス", shown as "サムス's House" on the spawn menu): "Link" in the
+     * Japanese name font, in both copies of the new-game save data */
+    static const uint8_t link_name[8] = { 0x65, 0x01, 0x68, 0x00, 0x6D, 0x00, 0x6A, 0x00 };
+    put(p, 0x2173D9, link_name, 8);
+    put(p, 0x5E0413, link_name, 8);
 }
 
 /* ---- Rewards ($-10) */
