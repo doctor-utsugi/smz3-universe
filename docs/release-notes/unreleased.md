@@ -33,6 +33,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
   holds; those checks went into the proof, and the server refused the run's online finish.
 - A run's proof no longer leaves out checks that a run of another game in the same slot number found earlier in the
   session; the server could refuse that run's online finish.
+- After a race's end card is closed in the credits, Back to menu leaves to the menu; it brought up a Run complete card
+  again and again.
 
 ### Browser
 
@@ -71,3 +73,5 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
   or the rank), as the daily does; it said the time went to the ladder even when the server refused it. A race finish
   the server refuses no longer counts as a finished run in the world goals.
 - Race end card on PC and 3DS: a player who won because the others left shows Won, as on Android; it showed a dash or 0%.
+- An end card that says Sending the time... gets the server's answer when it comes later: while the card is up, a send
+  lost on the network goes again every 10 seconds. It stayed on Sending the time... until the game was closed.

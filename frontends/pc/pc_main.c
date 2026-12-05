@@ -912,6 +912,17 @@ static void detach(void *(*fn)(void *), void *arg)
     d->fn = fn; d->arg = arg; d->mode = store_get_mode();
     if (!pthread_create(&t, NULL, detached, d)) pthread_detach(t); else free(d);
 }
+static volatile int g_retrying;
+static Uint32 g_retry_at;
+static void *retry_thread(void *arg) { (void)arg; online_flush(); g_retrying = 0; return NULL; }
+/* The card has no answer yet: a finish lost on the network goes again every 10 s, one send at a time. */
+static void retry_finish(int got)
+{
+    Uint32 now = SDL_GetTicks();
+    if (got) g_retry_at = 0;
+    else if (!g_retry_at) g_retry_at = now + 10000;
+    else if (now >= g_retry_at && !g_retrying) { g_retry_at = now + 10000; g_retrying = 1; detach(retry_thread, NULL); }
+}
 static void refill_slots(void) { store_fill_slots(&ui); for (int i = 0; i < UI_SLOTS; i++) ui_set_slot_online(&ui, i, online_slot_kind(i + 1)); }
 static char g_note[200];
 static Uint32 g_note_until;
@@ -3327,14 +3338,14 @@ static void play(int slot, int game_save_only)
             if (daily) {   /* the server's answer once it comes back */
                 static Uint32 next_look;
                 static char last[160];
-                if (SDL_GetTicks() >= next_look) { next_look = SDL_GetTicks() + 500; if (!online_daily_result(last, sizeof last)) snprintf(last, sizeof last, "Sending the time..."); }
+                if (SDL_GetTicks() >= next_look) { next_look = SDL_GetTicks() + 500; int got = online_daily_result(last, sizeof last); if (!got) snprintf(last, sizeof last, "Sending the time..."); retry_finish(got); }
                 snprintf(res, sizeof res, "%s", smz_daily_clock_from(&dr) + final_ms > dr.closes_at && !strncmp(last, "Send", 4) ? "After the window closed: on the late list, no prize" : last);
                 lad = res;
             }
             else if (queued) {   /* a ladder finish: the server's answer once it comes back */
                 static Uint32 next_ladder;
                 static char got[160];
-                if (SDL_GetTicks() >= next_ladder) { next_ladder = SDL_GetTicks() + 500; if (!online_ladder_result(slot + 1, got, sizeof got)) snprintf(got, sizeof got, "Sending the time..."); }
+                if (SDL_GetTicks() >= next_ladder) { next_ladder = SDL_GetTicks() + 500; int have = online_ladder_result(slot + 1, got, sizeof got); if (!have) snprintf(got, sizeof got, "Sending the time..."); retry_finish(have); }
                 lad = got;
             }
             FinishCard fc = {daily ? "CHALLENGE COMPLETE" : "RUN COMPLETE", run.name, lad,

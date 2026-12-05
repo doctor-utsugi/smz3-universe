@@ -2123,10 +2123,10 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..2884e5e
+index 0000000..f282db3
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,1920 @@
+@@ -0,0 +1,1938 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
@@ -2895,8 +2895,10 @@ index 0000000..2884e5e
 +}
 +
 +// Every game's finishes waiting, whichever is entered
++static LightLock gFlushLock = 1;   // the first send and the card's retries: never the same finish twice at once
 +static void flushAll()
 +{
++    LightLock_Lock(&gFlushLock);
 +    int was = tMode;
 +    for (int m = 0; m < SMZ_MODE_COUNT; m++) {
 +        tMode = m;
@@ -2904,6 +2906,7 @@ index 0000000..2884e5e
 +        flushDaily();
 +    }
 +    tMode = was;
++    LightLock_Unlock(&gFlushLock);
 +}
 +static void startupThread(void *) { tMode = SMZ_MODE_SMZ3; bool seeds = fetchSeeds(); flushAll(); gStarted = seeds ? 2 : 0; }
 +static void seedsThread(void *) { int m = modeNow(); gSeedsAsked[m] = fetchSeeds() ? 2 : 0; }
@@ -3045,6 +3048,21 @@ index 0000000..2884e5e
 +    writeText(pathOf(ONLINE_DIR "/slot%d.finish", slot), t, (size_t)n);
 +    netUp();
 +    if (gHttpReady) spawn(flushThread, NULL);
++}
++
++static int gRetryState;   // 1 while a retry's send is out
++static void retryThread(void *) { flushAll(); unbusy(&gRetryState); }
++
++void smzOnlineRetryFinishes(void)
++{
++    lockInit();
++    netUp();
++    if (!gHttpReady) return;
++    LightLock_Lock(&gLock);
++    bool busy = gRetryState != 0;
++    if (!busy) gRetryState = 1;
++    LightLock_Unlock(&gLock);
++    if (!busy && !spawn(retryThread, NULL)) unbusy(&gRetryState);
 +}
 +
 +bool smzOnlineLadderResult(int slot, char *out, size_t cap)
@@ -4049,10 +4067,10 @@ index 0000000..2884e5e
 +}
 diff --git a/source/smz3online.h b/source/smz3online.h
 new file mode 100644
-index 0000000..f2f426a
+index 0000000..df9a9ed
 --- /dev/null
 +++ b/source/smz3online.h
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,163 @@
 +#ifndef SMZ3ONLINE_H
 +#define SMZ3ONLINE_H
 +
@@ -4130,6 +4148,8 @@ index 0000000..f2f426a
 +void smzOnlineQueueFinish(int slot, int64_t timeMs, int seed);
 +// What the server answered to the slot's ladder finish: true with a line for the player, false while nothing came back.
 +bool smzOnlineLadderResult(int slot, char *out, size_t cap);
++// Sends the finishes waiting (ladder and daily) again on a thread, one send at a time: a first send lost on the network.
++void smzOnlineRetryFinishes(void);
 +// The proof of run file of a slot (loaded and saved as text, see smz3_proof.h).
 +const char *smzOnlineProofPath(int slot);
 +
@@ -4216,10 +4236,10 @@ index 0000000..f2f426a
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..0046d7e
+index 0000000..6cba36d
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7495 @@
+@@ -0,0 +1,7503 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -9001,8 +9021,16 @@ index 0000000..0046d7e
 +{
 +    const char *where = "Played offline: not on a ladder";
 +    char res[160];
-+    if (daily) where = smzDailyResult(res, sizeof res) ? res : "Sending the time ...";
-+    else if (ladderSent) where = smzOnlineLadderResult(curSlot, res, sizeof res) ? res : "Sending the time ...";
++    static u64 nextRetry;
++    bool got = daily ? smzDailyResult(res, sizeof res) : ladderSent && smzOnlineLadderResult(curSlot, res, sizeof res);
++    if ((daily || ladderSent) && !got) {   // no answer yet: a send lost on the network goes again every 10 s while the card is up
++        u64 now = osGetTime();
++        if (!nextRetry) nextRetry = now + 10000;
++        else if (now >= nextRetry) { nextRetry = now + 10000; smzOnlineRetryFinishes(); }
++    }
++    else nextRetry = 0;
++    if (daily) where = got ? res : "Sending the time ...";
++    else if (ladderSent) where = got ? res : "Sending the time ...";
 +    else if (curSlot >= 0 && smzOnlineSlotKind(curSlot)) where = "The time goes to the ladder";
 +    snprintf(out, cap, "%s", where);
 +}

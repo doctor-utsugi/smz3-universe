@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <pthread.h>
 #include "pc_compat.h"
 #ifdef _WIN32
 #include <bcrypt.h>
@@ -439,12 +440,15 @@ static void flush_game(void);
 
 void online_flush(void)
 {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;   /* the first send and the card's retries: never the same finish twice */
+    pthread_mutex_lock(&lock);
     int was = store_thread_mode(SMZ_MODE_SMZ3);
     for (int m = 0; m < SMZ_MODE_COUNT; m++) {   /* each game's runs, whichever is entered */
         store_thread_mode(m);
         flush_game();
     }
     store_thread_mode(was);
+    pthread_mutex_unlock(&lock);
 }
 
 /* A finish the server refused is no finished run: the run goes on the refused list, whose runs report their counters
@@ -461,7 +465,7 @@ void online_goals_unfinish(int slot)
         store_write(store_path("runs/refused.txt"), buf, (size_t)n);
         free(t);
     }
-    online_goals_report(slot, r.created, 1, r.goals);
+    online_goals_report(slot, r.created, online_slot_kind(slot) > 0, r.goals);   /* as the game reports it */
 }
 
 static void flush_game(void)
