@@ -2129,10 +2129,10 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..54dfdba
+index 0000000..3ae3df3
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,2004 @@
+@@ -0,0 +1,2015 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
@@ -2735,6 +2735,8 @@ index 0000000..54dfdba
 +#define GOALS_DIR ONLINE_DIR "/goals"
 +#define GOALS_KEEP_S (14 * 86400)   // a month's goals are settled by then
 +static LightLock gGoalsLock = 1;
++static volatile bool gQuitting;   // the app is closing: the SD card goes away with it, so no thread starts on a file
++static volatile int gSpawned;     // detached threads still running
 +
 +static void goalsKeep(const char *run, const char *body)
 +{
@@ -2753,7 +2755,7 @@ index 0000000..54dfdba
 +    DIR *d = opendir(GOALS_DIR);
 +    if (!d) return;
 +    char path[320], reply[256];
-+    while (struct dirent *e = readdir(d)) {
++    while (struct dirent *e = gQuitting ? NULL : readdir(d)) {
 +        size_t l = strlen(e->d_name);
 +        if (l < 5 || strcmp(e->d_name + l - 4, ".txt")) continue;
 +        snprintf(path, sizeof path, GOALS_DIR "/%s", e->d_name);
@@ -2793,16 +2795,18 @@ index 0000000..54dfdba
 +    free(p);
 +    tMode = s.mode;
 +    s.fn(s.arg);
++    __sync_sub_and_fetch(&gSpawned, 1);
 +}
 +
 +// false when no thread could be made (the app's few thread slots all taken): the caller frees its busy flag to ask again
 +static bool spawn(ThreadFunc fn, void *arg)
 +{
-+    Spawned *s = (Spawned *)malloc(sizeof *s);
++    Spawned *s = gQuitting ? NULL : (Spawned *)malloc(sizeof *s);
 +    if (!s) return false;
 +    s->fn = fn; s->arg = arg; s->mode = modeNow();   // the game it was asked for, whatever is entered meanwhile
++    __sync_add_and_fetch(&gSpawned, 1);
 +    Thread t = threadCreate(spawned, s, 64 * 1024, 0x30, -2, true);   // detached
-+    if (!t) free(s);
++    if (!t) { free(s); __sync_sub_and_fetch(&gSpawned, 1); }
 +    return t != NULL;
 +}
 +
@@ -3066,6 +3070,7 @@ index 0000000..54dfdba
 +    snprintf(g->text, sizeof g->text, "%s", counters);
 +    static char run[64], body[2048];   // the game's thread only
 +    if (keepNow || !gHttpReady) { goalsBody(g, run, sizeof run, body, sizeof body); goalsKeep(run, body); g->kept = true; }
++    if (keepNow) { free(g); return; }   // closing: kept on the SD card, sent at the next start
 +    if (gHttpReady && spawn(goalsReportThread, g)) return;
 +    if (!g->kept) { goalsBody(g, run, sizeof run, body, sizeof body); goalsKeep(run, body); }   // no thread free: sent with the next one
 +    free(g);
@@ -4137,12 +4142,18 @@ index 0000000..54dfdba
 +    else if (phase == 2) snprintf(out, cap, "Downloading the Map Rando seed %lld KB", (long long)(got / 1024));
 +    return phase;
 +}
++
++void smzOnlineQuit(void)
++{
++    gQuitting = true;
++    for (u64 since = osGetTime(); gSpawned > 0 && osGetTime() - since < 20000;) svcSleepThread(50000000LL);
++}
 diff --git a/source/smz3online.h b/source/smz3online.h
 new file mode 100644
-index 0000000..d2e2c3e
+index 0000000..9f2e31d
 --- /dev/null
 +++ b/source/smz3online.h
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,166 @@
 +#ifndef SMZ3ONLINE_H
 +#define SMZ3ONLINE_H
 +
@@ -4167,6 +4178,8 @@ index 0000000..d2e2c3e
 +// Starts the seeds fetch (SMZ3's) and sends every game's finished runs that are waiting. Safe to call again: it asks again until
 +// both seeds came.
 +void smzOnlineStartup(void);
++/* Closing: no new thread starts, and the running ones finish before the SD card is unmounted (they crashed on it). */
++void smzOnlineQuit(void);
 +// The monthly and weekly seeds of another game (SMZ_MODE_*), the one entered: asked once, again after a failure.
 +void smzOnlineSeedsFor(int mode);
 +// Takes a fetched seed once: returns true and fills the label, seed, days left and the game it belongs to.
@@ -4309,7 +4322,7 @@ index 0000000..d2e2c3e
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..1de9bd7
+index 0000000..d6aaee1
 --- /dev/null
 +++ b/source/smz3run.cpp
 @@ -0,0 +1,7600 @@
@@ -11087,7 +11100,7 @@ index 0000000..1de9bd7
 +}
 +
 +// Closed from the menu the run was already left: smzRunMode and runDir() may be another game's by then.
-+void smz3RunClosing(void) { if (smz3IsRun() && runOpen) goalsLeave(true); runOpen = false; raceLiveSave(); liveWait(); coopLeave(); }
++void smz3RunClosing(void) { if (smz3IsRun() && runOpen) goalsLeave(true); runOpen = false; raceLiveSave(); liveWait(); coopLeave(); smzOnlineQuit(); smz3SyncQuit(); }
 +
 +// The game menu by buttons in a race (docs/BUTTONS.md): Select + Start in either order, the emulator's own menu hotkey, or
 +// a button bound to it.
