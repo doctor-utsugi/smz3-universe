@@ -77,4 +77,5 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
   lost on the network goes again every 10 seconds. It stayed on Sending the time... until the game was closed.
 - Android: after a race's end card is closed, the controller's A or B on the run's details goes back to the menu, as a touch does.
 - Android: the daily challenge's time counts from the game's start, as on PC and 3DS; a run played in one go counted from
-  Start in the menu, so the title and file select screens were added to it.
+  Start in the menu, so the title and file select screens were added to it. The tracker's clock for it counts from the
+  game's start too, as the clock over the game does.

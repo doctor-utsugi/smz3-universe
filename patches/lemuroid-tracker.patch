@@ -8761,7 +8761,7 @@ index 0000000..0574a4b
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt
 new file mode 100644
-index 0000000..2fa3ac7
+index 0000000..78966a8
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt
 @@ -0,0 +1,1600 @@
@@ -9958,7 +9958,7 @@ index 0000000..2fa3ac7
 +    private fun renderDaily(finishedRun: Boolean): Boolean {
 +        val daily = com.swordfish.lemuroid.app.mobile.feature.runs.DailyChallenge
 +        val on = com.swordfish.lemuroid.app.mobile.feature.runs.RunStore.activeSlot(context) == daily.SLOT
-+        val a = (if (on) daily.attempt(context) else null)
++        val a = (if (on) daily.attempt(context) else null)?.let { if (it.beganAt == 0L && daily.beganHere != 0L) it.copy(beganAt = daily.beganHere) else it }   // the game's start is written when the game stops
 +        if (a == null) { dailyStrip.visibility = View.GONE; dailyBlock.visibility = View.GONE; return false }
 +        val now = System.currentTimeMillis()
 +        val left = a.closesAt - now
