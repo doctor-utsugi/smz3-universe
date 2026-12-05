@@ -75,3 +75,4 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - Race end card on PC and 3DS: a player who won because the others left shows Won, as on Android; it showed a dash or 0%.
 - An end card that says Sending the time... gets the server's answer when it comes later: while the card is up, a send
   lost on the network goes again every 10 seconds. It stayed on Sending the time... until the game was closed.
+- Android: after a race's end card is closed, the controller's A or B on the run's details goes back to the menu, as a touch does.
