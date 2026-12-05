@@ -67,3 +67,7 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
   or forgotten when you go into a house the same way your own changes are; it used the US version's rules, which kept a
   dug hole and cut grass.
 - Races on PC and 3DS: finishing a race without opening any check sends an empty proof; it sent leftover bytes.
+- The end card of a monthly, weekly or ranked run says what the server answered (Not counted and why, held for a check,
+  or the rank), as the daily does; it said the time went to the ladder even when the server refused it. A race finish
+  the server refuses no longer counts as a finished run in the world goals.
+- Race end card on PC and 3DS: a player who won because the others left shows Won, as on Android; it showed a dash or 0%.

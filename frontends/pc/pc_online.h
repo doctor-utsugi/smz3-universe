@@ -45,6 +45,10 @@ int online_weekly_days_left(void);
 int online_ensure_token(int slot);
 /* seed is sent for the original ladder, whose seed the server cannot know; the proof of run is read from the slot's .proof file. */
 void online_queue_finish(int slot, int64_t time_ms, int seed);
+/* What the server answered to the slot's ladder finish: 1 with a line for the player, 0 while nothing came back. */
+int online_ladder_result(int slot, char *out, size_t cap);
+/* A finish the server refused (400): the run's world goal counters go again without the finish. Blocks. */
+void online_goals_unfinish(int slot);
 /* Sends the finished runs waiting (the daily attempt's too). Blocks. */
 void online_flush(void);
 

@@ -417,10 +417,20 @@ int online_playing_ping(int slot)
 
 void online_queue_finish(int slot, int64_t time_ms, int seed)
 {
-    if (access(store_path("runs/slot%d.token", slot), F_OK) != 0) return;
+    remove(store_path("runs/slot%d.result", slot));
+    if (access(store_path("runs/slot%d.token", slot), F_OK) != 0) { store_write(store_path("runs/slot%d.result", slot), "Not on the ladder: no connection during the run", 47); return; }
     char t[48];
     int n = snprintf(t, sizeof t, "%lld %d", (long long)time_ms, seed);
     store_write(store_path("runs/slot%d.finish", slot), t, (size_t)n);
+}
+
+int online_ladder_result(int slot, char *out, size_t cap)
+{
+    char *t = read_text(store_path("runs/slot%d.result", slot));
+    if (!t) return 0;
+    snprintf(out, cap, "%s", t);
+    free(t);
+    return 1;
 }
 
 static void daily_flush(void);
@@ -439,7 +449,7 @@ void online_flush(void)
 
 /* A finish the server refused is no finished run: the run goes on the refused list, whose runs report their counters
  * without it (also a report sent later, with the game's own counters), and its counters go again now. */
-static void goals_unfinish(int slot)
+void online_goals_unfinish(int slot)
 {
     SmzRun r;
     if (store_run_load(slot, &r) || !r.id[0]) return;
@@ -485,9 +495,16 @@ static void flush_game(void)
                 char msg[1100];
                 int m = snprintf(msg, sizeof msg, "slot %d: %s", slot, reply);
                 store_write(store_path("runs/last_online_error.txt"), msg, (size_t)m);
-                goals_unfinish(slot);
+                online_goals_unfinish(slot);
             }
-            if (code == 200 || code == 400) {
+            if (code == 200 || code == 400) {   /* the line the run-complete card shows */
+                char why[64] = "", line[96];
+                const char *rk = strstr(reply, "\"rank\":");
+                if (code == 400) { json_str(reply, "error", why, sizeof why); snprintf(line, sizeof line, "Not counted: %s", why[0] ? why : "refused"); }
+                else if (strstr(reply, "\"held\":true")) snprintf(line, sizeof line, "Held for a check before it counts");
+                else if (rk && atoi(rk + 7) > 0) snprintf(line, sizeof line, "Rank %d on the online ladder", atoi(rk + 7));
+                else snprintf(line, sizeof line, "Sent to the online ladder");
+                store_write(store_path("runs/slot%d.result", slot), line, strlen(line));
                 remove(store_path("runs/slot%d.finish", slot));
                 remove(store_path("runs/slot%d.proof", slot));
                 remove(store_path("runs/slot%d.token", slot));
@@ -596,7 +613,7 @@ static void daily_flush(void)
     int code = http("POST", "/api/daily/finish", body, reply, sizeof reply);
     if (code != 200 && code != 400) return;   /* no answer: tried again later */
     char why[64] = "", num[16];
-    if (code == 400) { json_str(reply, "error", why, sizeof why); snprintf(line, sizeof line, "Not counted: %s", why[0] ? why : "refused"); goals_unfinish(DAILY_SLOT); }
+    if (code == 400) { json_str(reply, "error", why, sizeof why); snprintf(line, sizeof line, "Not counted: %s", why[0] ? why : "refused"); online_goals_unfinish(DAILY_SLOT); }
     else if (strstr(reply, "\"held\":true")) snprintf(line, sizeof line, "Held for a check before it counts");
     else if (strstr(reply, "\"late\":true")) snprintf(line, sizeof line, "After the window closed: on the late list, no prize");
     else {

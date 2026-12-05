@@ -92,6 +92,7 @@ static int request(const char *what, const char *fields, int with_token, int fin
     else offline_since = 0;
     pthread_mutex_unlock(&mu);
     if (code < 0) { if (!keeps(what) && strcmp(what, "poll")) answer(RACE_ANS_ERROR, "No connection"); return -1; }
+    if (code == 400 && !coop_api && !strcmp(what, "finish")) online_goals_unfinish(RACE_SLOT);   /* a refused finish adds no run to the world goals */
     if (code != 200) {
         char err[64];
         smz_race_refusal(code, buf, err, sizeof err);

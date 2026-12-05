@@ -2385,6 +2385,7 @@ static void race_draw(int64_t go_in, float gx, float gw, int ww, int wh, int one
             char t[24], pos[8];
             if (p->time_ms >= 0) fmt_time_cs(p->time_ms, t, sizeof t);
             else if (p->left) snprintf(t, sizeof t, "Left");
+            else if (p->place == 1) snprintf(t, sizeof t, "Won");   /* first without a time: the others left */
             else snprintf(t, sizeof t, "%s%d%%", r->state == RACE_RUNNING ? "racing  " : "", p->progress < 0 ? 0 : p->progress > 100 ? 100 : p->progress);
             snprintf(pos, sizeof pos, p->place ? "%d" : "", p->place);
             SDL_Color c = p == me ? C(0xF2, 0xA3, 0x3A) : C(0xE8, 0xEC, 0xF2);
@@ -3329,6 +3330,12 @@ static void play(int slot, int game_save_only)
                 if (SDL_GetTicks() >= next_look) { next_look = SDL_GetTicks() + 500; if (!online_daily_result(last, sizeof last)) snprintf(last, sizeof last, "Sending the time..."); }
                 snprintf(res, sizeof res, "%s", smz_daily_clock_from(&dr) + final_ms > dr.closes_at && !strncmp(last, "Send", 4) ? "After the window closed: on the late list, no prize" : last);
                 lad = res;
+            }
+            else if (queued) {   /* a ladder finish: the server's answer once it comes back */
+                static Uint32 next_ladder;
+                static char got[160];
+                if (SDL_GetTicks() >= next_ladder) { next_ladder = SDL_GetTicks() + 500; if (!online_ladder_result(slot + 1, got, sizeof got)) snprintf(got, sizeof got, "Sending the time..."); }
+                lad = got;
             }
             FinishCard fc = {daily ? "CHALLENGE COMPLETE" : "RUN COMPLETE", run.name, lad,
                              daily || (slot_kind && is_default) ? C(0x4F, 0xC3, 0xF7) : C(0x87, 0x93, 0xA6),

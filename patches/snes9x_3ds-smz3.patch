@@ -2123,10 +2123,10 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..abd1cc7
+index 0000000..2884e5e
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,1902 @@
+@@ -0,0 +1,1920 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
@@ -2547,7 +2547,14 @@ index 0000000..abd1cc7
 +            snprintf(body + len, sizeof body - len, "\"}");
 +            int code = httpRequest("POST", "/api/finish", body, reply, sizeof reply);
 +            if (code == 400) { writeText(ONLINE_DIR "/last_error.txt", reply, strlen(reply)); noteRefused(slot); }
-+            if (code == 200 || code == 400) {
++            if (code == 200 || code == 400) {   // the line the run-complete card shows
++                char why[64] = "", line[96];
++                long long rank = 0;
++                if (code == 400) { jsonStr(reply, "error", why, sizeof why); snprintf(line, sizeof line, "Not counted: %s", why[0] ? why : "refused"); }
++                else if (strstr(reply, "\"held\":true")) snprintf(line, sizeof line, "Held for a check before it counts");
++                else if (jsonNum(reply, "rank", &rank) && rank > 0) snprintf(line, sizeof line, "Rank %lld on the online ladder", rank);
++                else snprintf(line, sizeof line, "Sent to the online ladder");
++                writeText(pathOf(ONLINE_DIR "/slot%d.result", slot), line, strlen(line));
 +                remove(pathOf(ONLINE_DIR "/slot%d.finish", slot));
 +                remove(pathOf(ONLINE_DIR "/slot%d.token", slot)); if (gTokenSlot == slot) gTokenSlot = -1;
 +                remove(pathOf(ONLINE_DIR "/slot%d.proof", slot));
@@ -3031,12 +3038,22 @@ index 0000000..abd1cc7
 +
 +void smzOnlineQueueFinish(int slot, int64_t timeMs, int seed)
 +{
-+    if (!exists(pathOf(ONLINE_DIR "/slot%d.token", slot))) return;
++    remove(pathOf(ONLINE_DIR "/slot%d.result", slot));
++    if (!exists(pathOf(ONLINE_DIR "/slot%d.token", slot))) { writeText(pathOf(ONLINE_DIR "/slot%d.result", slot), "Not on the ladder: no connection during the run", 47); return; }
 +    char t[48];
 +    int n = snprintf(t, sizeof t, "%lld %d", (long long)timeMs, seed);
 +    writeText(pathOf(ONLINE_DIR "/slot%d.finish", slot), t, (size_t)n);
 +    netUp();
 +    if (gHttpReady) spawn(flushThread, NULL);
++}
++
++bool smzOnlineLadderResult(int slot, char *out, size_t cap)
++{
++    char *t = readText(pathOf(ONLINE_DIR "/slot%d.result", slot), NULL);
++    if (!t) return false;
++    snprintf(out, cap, "%s", t);
++    free(t);
++    return true;
 +}
 +
 +void smzDailyRequestInfo(void)
@@ -3263,6 +3280,7 @@ index 0000000..abd1cc7
 +    else gRaceOfflineSince = 0;
 +    raceUnlock();
 +    if (code < 0) { if (!raceKeeps(what) && strcmp(what, "poll")) raceAnswer(SMZ_RACE_ERROR, "No connection"); return -1; }
++    if (code == 400 && !gRaceCoop && !strcmp(what, "finish")) noteRefused(SMZ_RACE_SLOT);   // a refused finish adds no run to the world goals
 +    if (code != 200) {
 +        char err[64];
 +        smz_race_refusal(code, buf, err, sizeof err);
@@ -4031,10 +4049,10 @@ index 0000000..abd1cc7
 +}
 diff --git a/source/smz3online.h b/source/smz3online.h
 new file mode 100644
-index 0000000..95886cc
+index 0000000..f2f426a
 --- /dev/null
 +++ b/source/smz3online.h
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,161 @@
 +#ifndef SMZ3ONLINE_H
 +#define SMZ3ONLINE_H
 +
@@ -4110,6 +4128,8 @@ index 0000000..95886cc
 +void smzOnlineEnsureToken(int slot);
 +// Records a finished run's time and seed (original ladder) and sends it on a thread.
 +void smzOnlineQueueFinish(int slot, int64_t timeMs, int seed);
++// What the server answered to the slot's ladder finish: true with a line for the player, false while nothing came back.
++bool smzOnlineLadderResult(int slot, char *out, size_t cap);
 +// The proof of run file of a slot (loaded and saved as text, see smz3_proof.h).
 +const char *smzOnlineProofPath(int slot);
 +
@@ -4196,10 +4216,10 @@ index 0000000..95886cc
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..dd853ea
+index 0000000..0046d7e
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7490 @@
+@@ -0,0 +1,7495 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -6634,6 +6654,7 @@ index 0000000..dd853ea
 +static bool dailyDirty;   // dr changed in play (the game's start, new hints): written with the run when the game stands still
 +static void dailyFlush() { if (dailyDirty) { smzDailySave(&dr); dailyDirty = false; } }
 +static bool daily = false;
++static bool ladderSent = false;   // this session queued the run's ladder finish: the card shows the server's answer
 +static int64_t dailyDoneMs = 0, newHintUntil = 0, playersNoteUntil = 0;   // the strip shows a new hint, or who else is on the daily, for a while
 +// The window's chat while the daily is played, shown with the race's CHAT tab (rg keeps the typing, the mutes and chat off).
 +static SmzDailyChat dchat;
@@ -8981,6 +9002,7 @@ index 0000000..dd853ea
 +    const char *where = "Played offline: not on a ladder";
 +    char res[160];
 +    if (daily) where = smzDailyResult(res, sizeof res) ? res : "Sending the time ...";
++    else if (ladderSent) where = smzOnlineLadderResult(curSlot, res, sizeof res) ? res : "Sending the time ...";
 +    else if (curSlot >= 0 && smzOnlineSlotKind(curSlot)) where = "The time goes to the ladder";
 +    snprintf(out, cap, "%s", where);
 +}
@@ -9553,6 +9575,7 @@ index 0000000..dd853ea
 +{
 +    if (p->time_ms >= 0) fmtTime(p->time_ms, out, cap);
 +    else if (p->left) snprintf(out, cap, "Left");
++    else if (p->place == 1) snprintf(out, cap, "Won");   // first without a time: the others left
 +    else if (p->progress > 0) snprintf(out, cap, "%d%%", p->progress > 99 ? 99 : p->progress);
 +    else snprintf(out, cap, "-");
 +}
@@ -10653,6 +10676,7 @@ index 0000000..dd853ea
 +        portalBaseReady = false;
 +        lastMs = osGetTime();
 +        calls = proofDirty = queued = finWritten = 0;
++        ladderSent = false;
 +        nextToken = 0;
 +        readHelp();
 +        readRoute(r0.settings, daily || curSlot == SMZ_RACE_SLOT || (curSlot >= 0 && smzOnlineSlotKind(curSlot) >= 1));
@@ -10732,6 +10756,7 @@ index 0000000..dd853ea
 +            }
 +            if (online && trk.game == 3 && !queued && !finishedBefore && strstr(r1.settings, "\"defaultRules\":true")) {
 +                queued = 1;
++                ladderSent = true;
 +                smzOnlineQueueFinish(curSlot, r1.play_ms, atoi(r1.seed));
 +            }
 +        }

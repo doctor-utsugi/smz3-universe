@@ -2856,10 +2856,10 @@ index 0000000..ec7e346
 +private fun Color.toArgb(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
 new file mode 100644
-index 0000000..6a8ac53
+index 0000000..3bb8ba8
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,362 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -2899,6 +2899,7 @@ index 0000000..6a8ac53
 +    private fun dir(context: Context) = File(context.filesDir, "runs").apply { mkdirs() }
 +    private fun tokenFile(context: Context, slot: Int, game: String = RunStore.mode) = File(RunStore.runsDir(context, game), "slot$slot.token")
 +    private fun finishFile(context: Context, slot: Int, game: String = RunStore.mode) = File(RunStore.runsDir(context, game), "slot$slot.finish")
++    private fun resultFile(context: Context, slot: Int, game: String = RunStore.mode) = File(RunStore.runsDir(context, game), "slot$slot.result")
 +
 +    private fun installId(context: Context): String {
 +        val f = File(dir(context), "install_id")
@@ -3089,9 +3090,13 @@ index 0000000..6a8ac53
 +    /** Remembers the final time of a finished run so it is sent now or at the next chance. */
 +    @Synchronized
 +    fun queueFinish(context: Context, slot: Int, timeMs: Long, seed: String) {
-+        if (!tokenFile(context, slot).exists()) return
++        resultFile(context, slot).delete()
++        if (!tokenFile(context, slot).exists()) { if (slotKind(context, slot) != 0) runCatching { resultFile(context, slot).writeText("Not on the ladder: no connection during the run") }; return }
 +        finishFile(context, slot).writeText("$timeMs $seed")
 +    }
++
++    /** What the server answered to the slot's finish, a line for the player; null while nothing came back. */
++    fun result(context: Context, slot: Int): String? = runCatching { resultFile(context, slot).readText() }.getOrNull()
 +
 +    /** Sends every finished run waiting, of every online game; the server's refusals drop the run, network failures retry later. Call off the main thread. */
 +    @Synchronized
@@ -3114,7 +3119,15 @@ index 0000000..6a8ac53
 +                runCatching { File(dir(context), "last_online_error.txt").writeText("slot ${slot + 1}: $reply") }
 +                unfinishGoals(context, slot, game)
 +            }
-+            if (code == 200 || code == 400) {
++            if (code == 200 || code == 400) {   // the line the run-complete card shows
++                val j = runCatching { JSONObject(reply) }.getOrDefault(JSONObject())
++                val line = when {
++                    code == 400 -> "Not counted: " + j.optString("error", "refused")
++                    j.optBoolean("held") -> "Held for a check before it counts"
++                    j.optInt("rank") > 0 -> "Rank ${j.optInt("rank")} on the online ladder"
++                    else -> "Sent to the online ladder"
++                }
++                runCatching { resultFile(context, slot, game).writeText(line) }
 +                finishFile(context, slot, game).delete()
 +                tokenFile(context, slot, game).delete()
 +                proofFile(context, slot, game).delete()
@@ -11107,7 +11120,7 @@ index 0000000..f2da9c3
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 new file mode 100644
-index 0000000..04d7d69
+index 0000000..46df273
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 @@ -0,0 +1,583 @@
@@ -11243,7 +11256,7 @@ index 0000000..04d7d69
 +    /** Called (from the tracker thread) when a run ends in this session: name, final time in ms, checks per game, ladder line. */
 +    @Volatile var onRunComplete: ((name: String, ms: Long, zelda: String, metroid: String, ladder: String) -> Unit)? = null
 +
-+    /** Called (from a thread) with the server's answer to a daily challenge's finish, to replace the card's last line. */
++    /** Called (from a thread) with the server's answer to a daily or ladder finish, to replace the card's last line. */
 +    @Volatile var onDailyResult: ((String) -> Unit)? = null
 +    private var nextTokenTry = 0L
 +    private var lastSramHash: Int? = null
@@ -11615,13 +11628,13 @@ index 0000000..04d7d69
 +                            } else if (finished && slot != com.swordfish.lemuroid.app.mobile.feature.runs.RaceClient.SLOT) {   // a race has its own card
 +                                val isDefault = runCatching { org.json.JSONObject(run.settings).optBoolean("defaultRules", false) }.getOrDefault(false)
 +                                Leaderboard.add(context, LeaderboardEntry(run.name, run.seed, totalMs, System.currentTimeMillis(), isDefault, com.swordfish.lemuroid.app.mobile.feature.runs.RunStore.mode))
-+                                if (isDefault) {
-+                                    OnlineLadder.queueFinish(context, slot, totalMs, run.seed)
-+                                    Thread { OnlineLadder.flush(context) }.start()
-+                                }
 +                                val online = OnlineLadder.slotKind(context, slot) != 0
 +                                onRunComplete?.invoke(run.name, totalMs, "${s[2]}/${s[3]}", "${s[4]}/${s[5]}",
-+                                    if (!online) "Offline run" else if (isDefault) "Sent to the online ladder" else "Changed rules: not on the ladder")
++                                    if (!online) "Offline run" else if (isDefault) "Sending the time..." else "Changed rules: not on the ladder")
++                                if (isDefault) {   // after the card, so the server's answer replaces its last line
++                                    OnlineLadder.queueFinish(context, slot, totalMs, run.seed)
++                                    Thread { OnlineLadder.flush(context); if (online) OnlineLadder.result(context, slot)?.let { onDailyResult?.invoke(it) } }.start()
++                                }
 +                            }
 +                            memRun =
 +                                run.copy(
@@ -14381,10 +14394,10 @@ index c3c69c7..13cb599 100644
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt
 new file mode 100644
-index 0000000..3b5b792
+index 0000000..49c2e39
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,268 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -14425,6 +14438,7 @@ index 0000000..3b5b792
 +    /** The room is a co-op one: requests go to /api/coop/ and the poll carries the run's events (Smz3Native.coopPollFields). */
 +    @Volatile var coop = false
 +    private var tokenFile: File? = null
++    private var appContext: Context? = null
 +    private var offlineSince = 0L   // elapsedRealtime of the first failed poll in a row; 0 while the server answers
 +    private var worker: Thread? = null
 +    @Volatile private var busy = false
@@ -14434,6 +14448,7 @@ index 0000000..3b5b792
 +    fun init(context: Context) {
 +        synchronized(lock) {
 +            if (tokenFile == null) tokenFile = File(File(context.filesDir, "runs").apply { mkdirs() }, "race.token")
++            if (appContext == null) appContext = context.applicationContext
 +            if (worker == null) worker = Thread(::loop, "race").apply { isDaemon = true; start() }
 +        }
 +    }
@@ -14602,6 +14617,8 @@ index 0000000..3b5b792
 +        val code = if (code0 >= 500 && !text.contains("\"error\"")) -1 else code0
 +        synchronized(lock) { if (code < 0) { if (offlineSince == 0L) offlineSince = SystemClock.elapsedRealtime() } else offlineSince = 0 }
 +        if (code < 0) { if (!keeps(r.what) && r.what != "poll") answer(ERROR, "No connection"); return false }
++        // a refused finish adds no run to the world goals
++        if (code == 400 && r.what == "finish" && !coop) appContext?.let { OnlineLadder.unfinishGoals(it, SLOT, RunStore.mode) }
 +        if (code != 200) {
 +            val err = runCatching { JSONObject(text).optString("error") }.getOrDefault("")
 +            // not the server's answer when there is no error: Cloudflare's rate limit sends 429 with a page of its own
