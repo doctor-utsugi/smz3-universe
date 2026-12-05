@@ -266,9 +266,16 @@ static void face_playable(SmzUi *u);
 static void roms_input(SmzUi *u, UiButton b)
 {
     u->roms_auto = 0;
+    if (u->roms_ask) {
+        if (b == BTN_LEFT || b == BTN_RIGHT) u->roms_cursor ^= 1;
+        else if (b == BTN_B || (b == BTN_A && u->roms_cursor != 2)) { u->roms_ask = 0; u->roms_cursor = 0; }
+        else if (b == BTN_A) { u->roms_ask = 0; u->screen = UI_GAMES; u->notice[0] = 0; face_playable(u); }
+        return;
+    }
     if (b == BTN_LEFT || b == BTN_RIGHT) u->roms_cursor ^= 1;
     else if (b == BTN_B) u->screen = UI_GAMES;
     else if (b == BTN_A && u->roms_cursor == 0) u->action = ACT_ROMS;
+    else if (b == BTN_A && rom_in(u, SMZ_MODE_SM) != rom_in(u, SMZ_MODE_Z3)) { u->roms_ask = 1; u->roms_cursor = 2; }
     else if (b == BTN_A) {
         u->screen = UI_GAMES; u->notice[0] = 0;
         face_playable(u);
@@ -400,7 +407,7 @@ static void games_input(SmzUi *u, UiButton b)
     else if (u->game_state[u->game_cursor] == UI_GAME_SOON) snprintf(u->notice, sizeof u->notice, "%s is coming soon", GAME_NAMES[u->game_cursor]);
     else if (u->game_state[u->game_cursor] == UI_GAME_NO_ROM) {   /* back to the ROMs, saying what is missing */
         rom_needed(u, u->game_cursor);
-        if (u->roms_on) { u->screen = UI_ROMS; u->roms_cursor = 0; u->roms_auto = 0; }
+        if (u->roms_on) { u->screen = UI_ROMS; u->roms_cursor = 0; u->roms_auto = 0; u->roms_ask = 0; }
         else u->action = ACT_ROMS;
     }
     else {
@@ -904,7 +911,7 @@ static const UiPreset SM_CHILL = {"Cozy run", "Casual logic, save states, rewind
 static const UiPreset SM_ORIGINAL = {"Original", "Tournament logic, major/minor split", ""};
 /* A Link to the Past: Original is alttpr.com's default preset; Cozy the easiest the first-release options allow */
 static const UiPreset Z3_CHILL = {"Cozy run", "Sword from the start, dark rooms lit", "Z3Swords=1,Z3Placement=0,LightDarkRooms=1,SaveStates=1,Rewind=1"};
-static const UiPreset Z3_ORIGINAL = {"Original", "alttpr.com's default rules", ""};
+static const UiPreset Z3_ORIGINAL = {"Original randomized", "alttpr.com's default rules", ""};
 static const UiPreset *chill(const SmzUi *u) { return sm_mode(u) ? &SM_CHILL : z3_mode(u) ? &Z3_CHILL : &CHILL; }
 static const UiPreset *original(const SmzUi *u) { return sm_mode(u) ? &SM_ORIGINAL : z3_mode(u) ? &Z3_ORIGINAL : &ORIGINAL; }
 static const UiPreset WEEKLY = {"Weekly run", "Short run: 2 crystals, 1 boss", "GanonCrystals=2,GtCrystals=2,TourianBosses=1"};
@@ -1981,7 +1988,7 @@ void ui_input(SmzUi *u, UiButton b)
             }
         } else if (*cur == n + save_row(u)) {
             if (b == BTN_A) { u->run_mode = 2; goto_start(u); }
-        } else {
+        } else if (!ui_opt_locked(u, idx[*cur])) {
             const UiOptDef *d = &UI_OPTS[idx[*cur]];
             if (d->kind == OPT_SPRITE && b == BTN_A) {
                 u->sprite_game = idx[*cur] == UIO_MUSIC ? 3 : idx[*cur] == UIO_PLANDO ? 2 : idx[*cur] == UIO_SAMUS ? 1 : 0;
@@ -2913,11 +2920,13 @@ void ui_draw(SmzUi *u)
             if (row == n && save_row(u)) { text(u, (UI_W - 40) / 2, y + 4, C_ACCENT, 1, "Save as custom..."); continue; }
             if (row == n + save_row(u)) { text(u, (UI_W - 40) / 2, y + 4, C_ACCENT, 1, "Next: sprites and start"); continue; }
             ui_value_text(u, idx[row], val, sizeof val);
-            text(u, 10, y + 4, C_TEXT, 0, UI_OPTS[idx[row]].label);
+            int locked = ui_opt_locked(u, idx[row]);
+            if (locked) snprintf(val, sizeof val, "Original");
+            text(u, 10, y + 4, locked ? C_DIM : C_TEXT, 0, UI_OPTS[idx[row]].label);
             int pic = (idx[row] == UIO_LINK || idx[row] == UIO_SAMUS) && u->value[idx[row]] > 0 && u->value[idx[row]] < u->sprite_count[idx[row] == UIO_SAMUS];
             int fit = (UI_W - 46 - (150 + ROW_H + 2)) / 7;   /* chars of about 7 px between the preview and the edge */
             if (pic && (int)strlen(val) > fit) { val[fit > 2 ? fit - 2 : 0] = 0; strcat(val, ".."); }
-            text(u, UI_W - 46, y + 4, C_ACCENT, 2, val);
+            text(u, UI_W - 46, y + 4, locked ? C_DIM : C_ACCENT, 2, val);
             if (pic) {
                 /* the chosen sprite beside its row, not only in the picker */
                 char key[64];
@@ -2932,11 +2941,8 @@ void ui_draw(SmzUi *u)
         rect(u, UI_W - 32, LIST_Y + 74, 28, 66, C_PANEL);
         text(u, UI_W - 18, LIST_Y + 98, C_ACCENT, 1, "v");
         hit(u, H_SCROLL, 1, UI_W - 32, LIST_Y + 74, 28, 66);
-        rect(u, UI_W - 92, UI_H - 54, 88, 32, C_SEL);
-        text(u, UI_W - 48, UI_H - 44, C_ACCENT, 1, "Next");
-        hit(u, H_CREATE, 0, UI_W - 92, UI_H - 54, 88, 32);
         {
-            const char *tip = u->notice[0] ? u->notice : cur < n ? ui_opt_tip(u, idx[cur]) : cur == n && save_row(u) ? "Saves these options under a name." : "Choose the sprites, then start.";
+            const char *tip = u->notice[0] ? u->notice : cur < n && ui_opt_locked(u, idx[cur]) ? "Original spots: this stays as in the original game." : cur < n ? ui_opt_tip(u, idx[cur]) : cur == n && save_row(u) ? "Saves these options under a name." : "Choose the sprites, then start.";
             char line[44];
             size_t len = strlen(tip), cut = len;
             if (len > 28) { cut = 28; while (cut > 0 && tip[cut] != 0x20) cut--; if (!cut) cut = 28; }
@@ -3024,14 +3030,31 @@ void ui_draw(SmzUi *u)
         int bw = (UI_W - 60) / 2;
         for (int i = 0; i < 2; i++) {
             int x = 24 + i * (bw + 12);
-            int play = i && any;   /* a ROM in: Play lights up green */
+            int play = i && all, half = i && any && !all;   /* both ROMs: Play lights up green; one: a gold outline, playable but not complete */
             rect(u, x, 164, bw, 28, play ? C_GREEN : i == u->roms_cursor ? C_SEL : C_PANEL);
             if (play && i == u->roms_cursor) { rect(u, x, 164, bw, 2, C_TEXT); rect(u, x, 190, bw, 2, C_TEXT); }   /* its focus, as green hides C_SEL */
-            hit(u, H_ROMS, i, x, 164, bw, 28);
-            text(u, x + bw / 2, 172, play ? C_BG : C_TEXT, 1, i ? (any ? "Play" : "Later") : "Add ROMs");
+            if (half) { rect(u, x, 164, bw, 2, C_GOLD); rect(u, x, 190, bw, 2, C_GOLD); rect(u, x, 164, 2, 28, C_GOLD); rect(u, x + bw - 2, 164, 2, 28, C_GOLD); }
+            if (!u->roms_ask) hit(u, H_ROMS, i, x, 164, bw, 28);
+            text(u, x + bw / 2, 172, play ? C_BG : half ? C_GOLD : C_TEXT, 1, i ? (any ? "Play" : "Later") : "Add ROMs");
         }
         if (u->notice[0]) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, u->notice);
-        legend(u, any ? "A Choose  Left Right Move" : "A Choose  Left Right Move  B Later");
+        if (u->roms_ask) {
+            int bx = 40, by = 60, bwid = UI_W - 80, bh = 120, half = (bwid - 36) / 2;
+            rect(u, bx - 2, by - 2, bwid + 4, bh + 4, C_GOLD);
+            rect(u, bx, by, bwid, bh, C_BG);
+            text(u, UI_W / 2, by + 10, C_GOLD, 1, "Only one ROM");
+            text(u, UI_W / 2, by + 32, C_TEXT, 1, rom_in(u, SMZ_MODE_Z3) ? "You can play A Link to the Past." : "You can play Super Metroid.");
+            text(u, UI_W / 2, by + 48, C_TEXT, 1, "SMZ3 needs both ROMs.");
+            text(u, UI_W / 2, by + 64, C_DIM, 1, "Play anyway?");
+            for (int i = 0; i < 2; i++) {
+                int x = bx + 12 + i * (half + 12), sel = u->roms_cursor == 2 + i;
+                rect(u, x, by + 84, half, 24, sel ? C_SEL : C_PANEL);
+                if (sel) { rect(u, x, by + 84, half, 2, C_GOLD); rect(u, x, by + 106, half, 2, C_GOLD); }
+                hit(u, H_ROMS, 2 + i, x, by + 84, half, 24);
+                text(u, x + half / 2, by + 90, i ? C_TEXT : C_GOLD, 1, i ? "Back" : "Play");
+            }
+            legend(u, "A Choose  Left Right Move  B Back");
+        } else legend(u, any ? "A Choose  Left Right Move" : "A Choose  Left Right Move  B Later");
         break;
     }
     case UI_GAMES: {

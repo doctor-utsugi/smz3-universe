@@ -123,6 +123,7 @@ typedef struct {
     SmzDailyInfo daily;
     char start_label[24], notice[40];
     int roms_on, roms_cursor, roms_auto;   /* the host shows the ROMs screen after the logo while a base ROM is missing / its button / opened by the logo, untouched */
+    int roms_ask;   /* Play pressed with one ROM: the screen asks before going on (roms_cursor 2 yes, 3 back) */
     char roms_hint[64];         /* how this host takes ROMs, shown on it */
     int home_on, home_cursor, logo_ms;   /* the start menu is on / its row / what is left of the logo's fixed time */
     int game_from, game_delta, game_ms;   /* the carousel turn under way: where it started, how far it goes, its time so far */
@@ -238,6 +239,8 @@ int ui_opt_cosmetic(int opt);
 /* 1 for an option the other choices make moot (hidden on Create, not a change): the help count outside Limited helps, the
  * spazers outside Spazer Hunt, the goals All Dungeons and Spazer Hunt fix, the pyramid All Dungeons keeps closed. */
 int ui_opt_hidden(const SmzUi *u, int opt);
+/* 1 for a row that does nothing with the current choices (Original spots: the shuffle and logic rows); drawn dim, not changed. */
+int ui_opt_locked(const SmzUi *u, int opt);
 /* The option's line of help for this run (Helps reads as the route in a Map Rando run). */
 const char *ui_opt_tip(const SmzUi *u, int opt);
 int ui_run_ladder(const SmzUi *u);

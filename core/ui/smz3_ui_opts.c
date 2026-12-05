@@ -359,6 +359,15 @@ int ui_opt_hidden(const SmzUi *u, int i)
     return 0;
 }
 
+int ui_opt_locked(const SmzUi *u, int i)
+{
+    if (u->game_mode == SMZ_MODE_SM && !u->value[O_SM0 + O_SMGEN] && u->value[O_SM0 + O_SMPLACE] == 2)
+        return i == O_SM0 + O_SMLOGIC || i == O_SM0 + O_SMRACE;
+    if (u->game_mode != SMZ_MODE_Z3 || u->value[O_Z30 + O_Z3PLACE] != 2 || i < O_Z30) return 0;
+    int o = i - O_Z30;
+    return o == O_Z3DUNGEON || o == O_Z3ACCESS || o == O_Z3SWORDS || o == O_Z3POOL || o == O_Z3FUNC || o == O_Z3HINTS || o == O_Z3GLITCH || o == O_Z3BOSS;
+}
+
 int ui_rules_are(const SmzUi *u, const int *want)
 {
     for (int i = 0; i < UI_OPT_COUNT; i++) {
@@ -460,7 +469,7 @@ static int z3_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
     /* every online run is a tournament ROM (no spoiler), as the server rebuilds its seed: the monthly, the weekly and an uploaded run */
     int tournament = u->value[O_Z30 + O_Z3TOURN] || u->run_mode >= 4 || ui_online_now(u);
     for (int o = 0, first = 1; o < O_Z3N && n < (int)cap; o++) {
-        int i = O_Z30 + o, v = o == O_Z3TOURN ? tournament : u->value[i];
+        int i = O_Z30 + o, v = o == O_Z3TOURN ? tournament : ui_opt_locked(u, i) ? UI_OPTS[i].def : u->value[i];
         const Z3Option *z = z3_opt(o);
         if (o == O_Z3BOOTS && v) { n += snprintf(out + n, cap - n, "%s\"start_boots\":\"true\"", first ? "" : ","); first = 0; }   /* written only when on: Original's JSON stays as it was */
         if (!z || (ui_opt_cosmetic(i) && o != O_Z3TOURN && v == UI_OPTS[i].def)) continue;

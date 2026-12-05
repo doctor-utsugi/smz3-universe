@@ -19,7 +19,7 @@ static int active, focus;   /* focus 0 browse, 1 play */
 static Card card[2];
 static Spark spark[SPARKS];
 static Uint32 opened, ready_since, closing_since, fade_start;
-static int was_ready;
+static int was_ready, asking;   /* asking: Play pressed with one ROM, waiting for a yes */
 static char last_reject[160], say[64];   /* say: why the screen opened (a game whose ROM is missing) */
 
 static const char *const TITLE[2] = {"SUPER METROID", "A LINK TO THE PAST"};
@@ -66,6 +66,7 @@ void welcome_open(void)
     focus = 0;
     opened = SDL_GetTicks();
     closing_since = 0;
+    asking = 0;
     if ((was_ready = hk.ready())) { load_existing(); focus = 1; ready_since = opened - 3000; }
 }
 
@@ -103,23 +104,34 @@ void welcome_added(void)
 }
 
 static void close_screen(void) { closing_since = SDL_GetTicks(); }
+static void play(void) { if (hk.ready() == 3) close_screen(); else asking = 1; }
 
 void welcome_nav(UiButton b)
 {
     if (!active || closing_since) return;
     int ready = hk.ready();
+    if (asking) {
+        if (b == BTN_A) { asking = 0; close_screen(); }
+        else if (b == BTN_B) { asking = 0; focus = 0; hk.browse(); }
+        return;
+    }
     if (b == BTN_LEFT) focus = 0;
     else if (b == BTN_RIGHT && ready) focus = 1;
-    else if (b == BTN_A) { if (focus == 1 && ready) close_screen(); else hk.browse(); }
-    else if (b == BTN_B && ready) close_screen();
+    else if (b == BTN_A) { if (focus == 1 && ready) play(); else hk.browse(); }
+    else if (b == BTN_B && ready) play();
 }
 
 void welcome_click(int x, int y)
 {
     if (!active || closing_since) return;
+    if (asking) {
+        if (y >= 142 && y < 160 && x >= 88 && x < 156) { asking = 0; close_screen(); }
+        else if (y >= 142 && y < 160 && x >= 164 && x < 232) { asking = 0; focus = 0; hk.browse(); }
+        return;
+    }
     if (y >= 186 && y < 216) {
         if (x >= 16 && x < 86) { focus = 0; hk.browse(); }
-        else if (x >= 93 && x < 304 && hk.ready()) { focus = 1; close_screen(); }
+        else if (x >= 93 && x < 304 && hk.ready()) { focus = 1; play(); }
     } else if (y >= 66 && y < 178) hk.browse();
 }
 
@@ -235,7 +247,7 @@ void welcome_draw(float k, float ox, float oy)
     gfx_logo(ox + lx * k, oy + ly * k, 54 * k, fade_in);
     text(k, ox, oy, lx + 64 + 1.5f, ly + 6 + 1.5f, 24, rgba(0x8A, 0x5A, 0x14, fade_in), 0, "SMZ3");
     text(k, ox, oy, lx + 64, ly + 6, 24, rgba(0xF2, 0xA3, 0x3A, fade_in), 0, "SMZ3");
-    text(k, ox, oy, lx + 65, ly + 42, 8, ready ? rgba(0x3F, 0xD0, 0x8B, fade_in) : rgba(0x87, 0x93, 0xA6, fade_in), 0, ready == 3 ? "Both ROMs ready" : ready ? "One ROM: SMZ3 needs both" : "Add your ROMs");
+    text(k, ox, oy, lx + 65, ly + 42, 8, ready == 3 ? rgba(0x3F, 0xD0, 0x8B, fade_in) : ready ? rgba(0xF2, 0xA3, 0x3A, fade_in) : rgba(0x87, 0x93, 0xA6, fade_in), 0, ready == 3 ? "Both ROMs ready" : ready ? "One ROM: SMZ3 needs both" : "Add your ROMs");
 
     static const SDL_Color HEAD_A[2] = {{0xF2, 0xA3, 0x3A, 255}, {0x3F, 0xD0, 0x8B, 255}};
     static const SDL_Color HEAD_B[2] = {{0xD4, 0x56, 0x2A, 255}, {0xC9, 0xB2, 0x3A, 255}};
@@ -309,7 +321,12 @@ void welcome_draw(float k, float ox, float oy)
     else if (say[0]) text(k, ox, oy, 160, 179, 8, rgba(0xF2, 0xA3, 0x3A, fade_in), 1, say);
 
     float by = 188, bh = 26;
-    if (ready) {
+    if (ready && ready != 3) {   /* one ROM: playable but not complete, so no glow */
+        chamfer_box(k, ox, oy, 93, by, 211, bh, 0, focus == 1 ? 2 : 1, rgba(0xF2, 0xA3, 0x3A, fade_in * (focus == 1 ? 0.9f : 0.5f)), rgba(0x2A, 0x22, 0x16, fade_in));
+        for (float sx = 97; sx < 300; sx += 9) rect(k, ox, oy, sx, by + bh - 3, 4, 1, rgba(0xF2, 0xA3, 0x3A, fade_in * 0.45f));
+        text(k, ox, oy, 198.5f, by + 5, 10, rgba(0xF2, 0xC2, 0x7A, fade_in), 1, ready & 1 ? "> PLAY SUPER METROID" : "> PLAY ALTTP");
+        text(k, ox, oy, 198.5f, by + 16, 6, rgba(0xB0, 0x8A, 0x55, fade_in), 1, "SMZ3 needs both ROMs");
+    } else if (ready) {
         float lift = 1 + 0.02f * glow, w = 211 * lift, x = 198.5f - w / 2, pulse = 0.22f + 0.22f * glow;
         for (int g = 5; g >= 1; g--) rect(k, ox, oy, x - g * 2.2f, by - g * 2.2f, w + g * 4.4f, bh + g * 4.4f, rgba(0xF2, 0xA3, 0x3A, pulse / g * 0.55f));
         rect(k, ox, oy, x, by, w, bh / 2, mix(rgba(0xF7, 0xB9, 0x55, 1), rgba(0xE9, 0xA2, 0x3B, 1), 1));
@@ -318,8 +335,7 @@ void welcome_draw(float k, float ox, float oy)
         float sheen = fmodf(since(ready_since) * 0.7f, 1.8f) - 0.3f;   /* a light sweeps across */
         if (sheen > 0 && sheen < 1) rect(k, ox, oy, x + sheen * w - 7, by, 14, bh, rgba(0xFF, 0xF3, 0xD0, 0.5f));
         if (focus == 1) border(k, ox, oy, x - 1.5f, by - 1.5f, w + 3, bh + 3, 1.4f, rgba(0xFF, 0xF3, 0xD0, 0.8f + 0.2f * glow));
-        if (ready == 3) text(k, ox, oy, 198.5f, by + 4, 15, rgba(0x2A, 0x1A, 0x08, 1), 1, "> PLAY!");
-        else text(k, ox, oy, 198.5f, by + 7, 10, rgba(0x2A, 0x1A, 0x08, 1), 1, ready & 1 ? "> PLAY SUPER METROID" : "> PLAY ALTTP");
+        text(k, ox, oy, 198.5f, by + 4, 15, rgba(0x2A, 0x1A, 0x08, 1), 1, "> PLAY!");
         for (int i = 0; i < 5; i++) {   /* sparks rising from the panel */
             float ph = fmodf(since(ready_since) * 0.45f + i * 0.21f, 1);
             rect(k, ox, oy, 115 + i * 44 + sinf(i * 3.1f) * 6, by - 2 - ph * 34, 1.8f, 1.8f,
@@ -347,6 +363,19 @@ void welcome_draw(float k, float ox, float oy)
         s->life -= dt; s->x += s->vx * dt; s->y += s->vy * dt; s->vy += 90 * dt;
         float a = clamp01(s->life / s->max);
         rect(k, ox, oy, s->x, s->y, 2.2f, 2.2f, rgba(s->c.r, s->c.g, s->c.b, a));
+    }
+    if (asking) {
+        int sm = ready & 1;
+        rect(k, ox, oy, 0, 0, 320, 240, rgba(0x05, 0x08, 0x0D, 0.72f));
+        chamfer_box(k, ox, oy, 70, 78, 180, 90, 5, 1.5f, rgba(0xF2, 0xA3, 0x3A, 1), rgba(0x14, 0x1B, 0x27, 1));
+        text(k, ox, oy, 160, 88, 10, rgba(0xF2, 0xA3, 0x3A, 1), 1, "ONLY ONE ROM");
+        text(k, ox, oy, 160, 104, 7, rgba(0xE8, 0xEC, 0xF2, 1), 1, sm ? "You can play Super Metroid." : "You can play A Link to the Past.");
+        text(k, ox, oy, 160, 114, 7, rgba(0xE8, 0xEC, 0xF2, 1), 1, "SMZ3 needs both ROMs.");
+        text(k, ox, oy, 160, 126, 7, rgba(0x87, 0x93, 0xA6, 1), 1, "Play anyway?");
+        chamfer_box(k, ox, oy, 88, 142, 68, 18, 3, 2, rgba(0xF2, 0xA3, 0x3A, 1), rgba(0x2A, 0x22, 0x16, 1));
+        text(k, ox, oy, 122, 147, 8, rgba(0xF2, 0xC2, 0x7A, 1), 1, "A  Play");
+        chamfer_box(k, ox, oy, 164, 142, 68, 18, 3, 1, rgba(0x4F, 0xC3, 0xF7, 0.8f), rgba(0x1D, 0x2A, 0x3F, 1));
+        text(k, ox, oy, 198, 147, 8, rgba(0xE8, 0xEC, 0xF2, 1), 1, "B  Add ROM");
     }
     if (out > 0) rect(k, ox, oy, 0, 0, 320, 240, rgba(0x0A, 0x0E, 0x15, out));
 }
