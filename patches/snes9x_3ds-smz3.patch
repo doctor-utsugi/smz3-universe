@@ -4236,7 +4236,7 @@ index 0000000..df9a9ed
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..6cba36d
+index 0000000..62bfa9a
 --- /dev/null
 +++ b/source/smz3run.cpp
 @@ -0,0 +1,7503 @@
@@ -4488,7 +4488,7 @@ index 0000000..6cba36d
 +    SmzRun r;
 +    if (runLoad(path, &r) || !r.id[0]) return;
 +    smzOnlineRefuseRun(r.id);
-+    smzOnlineGoalsReport(slot + 1, r.created, r.id, true, r.goals[0] ? r.goals : "_");   // "_": no counter left, still sent
++    smzOnlineGoalsReport(slot + 1, r.created, r.id, smzOnlineSlotKind(slot) > 0, r.goals[0] ? r.goals : "_");   // "_": no counter left, still sent
 +}
 +
 +void smz3MoveDataDir(void)
