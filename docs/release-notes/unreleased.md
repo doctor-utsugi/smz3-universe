@@ -2,6 +2,8 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 
 ### 3DS
 
+- Closing the app from the HOME menu during a run no longer crashes the console: the world goals report sent on the way
+  out read the SD card after it was gone. The report now waits on the card and goes at the next start.
 - The daily challenge's end card shows the time sent to the server (the real time from the game's start); it showed the
   play time. An A Link to the Past or Super Metroid run's end card no longer has an empty row for the other game.
 - In the daily challenge the app no longer writes the attempt to the SD card once a minute while you play (each time
