@@ -4108,7 +4108,7 @@ index b3a4e58..2eeede2 100644
          if (activity.isBusy()) {
              activity.activity().displayToast(R.string.game_interactory_busy)
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt
-index 6d06420..2ea0744 100644
+index 6d06420..c927861 100644
 --- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt
 @@ -21,6 +21,7 @@ import com.swordfish.lemuroid.app.shared.ImmersiveActivity
@@ -4399,7 +4399,7 @@ index 6d06420..2ea0744 100644
 +        com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Idle.hideBlack()
 +        com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Tracker.onRunComplete = null
 +        com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Finish.reset()
-+        com.swordfish.lemuroid.app.mobile.feature.runs.RunStore.activeSlot(this)?.let { slot ->   // the world goals hear about the run as it closes
++        if (!finishTriggered) com.swordfish.lemuroid.app.mobile.feature.runs.RunStore.activeSlot(this)?.let { slot ->   // the world goals hear about the run as it closes (Leave already sent it)
 +            val run = com.swordfish.lemuroid.app.mobile.feature.runs.RunStore.load(this, slot)
 +            if (run != null) com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Tracker.reportGoals(applicationContext, slot, run.id)
 +        }
