@@ -11215,10 +11215,10 @@ index 0000000..f2da9c3
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 new file mode 100644
-index 0000000..35fc76d
+index 0000000..07de384
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
-@@ -0,0 +1,602 @@
+@@ -0,0 +1,606 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Presentation
@@ -11371,6 +11371,8 @@ index 0000000..35fc76d
 +    @Volatile private var flushAsked = false
 +    @Volatile private var memRun: Run? = null
 +    @Volatile private var memRunSlot: Int? = null
++    /** A finished run's time (its clock stays there while it is played on), or -1. */
++    @Volatile private var doneMs = -1L
 +    @Volatile private var pendingRun: Pair<Int, Run>? = null
 +    @Volatile private var pendingGoals: Pair<Int, String>? = null
 +    @Volatile private var pendingRecent: Pair<java.io.File, String>? = null
@@ -11609,6 +11611,7 @@ index 0000000..35fc76d
 +                    Smz3Native.setMode(RunStore.stateMode(runNow?.settings))
 +                    loadGameMap(context, slotNow)
 +                    baseMs = slotNow?.let { RunStore.load(context, it)?.playTimeMs } ?: 0L
++                    doneMs = runNow?.takeIf { it.completedAt != 0L }?.playTimeMs ?: -1L
 +                    Smz3Native.setGoal(slotNow?.let { RunStore.load(context, it)?.settings })   // a daily challenge ends at its goal
 +                    pendingPlayTime = 0
 +                }
@@ -11670,7 +11673,7 @@ index 0000000..35fc76d
 +                    bossMask = if (started) Smz3Bosses.metroidMask(wram, sram, s[0]) else 0,
 +                    crystalMask = if (started) Smz3Bosses.crystalMask(wram, sram, s[0]) else 0,
 +                    // a race shows the server's race time: the play time stops while a vote or the start holds the game
-+                    elapsedMs = if (started) Smz3RaceState.raceMs() ?: (baseMs + pendingPlayTime) else 0,
++                    elapsedMs = if (started) Smz3RaceState.raceMs() ?: (if (doneMs >= 0) doneMs else baseMs + pendingPlayTime) else 0,
 +                    cleared = cleared,
 +                    inventory = inventoryCache.copyOf(),
 +                    inLogic = if (help.mode == "all" && help.reachable) inLogic else null,   // which checks are in logic is a help too
@@ -11724,6 +11727,7 @@ index 0000000..35fc76d
 +                        if (finishing) OnlineLadder.flushProof(context)   // the finish sends the proof's file
 +                        if (memRunSlot != slot) { memRun = RunStore.load(context, slot); memRunSlot = slot }
 +                        memRun?.let { run ->
++                            doneMs = if (run.completedAt != 0L) run.playTimeMs else -1L
 +                            val finished = run.completedAt == 0L && s[0] == 3
 +                            val totalMs = run.playTimeMs + pendingPlayTime
 +                            if (s[0] == 3) finishedSaved = true
