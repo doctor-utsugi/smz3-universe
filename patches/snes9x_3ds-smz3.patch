@@ -481,7 +481,7 @@ index c8b5241..d7673cd 100644
  
  }
 diff --git a/source/3dsmain.cpp b/source/3dsmain.cpp
-index 3692a54..c0ec3f9 100644
+index 3692a54..2e63dbe 100644
 --- a/source/3dsmain.cpp
 +++ b/source/3dsmain.cpp
 @@ -14,6 +14,7 @@
@@ -558,7 +558,17 @@ index 3692a54..c0ec3f9 100644
                      char errorMessage[64];
                      snprintf(errorMessage, sizeof(errorMessage), "Unable to load slot #%d!", slot);
  
-@@ -834,6 +853,17 @@ const std::vector<SMenuItem>& makeOptionsForInFramePaletteChanges() {
+@@ -689,9 +708,6 @@ void makeEmulatorMenu(std::vector<SMenuItem>& items, std::vector<SMenuTab>& menu
+         }, MenuItemType::Action, "  Reset Config"_s, ""_s);
+     }
+ 
+-    AddMenuPicker(items, "  Quit Emulator"_s, "Are you sure you want to quit?", makePickerOptions({ "Yes", "No" }), 1, DIALOG_TYPE_WARN, false,
+-        []( int val ) { if ( val == 0 ) { GPU3DS.emulatorState = EMUSTATE_END; } });
+-
+     AddMenuHeader2(items, ""_s);
+     std::string info = std::string(settings3dsGetAppVersion("  Snes9x for 3DS v")) + " \267 github.com/matbo87/snes9x_3ds";
+     AddMenuDisabledOption(items, info);
+@@ -834,6 +850,17 @@ const std::vector<SMenuItem>& makeOptionsForInFramePaletteChanges() {
      return items;
  }
  
@@ -576,7 +586,7 @@ index 3692a54..c0ec3f9 100644
  const std::vector<SMenuItem>& makeOptionsForScreenFilter() {
      static std::vector<SMenuItem> items;
      if (items.empty()) {
-@@ -858,6 +888,15 @@ void makeOptionMenu(std::vector<SMenuItem>& items, std::vector<SMenuTab>& menuTa
+@@ -858,6 +885,15 @@ void makeOptionMenu(std::vector<SMenuItem>& items, std::vector<SMenuTab>& menuTa
                      } 
                  });
      
@@ -592,7 +602,7 @@ index 3692a54..c0ec3f9 100644
      AddMenuPicker(items, "  Scale Filter"_s, "Applies when the game screen is stretched/zoomed in.\n\"Sharp\" may distort details,\n\"Balanced\" has minor performance impact."_s,
          makeOptionsForScreenFilter(), static_cast<int>(settings3DS.ScreenFilter), DIALOG_TYPE_INFO, true,
          []( int val ) {
-@@ -1383,7 +1422,7 @@ bool settingsReadWriteFullListByGame(bool writeMode)
+@@ -1383,7 +1419,7 @@ bool settingsReadWriteFullListByGame(bool writeMode)
      config3dsReadWriteInt32(stream, writeMode, "SRAMInterval=%d\n", &settings3DS.SRAMSaveInterval, 0, 4);
      config3dsReadWriteEnum(stream, writeMode, "ForceSRAMWrite=%d\n", &settings3DS.ForceSRAMWriteOnPause, 0, 1);
      config3dsReadWriteEnum(stream, writeMode, "BindCirclePad=%d\n", &settings3DS.BindCirclePad, 0, 1);
@@ -601,7 +611,7 @@ index 3692a54..c0ec3f9 100644
  
      static const char *buttonName[10] = {"A", "B", "X", "Y", "L", "R", "ZL", "ZR", "SELECT","START"};
      char keyBuf[64];
-@@ -1557,6 +1596,20 @@ bool settingsReadWriteFullListGlobal(bool writeMode)
+@@ -1557,6 +1593,20 @@ bool settingsReadWriteFullListGlobal(bool writeMode)
  
      config3dsReadWriteEnum(stream, writeMode, "ShowFPS=%d\n", &settings3DS.ShowFPS, 0, 1);
  
@@ -622,7 +632,7 @@ index 3692a54..c0ec3f9 100644
      return true;
  }
  
-@@ -1608,6 +1661,10 @@ bool emulatorLoadRom()
+@@ -1608,6 +1658,10 @@ bool emulatorLoadRom()
  
      char romFileNameFullPath[PATH_MAX];
      snprintf(romFileNameFullPath, sizeof(romFileNameFullPath), "%s%s", file3dsGetCurrentDir(), romFileName);
@@ -633,7 +643,7 @@ index 3692a54..c0ec3f9 100644
  
      // Block the audio mixing thread from touching APU/memory state while
      // Memory.LoadROM tears down and rebuilds SNES9x globals AND while
-@@ -2103,7 +2160,7 @@ void onDirectoryEntrySelected(
+@@ -2103,7 +2157,7 @@ void onDirectoryEntrySelected(
              menu3dsRunBadgeCache(dialogTab, currentMenuTab, menuTabs, romFileName);
  
              // Restore after RA identification; pause the mixer while state changes.
@@ -642,7 +652,7 @@ index 3692a54..c0ec3f9 100644
                  snd3dsDrainMixing();
                  impl3dsLoadStateAuto();
                  snd3dsResumeMixing();
-@@ -2133,116 +2190,77 @@ void onDirectoryEntrySelected(
+@@ -2133,116 +2187,77 @@ void onDirectoryEntrySelected(
      }
  }
  
@@ -819,7 +829,7 @@ index 3692a54..c0ec3f9 100644
  }
  
  //--------------------------------------------------------
-@@ -2255,11 +2273,6 @@ bool emulatorInitialize()
+@@ -2255,11 +2270,6 @@ bool emulatorInitialize()
      log3dsInitialize();
      log3dsWrite("==== START Logging (%s, %s) ====", settings3dsGetAppVersion("v"), log3dsGetCurrentDate());
  
@@ -831,7 +841,7 @@ index 3692a54..c0ec3f9 100644
      
      Result rc = romfsInit();
      settings3DS.isRomFsLoaded = !R_FAILED(rc);
-@@ -2271,13 +2284,14 @@ bool emulatorInitialize()
+@@ -2271,13 +2281,14 @@ bool emulatorInitialize()
      if (!file3dsInitialize()) return false;
      if (!gpu3dsInitialize()) return false;
      if (!ui3dsInitialize()) return false;
@@ -848,7 +858,7 @@ index 3692a54..c0ec3f9 100644
  
      enableAptHooks();
  
-@@ -2289,6 +2303,7 @@ bool emulatorInitialize()
+@@ -2289,6 +2300,7 @@ bool emulatorInitialize()
      log3dsWrite("linear: %dkb / %dkb", (GPU3DS.linearMemTotal - linearSpaceFree()) / 1024, GPU3DS.linearMemTotal / 1024);
      log3dsWrite("vram: %dkb / %dkb", (GPU3DS.vramTotal - vramSpaceFree()) / 1024, GPU3DS.vramTotal / 1024);
  	log3dsWrite("---- initialized ----");
@@ -856,7 +866,7 @@ index 3692a54..c0ec3f9 100644
  
      return true;
  }
-@@ -2314,6 +2329,7 @@ int emulatorFinalize()
+@@ -2314,6 +2326,7 @@ int emulatorFinalize()
      ui3dsFinalize();
      gpu3dsFinalize();
      file3dsFinalize();
@@ -864,7 +874,7 @@ index 3692a54..c0ec3f9 100644
      romfsExit();
  
      osSetSpeedupEnable(false);
-@@ -2508,9 +2524,11 @@ void emulatorLoop()
+@@ -2508,9 +2521,11 @@ void emulatorLoop()
          t3dsStartTimer(TIMER_RUN_ONE_FRAME);
          impl3dsRunOneFrame(firstFrame, skipDrawing);
          t3dsStopTimer(TIMER_RUN_ONE_FRAME);
@@ -876,7 +886,7 @@ index 3692a54..c0ec3f9 100644
          skipDrawing = paceFrame(actualTicksThisFrame, totalFrames, snesFramesSkipped);
  
          // FPS display (~every second)
-@@ -2552,7 +2570,13 @@ int main()
+@@ -2552,7 +2567,13 @@ int main()
  {
      APT_CheckNew3DS(&settings3DS.isNew3DS);
      osSetSpeedupEnable(true);
@@ -890,7 +900,7 @@ index 3692a54..c0ec3f9 100644
  
      // ---- load/update settings first ----
      menu3dsSetHotkeysData(hotkeysData);
-@@ -2560,6 +2584,17 @@ int main()
+@@ -2560,6 +2581,17 @@ int main()
      settings3dsResetGameDefaults();
      // load global config, overwrites defaults if file exists
      cfgFileAvailable[0] = settingsReadWriteFullListGlobal(false);
@@ -908,7 +918,7 @@ index 3692a54..c0ec3f9 100644
      settings3dsUpdate(false);
  
      if (!emulatorInitialize()) {
-@@ -2589,6 +2624,7 @@ int main()
+@@ -2589,6 +2621,7 @@ int main()
      menu3dsShowSplashMessage("Saving & Exiting");
      
      settingsSave(settings3DS.isRomLoaded);
@@ -4322,7 +4332,7 @@ index 0000000..9f2e31d
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..d6aaee1
+index 0000000..b54f223
 --- /dev/null
 +++ b/source/smz3run.cpp
 @@ -0,0 +1,7600 @@
@@ -5948,7 +5958,7 @@ index 0000000..d6aaee1
 +    smzOnlineRequestLadders(ui_ladder_preset_key(&ui));   // the bottom screen shows them from the start
 +    ui_ladder_enable(&ui, 1);
 +    ui_daily_enable(&ui, 1);
-+    ui_home_enable(&ui, UI_OPT_SOUND | UI_OPT_SEED | UI_OPT_AUTORUN | UI_OPT_QUIT | (smzMapRandoHere() ? UI_OPT_MAPRANDO : 0));   // the buttons are set in the game menu, and the screen shape comes with each run
++    ui_home_enable(&ui, UI_OPT_SOUND | UI_OPT_SEED | UI_OPT_AUTORUN | (smzMapRandoHere() ? UI_OPT_MAPRANDO : 0));   // the buttons are set in the game menu, and the screen shape comes with each run; no Quit: HOME closes the app
 +    ui_menu_music(&ui, smz3MusicEnabled());
 +    ui_seed_code(&ui, seedCodeShown());
 +    ui_auto_run(&ui, autoRunOn());
