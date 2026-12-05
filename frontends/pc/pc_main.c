@@ -3059,6 +3059,7 @@ static void play(int slot, int game_save_only)
             if (wram && sram) {
                 if (dead_bosses) smz_prepared_apply(dead_bosses, (uint8_t *)wram, wl, sram, sl);   /* the emulator's own RAM */
                 smz_tracker_tick(&trk, wram, wl, sram, sl, dt, fast ? ff : 1);
+                if (finished_before && trk.started) trk.elapsed_ms = run.play_ms;   /* a finished run's clock stays at its time, as on the 3DS */
                 smz_counters_tick(&g_goalc, trk.started ? (int)trk.game : 0, wram, wl, sram, sl, (int)(trk.zelda_cleared + trk.metroid_cleared));
                 if (trk.started) wg_tick();
                 char coop_news[96];
