@@ -1139,7 +1139,7 @@ index 9688a80..384c78d 100644
          default:                        return "invalid";
      }
 diff --git a/source/Snes9x/apu.cpp b/source/Snes9x/apu.cpp
-index 1a8e858..6a1fd89 100644
+index 1a8e858..1da941f 100644
 --- a/source/Snes9x/apu.cpp
 +++ b/source/Snes9x/apu.cpp
 @@ -21,6 +21,7 @@ extern int32 env_counter_table[32];
@@ -1150,8 +1150,14 @@ index 1a8e858..6a1fd89 100644
  
  // Keep at file scope so S9xResetAPU can clear it on ROM reset
  static uint8 DSPKeyOn;
-@@ -165,6 +166,7 @@ void S9xSetAPUDSPLater (uint8 byte)
+@@ -163,8 +164,13 @@ void S9xSetAPUDSPLater (uint8 byte)
+ {
+     uint8 reg = IAPU.RAM [0xf2];
  
++    // No audio (NDSP failed, e.g. no dspfirm.cdc): no mixing thread replays the queue, so apply the write now or the
++    // DSP stays as reset and every state saved is the broken-audio signature, silent on a console with audio.
++    if (snd3DS.audioType != 2) { IAPU.DSPCopy[reg] = byte; S9xSetAPUDSP(byte, reg); return; }
++
  	IAPU.DSPWriteBuffer[IAPU.DSPWriteIndex].reg = reg;	
  	IAPU.DSPWriteBuffer[IAPU.DSPWriteIndex].byte = byte;	
 +	IAPU.DSPWriteBuffer[IAPU.DSPWriteIndex].line = S9xDSPLineClock;

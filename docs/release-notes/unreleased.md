@@ -15,6 +15,9 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
 - Closing the app from the menu after moving the runs list no longer writes the run's world goal counters into another
   run in the same slot (an SMZ3 run's counters went into an A Link to the Past run).
 
+- A console that starts without sound (no dspfirm.cdc) saves states again: the tracker's Save said Not saved and the
+  automatic state was never written, and a state saved from the game menu came back silent on a console with sound.
+
 ### PC, PortMaster and browser
 
 - A finished run shows its final time in the runs list; it showed the time of the last save before the finish.
