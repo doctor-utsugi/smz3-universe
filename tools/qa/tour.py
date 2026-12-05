@@ -140,6 +140,9 @@ def matrix(args):
                 roms.append(dict(id="%s-%s-%d" % (game, p, s), game=game, kind=game, preset=p, set=[], seed=s))
             roms.append(dict(id="%s-options-%d" % (game, s), game=game, kind=game, preset="custom", set=opts[game], seed=s,
                              plain="%s-custom-%d" % (game, s)))
+            if game in ("sm", "z3"):   # Custom's Original spots: each item where the original game has it
+                roms.append(dict(id="%s-vanilla-%d" % (game, s), game=game, kind=game, preset="custom",
+                                 set=["SmPlacement=2" if game == "sm" else "Z3Placement=2"], seed=s))
             if game == "z3":
                 for k in ("z3coop", "z3coopold"):
                     roms.append(dict(id="%s-%d" % (k, s), game="z3", kind=k, preset="custom", set=[], seed=s, same="z3-custom-%d" % s))

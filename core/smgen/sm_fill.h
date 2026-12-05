@@ -29,6 +29,9 @@ void sm_settings_defaults(SmGenSettings *s);
 /* Fills a seed like Randomizer.GenerateSeed up to the patch seed. 0, or -1 when an item had no location left
  * (the C# throws), -2 when a pass made no progress (the C# would loop forever). */
 int sm_fill(SmSeed *out, const SmGenSettings *s);
+/* Each item where the original game has it, read from the item PLMs of the player's own ROM. -1 when a location holds no
+ * item PLM this generator knows (not the JU ROM). */
+int sm_fill_vanilla(SmSeed *out, const SmGenSettings *s, const uint8_t *sm_rom);
 /* Playthrough.Generate's check: every placed item can be collected. 1 when beatable. */
 int sm_playthrough_ok(const SmSeed *seed);
 /* Inventory (counts per ItemType) of the items listed. */

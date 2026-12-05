@@ -99,3 +99,7 @@ Changes on main since v0.18.2, for the next release's notes. Not built or tested
   carries a red NO ROM band, and choosing it opens the ROM screen saying what is missing. The ROM screen's Play button
   works with one ROM and says what it allows; PC and the browser show PLAY ALTTP or PLAY SUPER METROID. The Original
   sprite pictures and the world goal icons are cut from whichever ROM is there and completed when the second one comes.
+- Super Metroid and A Link to the Past alone: Custom's Item placement has Original spots, which puts each item where the
+  original game has it (read from your own ROM; dungeon keys stay in their dungeons), so the game can be played unshuffled
+  with any of the other options, such as Quick morph. Like every Custom run it stays local. ALttP's Inverted world state
+  can't be played this way.

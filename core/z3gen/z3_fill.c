@@ -631,6 +631,79 @@ int z3_fill(Z3Seed *s, Z3Rng *r)
     return 0;
 }
 
+/* The dungeon a region's keys, maps and compasses belong to, as the suffix of their item names (KeyP1 ...). */
+static int dungeon_of(int region, int *key, int *big, int *map, int *compass)
+{
+    static const struct { int region, key, big, map, compass; } D[] = {
+        { Z3_REG_Escape, Z3_ITEM_KeyH2, Z3_ITEM_BigKeyH2, Z3_ITEM_MapH2, Z3_ITEM_CompassH2 },
+        { Z3_REG_Hyrule_Castle_Tower, Z3_ITEM_KeyA1, Z3_ITEM_BigKeyA1, Z3_ITEM_MapA1, Z3_ITEM_CompassA1 },
+        { Z3_REG_Eastern_Palace, Z3_ITEM_KeyP1, Z3_ITEM_BigKeyP1, Z3_ITEM_MapP1, Z3_ITEM_CompassP1 },
+        { Z3_REG_Desert_Palace, Z3_ITEM_KeyP2, Z3_ITEM_BigKeyP2, Z3_ITEM_MapP2, Z3_ITEM_CompassP2 },
+        { Z3_REG_Tower_of_Hera, Z3_ITEM_KeyP3, Z3_ITEM_BigKeyP3, Z3_ITEM_MapP3, Z3_ITEM_CompassP3 },
+        { Z3_REG_Palace_of_Darkness, Z3_ITEM_KeyD1, Z3_ITEM_BigKeyD1, Z3_ITEM_MapD1, Z3_ITEM_CompassD1 },
+        { Z3_REG_Swamp_Palace, Z3_ITEM_KeyD2, Z3_ITEM_BigKeyD2, Z3_ITEM_MapD2, Z3_ITEM_CompassD2 },
+        { Z3_REG_Skull_Woods, Z3_ITEM_KeyD3, Z3_ITEM_BigKeyD3, Z3_ITEM_MapD3, Z3_ITEM_CompassD3 },
+        { Z3_REG_Thieves_Town, Z3_ITEM_KeyD4, Z3_ITEM_BigKeyD4, Z3_ITEM_MapD4, Z3_ITEM_CompassD4 },
+        { Z3_REG_Ice_Palace, Z3_ITEM_KeyD5, Z3_ITEM_BigKeyD5, Z3_ITEM_MapD5, Z3_ITEM_CompassD5 },
+        { Z3_REG_Misery_Mire, Z3_ITEM_KeyD6, Z3_ITEM_BigKeyD6, Z3_ITEM_MapD6, Z3_ITEM_CompassD6 },
+        { Z3_REG_Turtle_Rock, Z3_ITEM_KeyD7, Z3_ITEM_BigKeyD7, Z3_ITEM_MapD7, Z3_ITEM_CompassD7 },
+        { Z3_REG_Ganons_Tower, Z3_ITEM_KeyA2, Z3_ITEM_BigKeyA2, Z3_ITEM_MapA2, Z3_ITEM_CompassA2 },
+    };
+    for (size_t i = 0; i < sizeof D / sizeof *D; i++)
+        if (D[i].region == region) { *key = D[i].key; *big = D[i].big; *map = D[i].map; *compass = D[i].compass; return 1; }
+    return 0;
+}
+
+int z3_fill_vanilla(Z3Seed *s, Z3Rng *r, const uint8_t *jp_rom)
+{
+    static const struct { const char *name; uint8_t item; } NAMED[] = {   /* the places that are no chest of the chest table */
+        { "Sahasrahla", Z3_ITEM_PegasusBoots }, { "King Zora", Z3_ITEM_Flippers },
+        { "Potion Shop", Z3_ITEM_Powder }, { "Bottle Merchant", Z3_ITEM_Bottle },
+        { "Magic Bat", Z3_ITEM_HalfMagic }, { "Sick Kid", Z3_ITEM_BugCatchingNet }, { "Hobo", Z3_ITEM_Bottle },
+        { "Bombos Tablet", Z3_ITEM_Bombos }, { "Mini Moldorm Cave - NPC", Z3_ITEM_ThreeHundredRupees }, { "Library", Z3_ITEM_BookOfMudora },
+        { "Flute Spot", Z3_ITEM_OcarinaInactive }, { "Old Man", Z3_ITEM_MagicMirror }, { "Ether Tablet", Z3_ITEM_Ether },
+        { "Mushroom", Z3_ITEM_Mushroom }, { "Catfish", Z3_ITEM_Quake }, { "Purple Chest", Z3_ITEM_Bottle },
+        /* the fairies' upgrades, which the randomizer gives from chests in their rooms */
+        { "Waterfall Fairy - Left", Z3_ITEM_RedShield }, { "Waterfall Fairy - Right", Z3_ITEM_RedBoomerang },
+        { "Pyramid Fairy - Right", Z3_ITEM_SilverArrowUpgrade },
+        { "Stumpy", Z3_ITEM_Shovel }, { "Hype Cave - NPC", Z3_ITEM_ThreeHundredRupees }, { "Ganon's Tower - Bob's Torch", Z3_ITEM_KeyA2 },
+        { "Desert Palace - Torch", Z3_ITEM_KeyP2 }, { "Tower of Hera - Basement Cage", Z3_ITEM_KeyP3 },
+        { "Turtle Rock Medallion", Z3_ITEM_Quake }, { "Misery Mire Medallion", Z3_ITEM_Ether },
+        { "Eastern Palace - Prize", Z3_ITEM_PendantOfCourage }, { "Desert Palace - Prize", Z3_ITEM_PendantOfPower },
+        { "Tower of Hera - Prize", Z3_ITEM_PendantOfWisdom }, { "Palace of Darkness - Prize", Z3_ITEM_Crystal1 },
+        { "Swamp Palace - Prize", Z3_ITEM_Crystal2 }, { "Skull Woods - Prize", Z3_ITEM_Crystal3 }, { "Thieves' Town - Prize", Z3_ITEM_Crystal4 },
+        { "Ice Palace - Prize", Z3_ITEM_Crystal5 }, { "Misery Mire - Prize", Z3_ITEM_Crystal6 }, { "Turtle Rock - Prize", Z3_ITEM_Crystal7 },
+    };
+    static List dungeon, adv, nice, trash;
+    /* shops, bosses, fountains and drops as a randomized run; the swords where the original has them (weapons vanilla) */
+    s->w.cfg.mode_weapons = Z3_MODE_WEAPONS_VANILLA;
+    int e = prepare_world(s, r, &dungeon, &adv, &nice, &trash);
+    if (e) return e;
+    Z3World *w = &s->w;
+    for (int l = 0; l < Z3_LOC_COUNT; l++) {
+        const Z3LocDef *d = &Z3_LOCS[l];
+        if (l == Z3_LOC_Links_Uncle || l == Z3_LOC_Pyramid_Fairy_Left || l == Z3_LOC_Blacksmith || l == Z3_LOC_Master_Sword_Pedestal) continue;
+        int item = -1;
+        for (size_t k = 0; k < sizeof NAMED / sizeof *NAMED && item < 0; k++)
+            if (!strcmp(NAMED[k].name, d->name)) item = NAMED[k].item;
+        if (item < 0 && !strncmp(d->kind, "Drop", 4)) item = Z3_ITEM_BossHeartContainer;
+        else if (item < 0 && (!strncmp(d->kind, "Standing", 8) || !strcmp(d->kind, "Dig") || !strcmp(d->kind, "Dash") || !strcmp(d->name, "Chest Game")))
+            item = Z3_ITEM_PieceOfHeart;
+        else if (item < 0 && (!strcmp(d->kind, "Chest") || !strcmp(d->kind, "BigChest"))) {
+            int b = jp_rom[d->addr], key, big, map, compass, dung = dungeon_of(d->region, &key, &big, &map, &compass);
+            if (dung && b == 0x24) item = key;   /* the original game's keys, maps and compasses fit any dungeon */
+            else if (dung && b == 0x32) item = big;
+            else if (dung && b == 0x33) item = map;
+            else if (dung && b == 0x25) item = compass;
+            else for (int k = 0; k < Z3_ITEM_COUNT && item < 0; k++) if (Z3_ITEMS[k].byte == b) item = k;
+            if (item < 0) return -1;
+            if (item == Z3_ITEM_RedBoomerang && strcmp(d->name, "Waterfall Fairy - Right")) item = Z3_ITEM_ThreeHundredRupees;   /* the fairy gives it */
+        }
+        if (item >= 0) w->item_at[l] = (uint8_t)item;
+    }
+    return 0;
+}
+
 /* The fresh sweep of WorldCollection::isWinnable, leaving s->col marked with every location reached. */
 static void sweep_from_start(Z3Seed *s, Z3Items *assumed)
 {

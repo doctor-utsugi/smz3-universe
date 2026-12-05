@@ -1,5 +1,6 @@
 #include <string.h>
 #include "sm_fill.h"
+#include "sm_patch.h"
 
 #define MAXI 128
 #define MAX_PASSES 4096
@@ -288,6 +289,35 @@ int sm_fill(SmSeed *out, const SmGenSettings *s)
     if ((r = initial_fill(&f, &prog)) || (r = priority_fill(&f, &prog)) || (r = assumed_fill(&f, &prog)) ||
         (r = fast_fill(&f, &nice)) || (r = fast_fill(&f, &junk)))
         return r;
+    out->patch_seed = rng_next(&rnd);
+    return 0;
+}
+
+int sm_fill_vanilla(SmSeed *out, const SmGenSettings *s, const uint8_t *sm_rom)
+{
+    static const struct { int type, cls; const char *name; } KIND[] = {
+        { SM_ITEM_Morph, SM_CLASS_Major, "Morphing Ball" }, { SM_ITEM_Bombs, SM_CLASS_Major, "Bombs" }, { SM_ITEM_Ice, SM_CLASS_Major, "Ice Beam" },
+        { SM_ITEM_HiJump, SM_CLASS_Major, "Hi-Jump Boots" }, { SM_ITEM_SpeedBooster, SM_CLASS_Major, "Speed Booster" },
+        { SM_ITEM_ScrewAttack, SM_CLASS_Major, "Screw Attack" }, { SM_ITEM_Varia, SM_CLASS_Major, "Varia Suit" },
+        { SM_ITEM_Gravity, SM_CLASS_Major, "Gravity Suit" }, { SM_ITEM_Grapple, SM_CLASS_Major, "Grappling Beam" },
+        { SM_ITEM_SpaceJump, SM_CLASS_Major, "Space Jump" }, { SM_ITEM_SpringBall, SM_CLASS_Major, "Spring Ball" },
+        { SM_ITEM_Wave, SM_CLASS_Major, "Wave Beam" }, { SM_ITEM_Plasma, SM_CLASS_Major, "Plasma Beam" }, { SM_ITEM_Charge, SM_CLASS_Major, "Charge Beam" },
+        { SM_ITEM_Spazer, SM_CLASS_Major, "Spazer" }, { SM_ITEM_XRay, SM_CLASS_Major, "X-Ray Scope" },
+        { SM_ITEM_ETank, SM_CLASS_Major, "Energy Tank" }, { SM_ITEM_ReserveTank, SM_CLASS_Major, "Reserve Tank" },
+        { SM_ITEM_Missile, SM_CLASS_Minor, "Missile" }, { SM_ITEM_Super, SM_CLASS_Minor, "Super Missile" },
+        { SM_ITEM_PowerBomb, SM_CLASS_Minor, "Power Bomb" },
+    };
+    SmzRng rnd;
+    memset(out, 0, sizeof *out);
+    out->s = *s;
+    rng_init(&rnd, s->seed);
+    for (int i = 0; i < SM_LOC_COUNT; i++) {
+        unsigned plm = sm_rom[SM_LOCS[i].addr] | sm_rom[SM_LOCS[i].addr + 1] << 8;
+        size_t k = 0;
+        while (k < sizeof KIND / sizeof *KIND && sm_item_plm(KIND[k].type, SM_LOCS[i].type) != plm) k++;
+        if (k == sizeof KIND / sizeof *KIND) return -1;
+        out->item_at[i] = (SmItem){ (uint8_t)KIND[k].type, (uint8_t)KIND[k].cls, KIND[k].name, (uint16_t)i };
+    }
     out->patch_seed = rng_next(&rnd);
     return 0;
 }

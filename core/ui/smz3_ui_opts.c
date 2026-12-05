@@ -22,7 +22,7 @@ static const char *const N_HELP[] = {"All helps", "Limited helps", "No helps"};
 static const char *const N_WALL[] = {"Easy", "Normal", "Medium", "Hard"};
 static const char *const N_MODE[] = {"Vanilla", "All Dungeons", "Spazer Hunt"};
 static const char *const N_SMLOGIC[] = {"Casual", "Tournament"};
-static const char *const N_SMPLACE[] = {"Full", "Major/minor split"};
+static const char *const N_SMPLACE[] = {"Full", "Major/minor split", "Original spots"};
 static const char *const N_SMGEN[] = {"Classic", "Map Rando"};
 /* Map Rando: the shown names, then upstream's preset names (data/presets of the packed data) in the same order */
 static const char *const N_MRPRESET[] = {"Beginner", "Season 5", "Mentor Tournament", "Expert Challenge"};
@@ -34,7 +34,7 @@ static const char *const N_Z3GOAL[] = {"Defeat Ganon", "Fast Ganon", "All Dungeo
 static const char *const N_Z3CRYSTALS[] = {"None", "1", "2", "3", "4", "5", "6", "7", "Random"};
 static const char *const N_Z3DUNGEON[] = {"Standard", "Maps and compasses", "Maps, compasses, keys", "Full keysanity"};
 static const char *const N_Z3ACCESS[] = {"100% Inventory", "100% Locations", "Not guaranteed"};
-static const char *const N_Z3PLACE[] = {"Basic", "Advanced"};
+static const char *const N_Z3PLACE[] = {"Basic", "Advanced", "Original spots"};
 static const char *const N_Z3SWORDS[] = {"Randomized", "Assured", "Vanilla", "Swordless"};
 static const char *const N_Z3POOL[] = {"Normal", "Hard", "Expert"};
 static const char *const N_Z3HEART[] = {"Off", "Double", "Normal", "Half", "Quarter"};
@@ -109,7 +109,7 @@ const UiOptDef UI_OPTS[] = {
     B("LightWorldSouthFakeFlippers", "Light World south fake flippers", "Allow fake flippers in the south."),
     /* Super Metroid alone (tewtal's generator): only shown, saved and written to the settings in that mode */
     {"SmLogic", "Logic", "Casual expects only easy moves; Tournament may ask for harder ones.", OPT_ENUM, LEVEL_RUN, 0, 1, 1, N_SMLOGIC},
-    {"SmPlacement", "Item placement", "Split keeps major items on major spots and minor ones on minor spots.", OPT_ENUM, LEVEL_RUN, 0, 1, 1, N_SMPLACE},
+    {"SmPlacement", "Item placement", "Split keeps majors on major spots; Original spots puts each item where the game has it.", OPT_ENUM, LEVEL_RUN, 0, 2, 1, N_SMPLACE},
     {"SmRace", "Race seed", "No spoiler: the same seed number gives another seed.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     {"SmGenerator", "Generator", "Classic is tewtal's randomizer; Map Rando (blkerby) rebuilds the whole map, as SM races do.", OPT_ENUM, LEVEL_RUN, 0, 1, 0, N_SMGEN},
     {"SmMrPreset", "Preset", "Map Rando's settings: Beginner for a first seed, Season 5 is the community race league.", OPT_ENUM, LEVEL_RUN, 0, 3, 1, N_MRPRESET},
@@ -121,7 +121,7 @@ const UiOptDef UI_OPTS[] = {
     {"Z3GanonOpen", "Crystals for Ganon", "Crystals needed to damage Ganon.", OPT_ENUM, LEVEL_RUN, 0, 8, 7, N_Z3CRYSTALS},
     {"Z3DungeonItems", "Dungeon items", "Which dungeon items may leave their dungeon.", OPT_ENUM, LEVEL_RUN, 0, 3, 0, N_Z3DUNGEON},
     {"Z3Accessibility", "Accessibility", "100% Inventory: every item can be reached; Locations: every place too.", OPT_ENUM, LEVEL_RUN, 0, 2, 0, N_Z3ACCESS},
-    {"Z3Placement", "Item placement", "Basic keeps items out of places that need tricks or many hearts.", OPT_ENUM, LEVEL_RUN, 0, 1, 1, N_Z3PLACE},
+    {"Z3Placement", "Item placement", "Basic avoids tricks and many hearts; Original spots puts each item where the game has it.", OPT_ENUM, LEVEL_RUN, 0, 2, 1, N_Z3PLACE},
     {"Z3Swords", "Swords", "Assured starts with a sword; Swordless has none.", OPT_ENUM, LEVEL_RUN, 0, 3, 0, N_Z3SWORDS},
     {"Z3ItemPool", "Item pool", "Hard and Expert take upgrades out of the pool.", OPT_ENUM, LEVEL_RUN, 0, 2, 0, N_Z3POOL},
     {"Z3ItemFunction", "Item functionality", "Hard and Expert weaken some items.", OPT_ENUM, LEVEL_RUN, 0, 2, 0, N_Z3POOL},
@@ -272,7 +272,7 @@ void ui_apply_run_settings(SmzUi *u, const char *json)
             if (strstr(json, pat)) u->value[O_SM0 + O_MRSKILL] = k;
         }
         u->value[O_SM0 + O_SMLOGIC] = !strstr(json, "\"logic\":\"casual\"");
-        u->value[O_SM0 + O_SMPLACE] = !strstr(json, "\"placement\":\"full\"");
+        u->value[O_SM0 + O_SMPLACE] = strstr(json, "\"placement\":\"vanilla\"") ? 2 : !strstr(json, "\"placement\":\"full\"");
         u->value[O_SM0 + O_SMRACE] = strstr(json, "\"race\":\"true\"") != NULL;
         u->value[O_SAVES] = strstr(json, "\"saveStates\":true") != NULL;
         u->value[O_REWIND] = strstr(json, "\"rewind\":true") != NULL;
@@ -293,6 +293,7 @@ void ui_apply_run_settings(SmzUi *u, const char *json)
             if (!at) continue;
             at += strlen(pat);
             if (!z->values) u->value[O_Z30 + o] = !strncmp(at, "true", 4);
+            else if (o == O_Z3PLACE && !strncmp(at, "vanilla\"", 8)) u->value[O_Z30 + o] = 2;
             else for (int v = 0; v < z->n_values && v <= UI_OPTS[O_Z30 + o].max; v++) {
                 size_t k = strlen(z->values[v].key);
                 if (!strncmp(at, z->values[v].key, k) && at[k] == '"') u->value[O_Z30 + o] = o == O_Z3HINTS ? v == 0 : v;
@@ -421,7 +422,7 @@ static int sm_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
     if (mr) snprintf(gen, sizeof gen, "\"generator\":\"maprando\",\"preset\":\"%s\"%s%s%s%s", MR_PRESETS[u->value[O_SM0 + O_MRPRESET]],
                      skill ? ",\"skill\":\"" : "", skill ? N_MRSKILL[skill] : "", skill ? "\"" : "", u->run_mode == 0 ? ",\"qol\":\"Max+Map\"" : "");
     else snprintf(gen, sizeof gen, "\"logic\":\"%s\",\"goal\":\"defeatmb\",\"placement\":\"%s\",\"race\":\"%s\"",
-                  u->value[O_SM0 + O_SMLOGIC] ? "tournament" : "casual", u->value[O_SM0 + O_SMPLACE] ? "split" : "full", race ? "true" : "false");
+                  u->value[O_SM0 + O_SMLOGIC] ? "tournament" : "casual", (const char *[]){"full", "split", "vanilla"}[u->value[O_SM0 + O_SMPLACE]], race ? "true" : "false");
     if (mr) samus[0] = 0;
     int n = snprintf(out, cap,
         "{\"game\":\"sm\",\"seed\":\"%d\",\"sm\":{%s},"
@@ -464,7 +465,7 @@ static int z3_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
         if (o == O_Z3BOOTS && v) { n += snprintf(out + n, cap - n, "%s\"start_boots\":\"true\"", first ? "" : ","); first = 0; }   /* written only when on: Original's JSON stays as it was */
         if (!z || (ui_opt_cosmetic(i) && o != O_Z3TOURN && v == UI_OPTS[i].def)) continue;
         if (o == O_Z3HINTS) v = !v;
-        const char *val = !z->values ? (v ? "true" : "false") : v < z->n_values ? z->values[v].key : z->def;
+        const char *val = !z->values ? (v ? "true" : "false") : o == O_Z3PLACE && v == 2 ? "vanilla" : v < z->n_values ? z->values[v].key : z->def;
         n += snprintf(out + n, cap - n, "%s\"%s\":\"%s\"", first ? "" : ",", z->key, val);
         first = 0;
     }

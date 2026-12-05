@@ -25,6 +25,9 @@ typedef struct {
 void z3_seed_init(Z3Seed *s, const Z3Cfg *cfg);
 /* Randomizer::randomize up to the fill (z3_texts_randomize does the rest). 0, or -1 prizes could not be placed, -2 an item found no
    location (alttpr's "No Available Locations"), -3 more items than locations. */
+/* Each item where the original game has it: chests read from the player's own JP ROM (its chest table), the rest from the
+ * original game's list, dungeon keys and maps made the dungeon's own. -1 when a chest holds an item this generator lacks. */
+int z3_fill_vanilla(Z3Seed *s, Z3Rng *r, const uint8_t *jp_rom);
 int z3_fill(Z3Seed *s, Z3Rng *r);
 /* The rest of Randomizer::randomize after the fill: setTexts, randomizeCredits and HintService::applyHints (hints
    is spoil.Hints == 'on'), in that order (z3_text.c). */

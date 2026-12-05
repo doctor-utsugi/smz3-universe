@@ -17,6 +17,7 @@ int sm_option_set(SmGenSettings *s, const char *key, const char *value)
         return 0;
     }
     if (strcmp(key, "goal") == 0) return strcmp(value, "defeatmb") ? -1 : 0;
+    if (strcmp(key, "placement") == 0 && strcmp(value, "vanilla") == 0) { s->placement = SM_PLACEMENT_Vanilla; return 0; }
     for (int o = 0; o < SM_OPTION_COUNT; o++) {
         if (strcmp(SM_OPTIONS[o].key, key) || !SM_OPTIONS[o].values) continue;
         for (int v = 0; v < SM_OPTIONS[o].n_values; v++) {
@@ -38,7 +39,7 @@ int sm_generate(const SmGenSettings *s, const uint8_t *sm_rom, uint8_t *out_rom,
     memcpy(out_rom, sm_rom, SM_JU_SIZE);
     memset(out_rom + SM_JU_SIZE, 0, SM_ROM_SIZE - SM_JU_SIZE);
     if (sm_apply_ips(out_rom, SM_ROM_SIZE, SM_BASE_IPS, SM_BASE_IPS_LEN)) return -2;
-    if (sm_fill(&seed, s)) return -3;
+    if (s->placement == SM_PLACEMENT_Vanilla ? sm_fill_vanilla(&seed, s, sm_rom) : sm_fill(&seed, s)) return -3;
     /* The C# checks this only when a spoiler is made (not Race); the filler should never fail it either way. */
     if (!sm_playthrough_ok(&seed)) return -4;
     sm_patch(out_rom, &seed, ids, hash_out);

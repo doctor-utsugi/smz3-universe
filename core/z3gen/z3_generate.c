@@ -27,6 +27,7 @@ int z3_option_set(Z3GenSettings *s, const char *key, const char *value)
         else s->quickswap = yes;
         return 0;
     }
+    if (strcmp(key, "item_placement") == 0 && strcmp(value, "vanilla") == 0) { s->item_placement = Z3_ITEMPLACEMENT_VANILLA; return 0; }
     for (int o = 0; o < Z3_OPTION_COUNT; o++) {
         const Z3Option *op = &Z3_OPTIONS[o];
         if (strcmp(op->key, key) || !op->values) continue;
@@ -118,7 +119,7 @@ int z3_generate_rng(const Z3GenSettings *s, const uint8_t *jp_rom, size_t jp_len
 
     z3_seed_init(&z, &c);
     z.start_boots = s->start_boots;
-    if (z3_fill(&z, r)) return -3;
+    if (s->item_placement == Z3_ITEMPLACEMENT_VANILLA ? z3_fill_vanilla(&z, r, jp_rom) : z3_fill(&z, r)) return -3;
     z3_texts_randomize(&z, r, s->hints);
     if (z3_rom_write(out_rom, &z, s, r)) return -5;
     if (!z3_seed_winnable(&z)) return -4;   /* prepSeed: "Game Unwinnable" */

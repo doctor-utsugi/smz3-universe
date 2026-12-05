@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 enum { SM_LOGIC_Casual, SM_LOGIC_Tournament };
-enum { SM_PLACEMENT_Full, SM_PLACEMENT_Split };
+enum { SM_PLACEMENT_Full, SM_PLACEMENT_Split, SM_PLACEMENT_Vanilla };   /* Vanilla: each item where the original game has it (ours, not the C#'s) */
 enum { SM_LTYPE_Visible, SM_LTYPE_Chozo, SM_LTYPE_Hidden };
 enum { SM_CLASS_Minor, SM_CLASS_Major };
 

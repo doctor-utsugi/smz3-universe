@@ -620,6 +620,7 @@ enum {
 enum {
     Z3_ITEMPLACEMENT_BASIC = 0,
     Z3_ITEMPLACEMENT_ADVANCED = 1,
+    Z3_ITEMPLACEMENT_VANILLA = 2,   /* ours: each item where the original game has it (z3_fill_vanilla) */
 };
 
 enum {
