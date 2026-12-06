@@ -662,7 +662,7 @@ void settings_draw(float k, float ox, float oy)
             char val[64];
             if (pad_keyed(r)) snprintf(val, sizeof val, "%s  /  %s", pad_key(r) != SDLK_UNKNOWN ? SDL_GetKeyName(pad_key(r)) : "-", pad_code_name(pad_code(r)));
             /* what each SNES button does in the two games, so "jump" is easy to find */
-            static const char *const USE[8] = {"run, sword", "jump, action", "item cancel, item", "shoot, map", "aim down", "aim up", "pause, items", "switch weapon"};
+            static const char *const USE[8] = {"jump, sword", "run, action", "shoot, item", "item cancel, map", "aim down", "aim up", "pause, items", "switch weapon"};
             char label[64];
             if (r < 8) snprintf(label, sizeof label, "%s  %s", pad_action_name(r), USE[r]); else snprintf(label, sizeof label, "%s", r < PA_COUNT ? pad_action_name(r) : "");
             if (r < PA_COUNT) row(k, ox, oy, i, label, pad_keyed(r) ? val : pad_code_name(pad_code(r)), r == cursor);

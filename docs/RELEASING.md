@@ -17,7 +17,9 @@ Only with the owner's yes for that version (CLAUDE.md). The steps, in order:
    `server/ladder/build-check.sh` the same way. Restart the `smz3` service: `/api/version` then reports the new tag at
    once (it asks GitHub at most every 15 minutes otherwise).
 5. smz3.com. `frontends/site/deploy.sh` (with `SMZ3_SITE_HOST`) puts the site up and writes `changelog.json` from
-   every tagged version's notes, so the changelog at the end of Downloads gets the new version. Downloads relabel themselves: the page
+   every tagged version's notes, so the changelog at the end of Downloads gets the new version. It also writes the
+   Credits panel from `assets/credits.json`, the list the app's Credits screen is generated from (`tools/gen_credits.py`;
+   CI's `tools/prepare_assets.py` stops a build whose generated credits are stale), so both name the same people. Downloads relabel themselves: the page
    reads the tag from `/api/version` and points each button at that release's file, hiding a button whose file the
    release does not have.
 6. Browser version. `frontends/web/build.sh` from the tag, then `tools/web-deploy.sh` (with `SMZ3_WEB_HOST`). `smz3.wasm`

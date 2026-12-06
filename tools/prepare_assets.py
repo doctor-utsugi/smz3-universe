@@ -101,6 +101,11 @@ if schema.exists():
     shutil.copyfile(schema, assets / "schema.json")
     print("schema copied")
 
+# The app's Credits screen and the site's Credits panel must both be what assets/credits.json says
+import subprocess, sys
+subprocess.run([sys.executable, str(root / "tools/gen_credits.py"), "--check"], check=True)
+print("credits in sync")
+
 # Country flags of the profile and the ladder (assets/flags, made by tools/gen_flags.py)
 flags_dst = assets / "flags"
 flags_dst.mkdir(exist_ok=True)

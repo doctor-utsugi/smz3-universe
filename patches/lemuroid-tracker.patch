@@ -16627,7 +16627,7 @@ index f916da0..9839209 100644
      abstract fun gamepadShortcutBindingActivity(): GamePadShortcutBindingActivity
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/input/Smz3ControlsActivity.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/input/Smz3ControlsActivity.kt
 new file mode 100644
-index 0000000..f489188
+index 0000000..487f857
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/input/Smz3ControlsActivity.kt
 @@ -0,0 +1,226 @@
@@ -16673,10 +16673,10 @@ index 0000000..f489188
 +    private class Pad(val retro: Int, val name: String, val use: String)
 +
 +    private val pads = listOf(
-+        Pad(KeyEvent.KEYCODE_BUTTON_B, "SNES B", "run, sword"),
-+        Pad(KeyEvent.KEYCODE_BUTTON_A, "SNES A", "jump, action"),
-+        Pad(KeyEvent.KEYCODE_BUTTON_Y, "SNES Y", "item cancel, item"),
-+        Pad(KeyEvent.KEYCODE_BUTTON_X, "SNES X", "shoot, map"),
++        Pad(KeyEvent.KEYCODE_BUTTON_B, "SNES B", "jump, sword"),   // Super Metroid's layout in our ROMs: smz_rom_sm_default_controls
++        Pad(KeyEvent.KEYCODE_BUTTON_A, "SNES A", "run, action"),
++        Pad(KeyEvent.KEYCODE_BUTTON_Y, "SNES Y", "shoot, item"),
++        Pad(KeyEvent.KEYCODE_BUTTON_X, "SNES X", "item cancel, map"),
 +        Pad(KeyEvent.KEYCODE_BUTTON_L1, "SNES L", "aim down"),
 +        Pad(KeyEvent.KEYCODE_BUTTON_R1, "SNES R", "aim up"),
 +        Pad(KeyEvent.KEYCODE_BUTTON_START, "Start", "pause, items"),

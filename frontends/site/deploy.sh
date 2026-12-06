@@ -13,6 +13,7 @@ ls "$SRC"/icons/*.png >/dev/null || { echo "missing $SRC/icons (tools/gen_site_i
 STAGE="$(mktemp -d)"
 trap 'rm -r "$STAGE"' EXIT
 for f in "${FILES[@]}"; do cp "$SRC/$f" "$STAGE/"; done
+python3 -I "$SRC/../../tools/gen_credits.py" --site "$STAGE/index.html"   # the Credits panel from assets/credits.json, as the app's
 mkdir "$STAGE/icons" && cp "$SRC"/icons/*.png "$STAGE/icons/"
 mkdir "$STAGE/about" && cp "$SRC"/about/*.webp "$STAGE/about/"
 # The changelog page's data: each tagged version's docs/release-notes/<tag>.md with the tag's date, newest first.

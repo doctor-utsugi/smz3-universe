@@ -11,6 +11,14 @@ Changes on main since v0.18.3, for the next release's notes. Not built or tested
   HUD, giving back the weapon picked before when you let go (as R in Metroid: Zero Mission). With X-ray picked, the run
   button works as in the original game.
 
+- Options > Credits and smz3.com's Credits come from one list now, so they always match, and name the authors of the
+  Redux and Map Rando changes the custom options use.
+
+### PC, browser and Android
+
+- Buttons and keys says what each SNES button does with the app's Super Metroid layout (B jump, A run, Y shoot, X item
+  cancel); it showed the original game's.
+
 ### PC and browser
 
 - The controller setup no longer plays its opening transition twice.
