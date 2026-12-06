@@ -131,7 +131,7 @@ typedef struct {
     int options_mask, options_cursor, player_opts;   /* UI_OPT_* rows the host can open / the row / the Player row was opened from Options */
     int menu_music;   /* the Menu music row's value: the host plays the menu's music while it is 1 */
     int seed_code;    /* the Seed code row's value: the RUN tab shows the seed's code while it is 1 */
-    int auto_run;     /* the Auto run row's value: the host keeps Super Metroid's run button held while it is 1 (smz3_autorun.h) */
+    int auto_run;     /* the Auto run row's value, SMZ_AUTORUN_OFF, _ON or _GBA (smz3_autorun.h) */
     int mr_where;     /* the Map Rando seeds row's value, a UI_MR_* */
     struct { int on, cursor, size, format, is_public, rooms_loaded, room_count, getting_ready, started, find_ms;   /* find_ms: since the list was last asked for */
              int ask_leave, ask, net_notice;   /* "Leave this room?" is up, its row (1 No); the notice came from the server */
@@ -296,9 +296,9 @@ void ui_menu_music(SmzUi *u, int on);
 /* The UI_OPT_SEED row is the Seed code toggle: whether the tracker's RUN tab shows the seed's code (ALttP's five icons).
  * A flips u->seed_code and comes back as ACT_OPTIONS; ui_seed_code sets the saved value at start-up (default off). */
 void ui_seed_code(SmzUi *u, int on);
-/* The UI_OPT_AUTORUN row is the Auto run toggle (smz3_autorun.h). A flips u->auto_run and comes back as ACT_OPTIONS;
+/* The UI_OPT_AUTORUN row is the Auto run choice (smz3_autorun.h). A steps u->auto_run through off, on and GBA style and comes back as ACT_OPTIONS;
  * ui_auto_run sets the saved value at start-up (default off). */
-void ui_auto_run(SmzUi *u, int on);
+void ui_auto_run(SmzUi *u, int mode);
 /* The UI_OPT_MAPRANDO row, for a host that can build Map Rando seeds itself: where they are built. A steps u->mr_where
  * through automatic (the host decides from its memory), this device and the server, and comes back as ACT_OPTIONS;
  * ui_mr_where sets the saved value at start-up (default automatic). */

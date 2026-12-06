@@ -3016,13 +3016,19 @@ static void play(int slot, int game_save_only)
         int hide = !hold && !show && SDL_GetTicks() - mouse_at > 1500;
         if (hide != pointer_off) { SDL_ShowCursor(hide ? SDL_DISABLE : SDL_ENABLE); pointer_off = hide; }
         if (!hold) {
-            if (settings_auto_run()) {   /* Super Metroid's run button held for the player; holding it walks */
+            if (settings_auto_run()) {   /* Super Metroid's run button held for the player; holding it walks, or in GBA style picks Missiles */
                 size_t awl, asl;
-                const uint8_t *aw = emu_wram(&awl);
+                uint8_t *aw = (uint8_t *)emu_wram(&awl);
                 const uint8_t *as = emu_sram(&asl);
                 int m = store_get_mode();
                 uint16_t bit = smz_autorun_bit(m == SMZ_MODE_SM ? SMZ_AUTORUN_SM : m == SMZ_MODE_Z3 ? SMZ_AUTORUN_Z3 : SMZ_AUTORUN_SMZ3, aw, awl, as, asl);
-                if (bit) input ^= 1 << (15 - __builtin_ctz(bit));   /* SNES bit 0x8000 >> i is libretro button i */
+                if (bit) {
+                    int b = 1 << (15 - __builtin_ctz(bit));   /* SNES bit 0x8000 >> i is libretro button i */
+                    static SmzGbaRun gba;
+                    if (settings_auto_run() != SMZ_AUTORUN_GBA) input ^= b;
+                    else if (smz_gba_run(&gba, (input & b) != 0, aw, awl)) input |= b;
+                    else input &= ~b;
+                }
             }
             emu_set_pad(input);
             /* fast forward keeps the music at its pitch: one frame of sound out of every four, each one blended into the

@@ -38,8 +38,8 @@ int settings_menu_music(void);
 void settings_set_menu_music(int on);
 int settings_seed_code(void);   /* a single game's seed code on the RUN tab and the side panel; hidden by default */
 void settings_set_seed_code(int on);
-int settings_auto_run(void);   /* Super Metroid's run button held for the player (smz3_autorun.h); off by default */
-void settings_set_auto_run(int on);
+int settings_auto_run(void);   /* SMZ_AUTORUN_OFF, _ON or _GBA (smz3_autorun.h); off by default */
+void settings_set_auto_run(int mode);
 int settings_mr_where(void);   /* the Map Rando seeds option, a UI_MR_* */
 void settings_set_mr_where(int where);
 void settings_video_save_state(void);

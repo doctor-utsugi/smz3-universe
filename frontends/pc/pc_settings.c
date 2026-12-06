@@ -107,7 +107,7 @@ void settings_set_menu_music(int on) { menu_music = on; video_save(); }
 int settings_seed_code(void) { return seed_code; }
 void settings_set_seed_code(int on) { seed_code = on; video_save(); }
 int settings_auto_run(void) { return auto_run; }
-void settings_set_auto_run(int on) { auto_run = on; video_save(); }
+void settings_set_auto_run(int mode) { auto_run = mode; video_save(); }
 void settings_set_co_tunic(int tunic) { co_tunic = tunic >= 0 && tunic < SMZ_TUNICS ? tunic : 0; video_save(); }
 int settings_mr_where(void) { return mr_where; }
 void settings_set_mr_where(int where) { mr_where = where; video_save(); }
@@ -143,7 +143,7 @@ void settings_video_load(void)
             else if (!strncmp(line, "screens=", 8) && v >= 0 && v < 3) screens = v;
             else if (!strncmp(line, "menu_music=", 11)) menu_music = v != 0;
             else if (!strncmp(line, "seed_code=", 10)) seed_code = v != 0;
-            else if (!strncmp(line, "auto_run=", 9)) auto_run = v != 0;
+            else if (!strncmp(line, "auto_run=", 9)) auto_run = v >= 0 && v <= 2 ? v : 0;
             else if (!strncmp(line, "maprando_where=", 15)) mr_where = v >= 0 && v <= 2 ? v : 0;
             else if (!strncmp(line, "race_alerts=", 12)) alerts = v != 0;
             else if (!strncmp(line, "wg_notices=", 11)) wg_notices = v != 0;

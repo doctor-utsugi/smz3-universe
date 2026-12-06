@@ -699,7 +699,7 @@ JNIEXPORT void JNICALL NATIVE(uiHomeEnable)(JNIEnv *env, jclass cls, jint mask)
 }
 JNIEXPORT void JNICALL NATIVE(uiMenuMusic)(JNIEnv *env, jclass cls, jboolean on) { ui_menu_music(&g_ui, on); }
 JNIEXPORT void JNICALL NATIVE(uiSeedCode)(JNIEnv *env, jclass cls, jboolean on) { ui_seed_code(&g_ui, on); }
-JNIEXPORT void JNICALL NATIVE(uiAutoRun)(JNIEnv *env, jclass cls, jboolean on) { ui_auto_run(&g_ui, on); }
+JNIEXPORT void JNICALL NATIVE(uiAutoRun)(JNIEnv *env, jclass cls, jint mode) { ui_auto_run(&g_ui, mode); }
 JNIEXPORT void JNICALL NATIVE(uiHomeOpen)(JNIEnv *env, jclass cls) { ui_home_open(&g_ui); }
 JNIEXPORT void JNICALL NATIVE(uiTick)(JNIEnv *env, jclass cls, jint ms) { ui_tick(&g_ui, ms); }
 

@@ -163,7 +163,7 @@ index 591688c..9dc0168 100644
  
      TEX_COUNT,
 diff --git a/source/3dsimpl.cpp b/source/3dsimpl.cpp
-index d4fca8e..053b022 100644
+index d4fca8e..6fe85e9 100644
 --- a/source/3dsimpl.cpp
 +++ b/source/3dsimpl.cpp
 @@ -8,6 +8,7 @@
@@ -361,7 +361,7 @@ index d4fca8e..053b022 100644
      prevConsoleJoyPad = consoleJoyPad;
  
 -    return consoleJoyPad;
-+    return consoleJoyPad ^ smz3AutoRunBit();   // Options > Auto run: the game's run button held, held means walk
++    return smz3AutoRunPad(consoleJoyPad);   // Options > Auto run (smz3_autorun.h)
  }
 diff --git a/source/3dsimpl_gpu.cpp b/source/3dsimpl_gpu.cpp
 index 456e211..6ac0292 100644
@@ -4332,10 +4332,10 @@ index 0000000..9f2e31d
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..b54f223
+index 0000000..aac0ba9
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7600 @@
+@@ -0,0 +1,7604 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -5877,27 +5877,31 @@ index 0000000..b54f223
 +    if (FILE *f = fopen(SEED_CODE_FILE, "w")) { fprintf(f, "%d\n", on ? 1 : 0); fclose(f); }
 +}
 +
-+// Options > Auto run (smz3_autorun.h), off by default
++// Options > Auto run (smz3_autorun.h): SMZ_AUTORUN_OFF, _ON or _GBA, off by default
 +#define AUTO_RUN_FILE SMZ_DIR "/auto_run.txt"
 +static int autoRun = -1;
-+static bool autoRunOn()
++static int autoRunMode()
 +{
 +    if (autoRun < 0) {
 +        autoRun = 0;
-+        if (FILE *f = fopen(AUTO_RUN_FILE, "r")) { int v; if (fscanf(f, "%d", &v) == 1) autoRun = v != 0; fclose(f); }
++        if (FILE *f = fopen(AUTO_RUN_FILE, "r")) { int v; if (fscanf(f, "%d", &v) == 1 && v >= 0 && v <= SMZ_AUTORUN_GBA) autoRun = v; fclose(f); }
 +    }
 +    return autoRun;
 +}
-+static void autoRunSet(bool on)
++static void autoRunSet(int mode)
 +{
-+    autoRun = on;
-+    if (FILE *f = fopen(AUTO_RUN_FILE, "w")) { fprintf(f, "%d\n", on ? 1 : 0); fclose(f); }
++    autoRun = mode;
++    if (FILE *f = fopen(AUTO_RUN_FILE, "w")) { fprintf(f, "%d\n", mode); fclose(f); }
 +}
-+unsigned smz3AutoRunBit(void)
++unsigned smz3AutoRunPad(unsigned pad)
 +{
-+    if (!smz3IsRun() || !autoRunOn() || !Memory.RAM || !Memory.SRAM) return 0;
++    if (!smz3IsRun() || !autoRunMode() || !Memory.RAM || !Memory.SRAM) return pad;
 +    int g = smzRunMode == SMZ_MODE_SM ? SMZ_AUTORUN_SM : smzRunMode == SMZ_MODE_Z3 ? SMZ_AUTORUN_Z3 : SMZ_AUTORUN_SMZ3;
-+    return smz_autorun_bit(g, Memory.RAM, 0x20000, Memory.SRAM, 0x20000);
++    unsigned bit = smz_autorun_bit(g, Memory.RAM, 0x20000, Memory.SRAM, 0x20000);
++    if (!bit) return pad;
++    if (autoRunMode() != SMZ_AUTORUN_GBA) return pad ^ bit;   // held means walk
++    static SmzGbaRun gba;
++    return smz_gba_run(&gba, (pad & bit) != 0, Memory.RAM, 0x20000) ? pad | bit : pad & ~bit;
 +}
 +
 +static bool runMenu(char *romPathOut, size_t cap)
@@ -5961,7 +5965,7 @@ index 0000000..b54f223
 +    ui_home_enable(&ui, UI_OPT_SOUND | UI_OPT_SEED | UI_OPT_AUTORUN | (smzMapRandoHere() ? UI_OPT_MAPRANDO : 0));   // the buttons are set in the game menu, and the screen shape comes with each run; no Quit: HOME closes the app
 +    ui_menu_music(&ui, smz3MusicEnabled());
 +    ui_seed_code(&ui, seedCodeShown());
-+    ui_auto_run(&ui, autoRunOn());
++    ui_auto_run(&ui, autoRunMode());
 +    ui_mr_where(&ui, smzMapRandoWhere());
 +    ui_race_enable(&ui, 1);
 +    ui.race.coop_ok = 1;   // co-op rooms (smz3coop.h)
@@ -11938,10 +11942,10 @@ index 0000000..b54f223
 +}
 diff --git a/source/smz3run.h b/source/smz3run.h
 new file mode 100644
-index 0000000..bc5983d
+index 0000000..b114ad6
 --- /dev/null
 +++ b/source/smz3run.h
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,86 @@
 +#ifndef SMZ3RUN_H
 +#define SMZ3RUN_H
 +
@@ -12006,8 +12010,9 @@ index 0000000..bc5983d
 +
 +// True while a generated run is loaded.
 +bool smz3IsRun(void);
-+// Options > Auto run: the SNES controller bit S9xReadJoypad flips this frame (Super Metroid's run button), 0 for none.
-+unsigned smz3AutoRunBit(void);
++// Options > Auto run (smz3_autorun.h): the SNES pad S9xReadJoypad hands the game, with Super Metroid's run button flipped
++// (on) or held (GBA style, which picks Missiles in the HUD while the player holds it).
++unsigned smz3AutoRunPad(unsigned pad);
 +// True when the run being played allows no save states: its settings say so, or it is a monthly, weekly or daily run.
 +bool smz3NoStates(void);
 +// True when the run being played keeps an auto state (its settings allow save states).

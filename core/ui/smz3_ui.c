@@ -10,6 +10,7 @@
 #include "smz3_sm.h"
 #include "smz3_coop_tunic.h"
 #include "smz3_utf8.h"
+#include "smz3_autorun.h"
 
 #define ROW_H 20
 #define LIST_Y 44
@@ -245,7 +246,7 @@ static const char *const CREDITS_LINES[] = {
 void ui_home_enable(SmzUi *u, int mask) { u->home_on = 1; u->options_mask = mask; }
 void ui_menu_music(SmzUi *u, int on) { u->menu_music = on; }
 void ui_seed_code(SmzUi *u, int on) { u->seed_code = on; }
-void ui_auto_run(SmzUi *u, int on) { u->auto_run = on; }
+void ui_auto_run(SmzUi *u, int mode) { u->auto_run = mode >= 0 && mode <= SMZ_AUTORUN_GBA ? mode : 0; }
 void ui_mr_where(SmzUi *u, int where) { u->mr_where = where >= UI_MR_AUTO && where <= UI_MR_SERVER ? where : UI_MR_AUTO; }
 void ui_home_open(SmzUi *u) { u->screen = UI_LOGO; u->logo_ms = LOGO_MS; u->home_cursor = 0; }
 /* One ROM is enough to play its own game: the ROMs screen opens by itself only while neither is in. */
@@ -571,7 +572,10 @@ static void options_input(SmzUi *u, UiButton b)
         }
         if (bit == UI_OPT_SOUND) u->menu_music = !u->menu_music;
         if (bit == UI_OPT_SEED) u->seed_code = !u->seed_code;
-        if (bit == UI_OPT_AUTORUN) u->auto_run = !u->auto_run;
+        if (bit == UI_OPT_AUTORUN) {
+            u->auto_run = (u->auto_run + 1) % 3;
+            if (u->auto_run == SMZ_AUTORUN_GBA) snprintf(u->notice, sizeof u->notice, "Always running; hold run for missiles");
+        }
         if (bit == UI_OPT_MAPRANDO) u->mr_where = (u->mr_where + 1) % 3;
         if (bit) { u->action = ACT_OPTIONS; u->action_slot = bit; return; }
         u->player_opts = 1;
@@ -3204,7 +3208,7 @@ void ui_draw(SmzUi *u)
             if (bit == -1) { snprintf(buf, sizeof buf, u->update_install ? "install %s" : "%s is out", u->update); d = buf; }
             if (bit == UI_OPT_SOUND) d = u->menu_music ? "on" : "off";
             if (bit == UI_OPT_SEED) d = u->seed_code ? "shown" : "hidden";
-            if (bit == UI_OPT_AUTORUN) d = u->auto_run ? "on, Super Metroid" : "off";
+            if (bit == UI_OPT_AUTORUN) d = u->auto_run == SMZ_AUTORUN_GBA ? "GBA style" : u->auto_run ? "on, Super Metroid" : "off";
             if (bit == UI_OPT_MAPRANDO) d = u->mr_where == UI_MR_DEVICE ? "built here" : u->mr_where == UI_MR_SERVER ? "from the server" : "automatic";
             if (bit == -3) d = u->cloud.state == UI_CLOUD_IN ? u->cloud.user : "off";
             text(u, UI_W - 18, y + (pitch - 18) / 2, sel ? C_TEXT : C_DIM, 2, d);
