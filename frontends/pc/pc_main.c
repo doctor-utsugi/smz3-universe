@@ -3963,8 +3963,9 @@ static void window_main(int start_slot)
             if (getenv("SMZ3_DAILY_GO") && !pressed && g_daily.window[0]) { pressed = 1; ui.action = ACT_DAILY; }
         }
 #ifdef __EMSCRIPTEN__
-        /* in the browser a pad with no mapping does nothing: once, before the first game, the controller setup */
-        if (!settings_pad_wizard() && !padwiz_active() && !welcome_active() && !settings_active() && pending_play < 0 && !g_err_box[0] && base_kept()) padwiz_open();
+        /* in the browser a pad with no mapping does nothing: once, before the first game, the controller setup; after the
+         * logo, whose change to the menu under the open setup would play a second transition */
+        if (!settings_pad_wizard() && !padwiz_active() && !welcome_active() && !settings_active() && ui.screen != UI_LOGO && pending_play < 0 && !g_err_box[0] && base_kept()) padwiz_open();
 #endif
         int naming = ui.screen == UI_NAME && !settings_active() && !welcome_active() && !padwiz_active();   /* the name and room code screens take typing */
         if (naming && !SDL_IsTextInputActive()) SDL_StartTextInput();
