@@ -129,8 +129,8 @@ def run(cmd, timeout):
 def matrix(args):
     rnd = random.Random(args.rng)
     roms = []
-    opts = {"smz3": ["ScrewFrozen=1", "PbReveal=1", "FluteCancel=1", "MothulaSword=1", "QuickMorph=1", "LightDarkRooms=1"],
-            "z3": ["FluteCancel=1", "MothulaSword=1", "LightDarkRooms=1"], "sm": ["QuickMorph=1", "ScrewFrozen=1", "PbReveal=1"]}
+    opts = {"smz3": ["ScrewFrozen=1", "PbReveal=1", "RedDoors=1", "RefillStations=1", "FluteCancel=1", "MothulaSword=1", "QuickMorph=1", "LightDarkRooms=1"],
+            "z3": ["FluteCancel=1", "MothulaSword=1", "LightDarkRooms=1"], "sm": ["QuickMorph=1", "ScrewFrozen=1", "PbReveal=1", "RedDoors=1", "RefillStations=1"]}
     for game in args.games:
         for s in [rnd.randint(1, 2**31 - 2) for _ in range(args.seeds)]:
             if game == "mr":
