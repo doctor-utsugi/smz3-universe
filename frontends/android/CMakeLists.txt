@@ -15,6 +15,7 @@ add_library(smz3core SHARED
     ../../core/gen/redux/sm_pb_reveal.c
     ../../core/gen/redux/sm_red_doors.c
     ../../core/gen/redux/sm_refill_station.c
+    ../../core/gen/redux/sm_fast_doors.c
     ../../core/gen/redux/z3_flute_cancel.c
     ../../core/gen/redux/z3_mothula_sword.c
     ../../core/gen/smz3_rom.c

@@ -4267,7 +4267,7 @@ static void window_main(int start_slot)
         {
             static int last_screen = -1, last_flags;
             int flags = welcome_active() | settings_active() << 1 | padwiz_active() << 2;
-            if ((int)ui.screen != last_screen || flags != last_flags) { if (last_screen >= 0) fx_screen_changed(); if (last_screen >= 0 && (flags & 2) != (last_flags & 2)) sfx_play(flags & 2 ? SFX_OPEN : SFX_CLOSE); last_screen = (int)ui.screen; last_flags = flags; }
+            if ((int)ui.screen != last_screen || flags != last_flags) { if (last_screen >= 0 && !fx_running()) fx_screen_changed(); if (last_screen >= 0 && (flags & 2) != (last_flags & 2)) sfx_play(flags & 2 ? SFX_OPEN : SFX_CLOSE); last_screen = (int)ui.screen; last_flags = flags; }
             fx_draw(ww, wh);
             Uint32 since_gone = SDL_GetTicks() - gone_at;
             if (gone && since_gone < 300) {   /* the screen that left fades out to black, well before the seam opens */

@@ -63,7 +63,7 @@ Z3_PLACES = [
 COOP_PLACES = [p for p in Z3_PLACES if p[0].startswith("ow_")]
 
 # Differences from the original game that are not corruption, checked by eye on the pictures. Key: (ROM kind, place);
-# kind "*" is any generated ROM, "LD" any ROM with Light/dark rooms on (Cozy and the options ROMs of SMZ3 and ALttP).
+# kind "*" is any generated ROM, "FD" any ROM with Fast doors on, "LD" any ROM with Light/dark rooms on (Cozy and the options ROMs of SMZ3 and ALttP).
 EXPECTED = {
     ("*", "sm_ceres_elevator"): "Ceres is skipped by the randomizers (the run starts on Zebes); a door into it from Zebes "
                                 "shows another background, and no run can get there",
@@ -74,6 +74,7 @@ EXPECTED = {
                                     "colour); same tiles by eye",
     ("smz3", "sm_golden_torizo"): "background layer 2 only: the heat palette cycle; same tiles by eye",
     ("smz3", "sm_green_shaft"): "background layer 2 only: the parallax layer stops at another offset; same room by eye",
+    ("FD", "sm_green_shaft"): "Fast doors on: as SMZ3's (which has fast doors), layer 2 stops at another offset",
     ("LD", "z3_dark_oldman"): "Light/dark rooms on: the dark room is drawn lit, as the option means",
     ("LD", "z3_dark_oldman2"): "Light/dark rooms on: the dark room is drawn lit",
     ("LD", "z3_dark_oldman_lamp"): "Light/dark rooms on: lit without the lamp's cone",
@@ -130,7 +131,7 @@ def matrix(args):
     rnd = random.Random(args.rng)
     roms = []
     opts = {"smz3": ["ScrewFrozen=1", "PbReveal=1", "RedDoors=1", "RefillStations=1", "FluteCancel=1", "MothulaSword=1", "QuickMorph=1", "LightDarkRooms=1"],
-            "z3": ["FluteCancel=1", "MothulaSword=1", "LightDarkRooms=1"], "sm": ["QuickMorph=1", "ScrewFrozen=1", "PbReveal=1", "RedDoors=1", "RefillStations=1"]}
+            "z3": ["FluteCancel=1", "MothulaSword=1", "LightDarkRooms=1"], "sm": ["QuickMorph=1", "ScrewFrozen=1", "PbReveal=1", "RedDoors=1", "RefillStations=1", "FastDoors=1"]}
     for game in args.games:
         for s in [rnd.randint(1, 2**31 - 2) for _ in range(args.seeds)]:
             if game == "mr":
@@ -320,7 +321,9 @@ def main():
             if share > FLAG_SHARE:
                 why = "%.0f%% of the cells differ from the original game" % (share * 100)
                 ld = "LightDarkRooms=1" in r.get("set", []) or (r.get("preset") == "cozy" and r["kind"] in ("smz3", "z3"))
-                exp = EXPECTED.get((r["kind"], n)) or EXPECTED.get(("*", n)) or (ld and EXPECTED.get(("LD", n)))
+                fd = "FastDoors=1" in r.get("set", [])
+                exp = (EXPECTED.get((r["kind"], n)) or EXPECTED.get(("*", n)) or (ld and EXPECTED.get(("LD", n)))
+                       or (fd and EXPECTED.get(("FD", n))))
                 if exp: lines.append("  expected %s: %s (%s)" % (n, why, exp))
                 else: flagged[n] = why
         for n, why in flagged.items():

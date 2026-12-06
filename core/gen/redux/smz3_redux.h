@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-enum { SMZ_REDUX_SCREW = 1, SMZ_REDUX_PBREVEAL = 2, SMZ_REDUX_FLUTE = 4, SMZ_REDUX_MOTHULA = 8, SMZ_REDUX_REDDOOR = 16, SMZ_REDUX_REFILL = 32 };
+enum { SMZ_REDUX_SCREW = 1, SMZ_REDUX_PBREVEAL = 2, SMZ_REDUX_FLUTE = 4, SMZ_REDUX_MOTHULA = 8, SMZ_REDUX_REDDOOR = 16, SMZ_REDUX_REFILL = 32, SMZ_REDUX_FASTDOOR = 64 };
 
 /* layout 0 = SMZ3, 1 = A Link to the Past alone, 2 = Super Metroid alone; z3 is the original ALttP ROM (NULL when the layout
  * has no ALttP half). -1 when a chosen patch does not fit (its bytes were changed by the randomizer). */

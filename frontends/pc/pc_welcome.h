@@ -33,6 +33,8 @@ void welcome_draw(float k, float ox, float oy);
 void fx_screen_changed(void);
 /* 1 while a screen change still covers most of the new screen: menu input waits for it. */
 int fx_busy(void);
+/* 1 while a transition is still on screen: a second change then rides on it instead of starting another. */
+int fx_running(void);
 void fx_draw(int win_w, int win_h);
 
 #endif

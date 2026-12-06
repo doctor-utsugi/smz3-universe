@@ -5,3 +5,9 @@ Changes on main since v0.18.3, for the next release's notes. Not built or tested
 - Two more Super Metroid changes from Super Metroid Redux, as custom run options (off by default; a run with one on leaves
   the Original ladder): red doors open with one missile instead of five, and a missile station also refills Super
   Missiles and Power Bombs (and works when only those are missing).
+- Super Metroid alone: a Fast doors and elevators option (off by default), from Map Rando: door transitions run twice
+  as fast and elevators move faster. SMZ3 runs already have both, so the option is not shown there.
+
+### PC and browser
+
+- The controller setup no longer plays its opening transition twice.

@@ -386,6 +386,7 @@ void fx_screen_changed(void) { fade_start = SDL_GetTicks(); }
 #define FX_OPEN 0.5f
 
 int fx_busy(void) { return fade_start && since(fade_start) < FX_HOLD + FX_OPEN * 0.6f; }
+int fx_running(void) { return fade_start && since(fade_start) < FX_HOLD + FX_OPEN; }
 
 void fx_draw(int win_w, int win_h)
 {
