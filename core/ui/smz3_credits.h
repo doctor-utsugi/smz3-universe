@@ -6,6 +6,7 @@ static const char *const CREDITS_LINES[] = {
     "Dan (danisreallycool): the first web",
     "  version and Map Rando on 32-bit",
     "  hosts",
+    "WickedPenguin88: QA",
     "#Randomizers",
     "SMZ3 and Super Metroid randomizers and",
     "  the Super Metroid base patch: Thomas",

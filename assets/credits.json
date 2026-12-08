@@ -3,7 +3,8 @@
   "lead": "SMZ3 Universe is made by Doctor Utsugi, built on the work of many people. Thank you all.",
   "sections": [
     {"title": "Contributors", "entries": [
-      {"text": "Dan (danisreallycool): the first web version and Map Rando on 32-bit hosts", "links": {"Dan (danisreallycool)": "https://github.com/danisreallycool"}}
+      {"text": "Dan (danisreallycool): the first web version and Map Rando on 32-bit hosts", "links": {"Dan (danisreallycool)": "https://github.com/danisreallycool"}},
+      {"text": "WickedPenguin88: QA", "links": {"WickedPenguin88": "https://www.reddit.com/user/WickedPenguin88/"}}
     ]},
     {"title": "Randomizers", "entries": [
       {"text": "SMZ3 and Super Metroid randomizers and the Super Metroid base patch: Thomas Backmark (tewtal)", "licence": "MIT"},
