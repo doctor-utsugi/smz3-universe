@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include "pc_compat.h"
 #include "smz3_version.h"
+#include "z3_flute_cancel.h"
 #include <SDL.h>
 #ifdef __EMSCRIPTEN__
 #include "web.h"
@@ -2447,6 +2448,8 @@ static void play(int slot, int game_save_only)
     /* a run made before the item shortcuts; Super Metroid alone has no hooks */
     if (run.mode == SMZ_MODE_SMZ3 && !smz_rom_shortcut_hooks(rom)) smz_rom_checksum(rom);
     else if (run.mode == SMZ_MODE_Z3 && !z3_rom_shortcut_hooks(rom)) z3_rom_update_checksum(rom);
+    if (run.mode == SMZ_MODE_SMZ3 && !redux_z3_flute_cancel_fix(rom, rl, 0)) smz_rom_checksum(rom);   /* the Agahnim 2 softlock */
+    else if (run.mode == SMZ_MODE_Z3 && !redux_z3_flute_cancel_fix(rom, rl, 1)) z3_rom_update_checksum(rom);
     if (slot + 1 == COOP_SLOT) {   /* ALttP: the give hook and the puppet; Super Metroid and SMZ3: the receive queue */
         const char *names[4] = {0};
         for (int i = 0; i < ui.race.room.n && i < 4; i++) names[i] = ui.race.room.p[i].name;

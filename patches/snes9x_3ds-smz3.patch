@@ -4332,10 +4332,10 @@ index 0000000..9f2e31d
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..aac0ba9
+index 0000000..4853975
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7604 @@
+@@ -0,0 +1,7607 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -4366,6 +4366,7 @@ index 0000000..aac0ba9
 +#include "smz3_goalicons.h"
 +#include "smz3_romderived.h"
 +#include "smz3_rewind.h"
++#include "z3_flute_cancel.h"
 +#include "smz3_sm.h"
 +#include "smz3_route.h"
 +#include "smz3_z3.h"
@@ -5487,7 +5488,8 @@ index 0000000..aac0ba9
 +    return ok;
 +}
 +
-+// Runs made before the item shortcuts get the ROM hooks that redraw the beam and the Y item (written once, into the file).
++// Runs made before the item shortcuts get the ROM hooks that redraw the beam and the Y item, and runs made with the first
++// flute cancel get its fixed code (written once, into the file).
 +static void addShortcutHooks(const char *romPath)
 +{
 +    size_t len = 0;
@@ -5495,6 +5497,8 @@ index 0000000..aac0ba9
 +    bool added = false;
 +    if (rom && len == SMZ_HOST_ROM_SIZE && smz_rom_shortcut_hooks(rom) == 0) { smz_rom_checksum(rom); added = true; }
 +    else if (rom && len == SMZ_Z3_ROM_SIZE && z3_rom_shortcut_hooks(rom) == 0) { z3_rom_update_checksum(rom); added = true; }
++    if (rom && len == SMZ_HOST_ROM_SIZE && redux_z3_flute_cancel_fix(rom, len, 0) == 0) { smz_rom_checksum(rom); added = true; }   // the Agahnim 2 softlock
++    else if (rom && len == SMZ_Z3_ROM_SIZE && redux_z3_flute_cancel_fix(rom, len, 1) == 0) { z3_rom_update_checksum(rom); added = true; }
 +    if (added) if (FILE *f = fopen(romPath, "r+b")) { fwrite(rom, 1, len, f); fclose(f); }
 +    free(rom);
 +}
@@ -10798,7 +10802,7 @@ index 0000000..aac0ba9
 +    static u64 lastMs = 0, nextToken = 0;
 +    static int deadBosses = 0;
 +    static int64_t nextHintAsk = 0, nextBeat = 0, nextPlayersNote = 0, nextChatPoll = 0;
-+    static u64 nextGoals = 0, nextPlaying = 0;
++    static u64 nextPlaying = 0;
 +    char discPath[96];
 +    snprintf(discPath, sizeof discPath, "%s/slot%d.discovery", runDir(), curSlot);
 +    if (gPlaySlot != curSlot) {
@@ -10867,7 +10871,6 @@ index 0000000..aac0ba9
 +        dailyDoneMs = r0.game == 3 ? 1 : 0;   // finished before: its time was sent then
 +        smz_counters_load(&goalc, r0.goals);
 +        wgReset();
-+        nextGoals = osGetTime() + 300000;
 +        nextPlaying = osGetTime() + 15000;   // a ranked monthly or weekly run counts as played: soon, then every 4 minutes
 +        nextHintAsk = newHintUntil = playersNoteUntil = nextBeat = nextPlayersNote = nextChatPoll = 0;
 +        memset(&dchat, 0, sizeof dchat);
@@ -10936,10 +10939,10 @@ index 0000000..aac0ba9
 +        if (have && fin && !finishedBefore && !finGoals) {   // the finish goes to the world goals at once, with this run counted
 +            finGoals = 1;
 +            smz_counters_tick(&goalc, 3, Memory.RAM, 0x20000, Memory.SRAM, 0x20000, (int)(trk.zelda_cleared + trk.metroid_cleared));
-+            nextGoals = 0;
 +        }
 +        if (have) smz_counters_text(&goalc, r1.goals, sizeof r1.goals);
-+        if (have && nowMs >= nextGoals) { nextGoals = nowMs + 300000; smzOnlineGoalsReport(curSlot + 1, r1.created, r1.id, slotOnline > 0, r1.goals); }
++        // in play the counters go at the finish and on leaving only (a player saw a short stutter every 5 minutes)
++        if (have && finGoals == 1) { finGoals = 2; smzOnlineGoalsReport(curSlot + 1, r1.created, r1.id, slotOnline > 0, r1.goals); }
 +        if (have && nowMs >= nextPlaying && (slotOnline == 2 || slotOnline == 3)) nextPlaying = nowMs + (smzOnlinePlaying(curSlot) ? 240000 : 15000);   // no token yet: soon again
 +        if (have && finishedBefore) {   // it keeps its result; its rewards only add up
 +            r1.boss_mask |= trk.boss_mask; r1.crystal_mask |= trk.crystal_mask;

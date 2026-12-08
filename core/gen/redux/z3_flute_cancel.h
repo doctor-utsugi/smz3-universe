@@ -9,4 +9,8 @@
  * Returns 0, or -1 when a byte it would write differs from the original game. */
 int redux_z3_flute_cancel(uint8_t *rom, size_t len, int layout, const uint8_t *base);
 
+/* A ROM made with the old code, whose cancel also skipped the bird's drop after Agahnim 2, gets the fixed one.
+ * Returns 0 when it rewrote it (the caller fixes the checksum), -1 when there was nothing to fix. */
+int redux_z3_flute_cancel_fix(uint8_t *rom, size_t len, int layout);
+
 #endif

@@ -10,6 +10,7 @@
 #include "smz3_version.h"
 #include "smz3_rom.h"
 #include "z3_rom.h"
+#include "z3_flute_cancel.h"
 
 #define NATIVE(name) Java_com_swordfish_lemuroid_app_shared_game_viewmodel_Smz3Native_##name
 
@@ -64,9 +65,11 @@ JNIEXPORT jbyteArray JNICALL NATIVE(addShortcutHooks)(JNIEnv *env, jclass cls, j
     int ok;
     if (n == 0x200000) {
         ok = z3_rom_shortcut_hooks((uint8_t *)b) == 0;
+        ok |= redux_z3_flute_cancel_fix((uint8_t *)b, (size_t)n, 1) == 0;   /* the Agahnim 2 softlock */
         if (ok) z3_rom_update_checksum((uint8_t *)b);
     } else {
         ok = smz_rom_shortcut_hooks((uint8_t *)b) == 0;
+        ok |= redux_z3_flute_cancel_fix((uint8_t *)b, (size_t)n, 0) == 0;
         if (ok) smz_rom_checksum((uint8_t *)b);
     }
     (*env)->ReleaseByteArrayElements(env, rom, b, ok ? 0 : JNI_ABORT);
