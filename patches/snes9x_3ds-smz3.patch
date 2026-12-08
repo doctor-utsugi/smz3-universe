@@ -4410,10 +4410,10 @@ index 0000000..9f2e31d
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..dd8e98e
+index 0000000..9469007
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7614 @@
+@@ -0,0 +1,7612 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -10843,17 +10843,16 @@ index 0000000..dd8e98e
 +
 +// A normal run's card offers Keep playing; ladder, daily, race, Draft and co-op runs keep their card as it is.
 +static bool cardKeeps() { return cardState == 1 && !daily && slotOnline < 1 && !rg.on && !cg.on && curSlot != SMZ_RACE_SLOT && curSlot != SMZ_COOP_SLOT; }
-+static bool keepAsked;   // the console resets after the frame, from the game's own save
-+static bool kept;   // Keep playing: the save's finished goal or credits bring no details back
++static bool kept;   // Keep playing: the ending that follows, or a save past it, brings no card back
 +
-+// The run stays finished with its time: it is played on as a finished run loaded again (no card, nothing sent).
++// The card goes and the game goes on into its ending; the run stays finished with its time (no card again, nothing sent).
 +static void cardKeep()
 +{
 +    finalMs = cardMs;
 +    finalRun.zelda_cleared = (int)cardZ; finalRun.zelda_total = (int)cardZT; finalRun.metroid_cleared = (int)cardM; finalRun.metroid_total = (int)cardMT;
 +    finishedBefore = true;
 +    cardState = 0;
-+    keepAsked = kept = true;
++    kept = true;
 +    uiCueSound(UI_CUE_CONFIRM);
 +    dirty = true;
 +}
@@ -11324,7 +11323,6 @@ index 0000000..dd8e98e
 +        wgAfterTick(&goalc);
 +    }
 +    runPendingState();
-+    if (keepAsked) { keepAsked = false; impl3dsResetConsole(); }
 +    if (barNoteUntil && now >= barNoteUntil) { barNoteUntil = 0; dirty = true; }
 +    if (chatNoteUntil && now >= chatNoteUntil) { chatNoteUntil = 0; dirty = true; }
 +    if (noStatesUntil && now >= noStatesUntil) { noStatesUntil = 0; dirty = true; }

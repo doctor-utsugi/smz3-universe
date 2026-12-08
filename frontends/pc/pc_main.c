@@ -2567,9 +2567,9 @@ static void play(int slot, int game_save_only)
     if (daily || online_slot_kind(slot + 1) || slot + 1 == RACE_SLOT) route_ranked();
     if (win2) dual_open(slot + 1, &run);
     int done_popup = 0, finished_before = run.game == 3;   /* the run-complete card, shown once when the run ends in this session */
-    /* Keep playing on the card of a normal run (not ladder, daily, race, Draft or co-op): the console restarts from the game's save */
+    /* Keep playing on the card of a normal run (not ladder, daily, race, Draft or co-op): the game goes on from where it is */
     int keep_ok = !daily && !slot_kind && !coop_run && slot + 1 != RACE_SLOT, keep_asked = 0;
-    int kept = 0;   /* Keep playing: the save's finished goal or credits are no second end */
+    int kept = 0;   /* Keep playing: the ending that follows, or a save past it, is no second end */
     int64_t final_ms = 0;
     Uint32 tracker_tip_at = SDL_GetTicks();   /* when the button that opens the tracker started showing */
     memset(&rg, 0, sizeof rg); g_side_goal[0] = 0;
@@ -2889,14 +2889,13 @@ static void play(int slot, int game_save_only)
             else if (act == DUAL_KEEP && done_popup && keep_ok && !rg.on) keep_asked = 1;
             else if (act == DUAL_PAUSE && rg.on && !rg.pick && !leaving && race_can_pause(go_in)) pause_open();
         }
-        if (keep_asked && done_popup && !exit_at) {   /* Keep playing: the run stays finished with its time, played on as a finished run loaded again */
+        if (keep_asked && done_popup && !exit_at) {   /* Keep playing: the card goes and the game goes on into its ending; the run stays finished with its time */
             snapshot_run(&run, &trk, finished);
             smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
             store_run_save(slot + 1, &run);
             done_popup = finished = 0;
             finished_before = 1;
             kept = 1;
-            emu_reset();
             sfx_play(SFX_SELECT);
         }
         keep_asked = 0;

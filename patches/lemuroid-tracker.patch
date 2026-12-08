@@ -4334,8 +4334,8 @@ index 6d06420..c927861 100644
 +        fin.start(com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Finish.Card(if (daily) "CHALLENGE COMPLETE" else "RUN COMPLETE", name, ladder, daily || (ladder != "Offline run" && !ladder.startsWith("Changed rules")), ms, zc, zt, mc, mt,
 +            b = if (keep) "Keep playing" else null))
 +        fin.onA = { runOnUiThread { finishDialog?.dismiss(); baseGameScreenViewModel.requestFinish() } }
-+        // the console restarts from the game's own save; the run keeps its finish (completedAt) and time
-+        fin.onB = if (!keep) fin.onA else ({ runOnUiThread { finishDialog?.dismiss(); fin.keepPlaying(); GlobalScope.launch { baseGameScreenViewModel.reset() } } })
++        // the card goes and the game goes on into its ending; the run keeps its finish (completedAt) and time
++        fin.onB = if (!keep) fin.onA else ({ runOnUiThread { finishDialog?.dismiss(); fin.keepPlaying() } })
 +        finishDialog = fin.host(this)
 +    }
 +
@@ -6149,7 +6149,7 @@ index 0000000..fbcb73d
 +
 +    fun clear() { card = null; open = false }
 +
-+    /** Keep playing: the card goes and the game restarts; the save's finished goal or credits bring no details back. */
++    /** Keep playing: the card goes and the game goes on; its ending, or a save past it, brings no details back. */
 +    @Volatile private var kept = false
 +    fun keepPlaying() { kept = true; clear() }
 +    fun reset() { kept = false; clear() }
