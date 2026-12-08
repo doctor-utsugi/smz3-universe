@@ -163,7 +163,7 @@ index 591688c..9dc0168 100644
  
      TEX_COUNT,
 diff --git a/source/3dsimpl.cpp b/source/3dsimpl.cpp
-index d4fca8e..6fe85e9 100644
+index d4fca8e..2f2c7b0 100644
 --- a/source/3dsimpl.cpp
 +++ b/source/3dsimpl.cpp
 @@ -8,6 +8,7 @@
@@ -182,6 +182,15 @@ index d4fca8e..6fe85e9 100644
      float tx0;
      float ty0;
      float tx1;
+@@ -333,7 +335,7 @@ bool impl3dsInitialize()
+ 	Settings.NoPatch = TRUE;
+     Settings.ServerName [0] = 0;
+     Settings.ThreadSound = FALSE;
+-    Settings.AutoSaveDelay = 3600;       // SRAM auto-save delay in frames (~60 seconds at 60fps)
++    Settings.AutoSaveDelay = -1;         // no timed SRAM write: see settings3dsUpdate
+ #ifdef _NETPLAY_SUPPORT
+     Settings.Port = NP_DEFAULT_PORT;
+ #endif
 @@ -438,10 +440,55 @@ void impl3dsFinalize()
  // from the 2nd core before copying it to the actual
  // output buffer.
@@ -481,7 +490,7 @@ index c8b5241..d7673cd 100644
  
  }
 diff --git a/source/3dsmain.cpp b/source/3dsmain.cpp
-index 3692a54..2e63dbe 100644
+index 3692a54..817cf5c 100644
 --- a/source/3dsmain.cpp
 +++ b/source/3dsmain.cpp
 @@ -14,6 +14,7 @@
@@ -568,25 +577,42 @@ index 3692a54..2e63dbe 100644
      AddMenuHeader2(items, ""_s);
      std::string info = std::string(settings3dsGetAppVersion("  Snes9x for 3DS v")) + " \267 github.com/matbo87/snes9x_3ds";
      AddMenuDisabledOption(items, info);
-@@ -834,6 +850,17 @@ const std::vector<SMenuItem>& makeOptionsForInFramePaletteChanges() {
+@@ -811,25 +827,24 @@ const std::vector<SMenuItem>& makeOptionsForFrameRate() {
      return items;
  }
  
-+const std::vector<SMenuItem>& makeOptionsForColours() {
-+    static std::vector<SMenuItem> items;
-+    if (items.empty()) {
+-const std::vector<SMenuItem>& makeOptionsForAutoSaveSRAMDelay() {
++const std::vector<SMenuItem>& makeOptionsForInFramePaletteChanges() {
+     static std::vector<SMenuItem> items;
+     if (items.empty()) {
+-        items.reserve(4);
+-        AddMenuDialogOption(items, 1, "1 second"_s, ""_s);
+-        AddMenuDialogOption(items, 2, "10 seconds"_s, ""_s);
+-        AddMenuDialogOption(items, 3, "60 seconds"_s, ""_s);
+-        AddMenuDialogOption(items, 4, "Disabled"_s,   ""_s);
 +        items.reserve(3);
++        AddMenuDialogOption(items, 1, "Enabled"_s,          "Best (slower)"_s);
++        AddMenuDialogOption(items, 2, "Disabled Style 1"_s, "Faster than \"Enabled\" (start palette)"_s);
++        AddMenuDialogOption(items, 3, "Disabled Style 2"_s, "Faster than \"Enabled\" (final palette)"_s);
+     }
+     return items;
+ }
+ 
+-const std::vector<SMenuItem>& makeOptionsForInFramePaletteChanges() {
++const std::vector<SMenuItem>& makeOptionsForColours() {
+     static std::vector<SMenuItem> items;
+     if (items.empty()) {
+         items.reserve(3);
+-        AddMenuDialogOption(items, 1, "Enabled"_s,          "Best (slower)"_s);
+-        AddMenuDialogOption(items, 2, "Disabled Style 1"_s, "Faster than \"Enabled\" (start palette)"_s);
+-        AddMenuDialogOption(items, 3, "Disabled Style 2"_s, "Faster than \"Enabled\" (final palette)"_s);
 +        AddMenuDialogOption(items, 0, "Original"_s, "The SNES palette as it is"_s);
 +        AddMenuDialogOption(items, 1, "Vivid"_s, "A little more colour"_s);
 +        AddMenuDialogOption(items, 2, "Intense"_s, "Much more colour"_s);
-+    }
-+    return items;
-+}
-+
- const std::vector<SMenuItem>& makeOptionsForScreenFilter() {
-     static std::vector<SMenuItem> items;
-     if (items.empty()) {
-@@ -858,6 +885,15 @@ void makeOptionMenu(std::vector<SMenuItem>& items, std::vector<SMenuTab>& menuTa
+     }
+     return items;
+ }
+@@ -858,6 +873,15 @@ void makeOptionMenu(std::vector<SMenuItem>& items, std::vector<SMenuTab>& menuTa
                      } 
                  });
      
@@ -602,7 +628,16 @@ index 3692a54..2e63dbe 100644
      AddMenuPicker(items, "  Scale Filter"_s, "Applies when the game screen is stretched/zoomed in.\n\"Sharp\" may distort details,\n\"Balanced\" has minor performance impact."_s,
          makeOptionsForScreenFilter(), static_cast<int>(settings3DS.ScreenFilter), DIALOG_TYPE_INFO, true,
          []( int val ) {
-@@ -1383,7 +1419,7 @@ bool settingsReadWriteFullListByGame(bool writeMode)
+@@ -1071,8 +1095,6 @@ void makeOptionMenu(std::vector<SMenuItem>& items, std::vector<SMenuTab>& menuTa
+         []( int val ) { CheckAndUpdateToggle( settings3DS.AutoSavestate, val ); });
+     items.emplace_back(nullptr, MenuItemType::Textarea, "  (creates an *.auto.frz file inside \"savestates\" directory)"_s, ""_s);
+ 
+-    AddMenuPicker(items, "  SRAM Auto-Save Delay"_s, "Periodically writes SRAM to the SD card.\nEach write can briefly freeze the game.\nDisabled still saves on exit/sleep."_s, makeOptionsForAutoSaveSRAMDelay(), settings3DS.SRAMSaveInterval, DIALOG_TYPE_INFO, true,
+-                  []( int val ) { CheckAndUpdate( settings3DS.SRAMSaveInterval, val ); });
+     AddMenuCheckbox(items, "  Force SRAM Write on Pause"_s, settings3DS.ForceSRAMWriteOnPause,
+                     []( int val ) { CheckAndUpdateToggle( settings3DS.ForceSRAMWriteOnPause, val ); });
+ 
+@@ -1383,7 +1405,7 @@ bool settingsReadWriteFullListByGame(bool writeMode)
      config3dsReadWriteInt32(stream, writeMode, "SRAMInterval=%d\n", &settings3DS.SRAMSaveInterval, 0, 4);
      config3dsReadWriteEnum(stream, writeMode, "ForceSRAMWrite=%d\n", &settings3DS.ForceSRAMWriteOnPause, 0, 1);
      config3dsReadWriteEnum(stream, writeMode, "BindCirclePad=%d\n", &settings3DS.BindCirclePad, 0, 1);
@@ -611,7 +646,7 @@ index 3692a54..2e63dbe 100644
  
      static const char *buttonName[10] = {"A", "B", "X", "Y", "L", "R", "ZL", "ZR", "SELECT","START"};
      char keyBuf[64];
-@@ -1557,6 +1593,20 @@ bool settingsReadWriteFullListGlobal(bool writeMode)
+@@ -1557,6 +1579,20 @@ bool settingsReadWriteFullListGlobal(bool writeMode)
  
      config3dsReadWriteEnum(stream, writeMode, "ShowFPS=%d\n", &settings3DS.ShowFPS, 0, 1);
  
@@ -632,7 +667,7 @@ index 3692a54..2e63dbe 100644
      return true;
  }
  
-@@ -1608,6 +1658,10 @@ bool emulatorLoadRom()
+@@ -1608,6 +1644,10 @@ bool emulatorLoadRom()
  
      char romFileNameFullPath[PATH_MAX];
      snprintf(romFileNameFullPath, sizeof(romFileNameFullPath), "%s%s", file3dsGetCurrentDir(), romFileName);
@@ -643,7 +678,7 @@ index 3692a54..2e63dbe 100644
  
      // Block the audio mixing thread from touching APU/memory state while
      // Memory.LoadROM tears down and rebuilds SNES9x globals AND while
-@@ -2103,7 +2157,7 @@ void onDirectoryEntrySelected(
+@@ -2103,7 +2143,7 @@ void onDirectoryEntrySelected(
              menu3dsRunBadgeCache(dialogTab, currentMenuTab, menuTabs, romFileName);
  
              // Restore after RA identification; pause the mixer while state changes.
@@ -652,7 +687,7 @@ index 3692a54..2e63dbe 100644
                  snd3dsDrainMixing();
                  impl3dsLoadStateAuto();
                  snd3dsResumeMixing();
-@@ -2133,116 +2187,77 @@ void onDirectoryEntrySelected(
+@@ -2133,116 +2173,77 @@ void onDirectoryEntrySelected(
      }
  }
  
@@ -829,7 +864,7 @@ index 3692a54..2e63dbe 100644
  }
  
  //--------------------------------------------------------
-@@ -2255,11 +2270,6 @@ bool emulatorInitialize()
+@@ -2255,11 +2256,6 @@ bool emulatorInitialize()
      log3dsInitialize();
      log3dsWrite("==== START Logging (%s, %s) ====", settings3dsGetAppVersion("v"), log3dsGetCurrentDate());
  
@@ -841,7 +876,7 @@ index 3692a54..2e63dbe 100644
      
      Result rc = romfsInit();
      settings3DS.isRomFsLoaded = !R_FAILED(rc);
-@@ -2271,13 +2281,14 @@ bool emulatorInitialize()
+@@ -2271,13 +2267,14 @@ bool emulatorInitialize()
      if (!file3dsInitialize()) return false;
      if (!gpu3dsInitialize()) return false;
      if (!ui3dsInitialize()) return false;
@@ -858,7 +893,7 @@ index 3692a54..2e63dbe 100644
  
      enableAptHooks();
  
-@@ -2289,6 +2300,7 @@ bool emulatorInitialize()
+@@ -2289,6 +2286,7 @@ bool emulatorInitialize()
      log3dsWrite("linear: %dkb / %dkb", (GPU3DS.linearMemTotal - linearSpaceFree()) / 1024, GPU3DS.linearMemTotal / 1024);
      log3dsWrite("vram: %dkb / %dkb", (GPU3DS.vramTotal - vramSpaceFree()) / 1024, GPU3DS.vramTotal / 1024);
  	log3dsWrite("---- initialized ----");
@@ -866,7 +901,7 @@ index 3692a54..2e63dbe 100644
  
      return true;
  }
-@@ -2314,6 +2326,7 @@ int emulatorFinalize()
+@@ -2314,6 +2312,7 @@ int emulatorFinalize()
      ui3dsFinalize();
      gpu3dsFinalize();
      file3dsFinalize();
@@ -874,7 +909,7 @@ index 3692a54..2e63dbe 100644
      romfsExit();
  
      osSetSpeedupEnable(false);
-@@ -2508,9 +2521,11 @@ void emulatorLoop()
+@@ -2508,9 +2507,11 @@ void emulatorLoop()
          t3dsStartTimer(TIMER_RUN_ONE_FRAME);
          impl3dsRunOneFrame(firstFrame, skipDrawing);
          t3dsStopTimer(TIMER_RUN_ONE_FRAME);
@@ -886,7 +921,7 @@ index 3692a54..2e63dbe 100644
          skipDrawing = paceFrame(actualTicksThisFrame, totalFrames, snesFramesSkipped);
  
          // FPS display (~every second)
-@@ -2552,7 +2567,13 @@ int main()
+@@ -2552,7 +2553,13 @@ int main()
  {
      APT_CheckNew3DS(&settings3DS.isNew3DS);
      osSetSpeedupEnable(true);
@@ -900,7 +935,7 @@ index 3692a54..2e63dbe 100644
  
      // ---- load/update settings first ----
      menu3dsSetHotkeysData(hotkeysData);
-@@ -2560,6 +2581,17 @@ int main()
+@@ -2560,6 +2567,17 @@ int main()
      settings3dsResetGameDefaults();
      // load global config, overwrites defaults if file exists
      cfgFileAvailable[0] = settingsReadWriteFullListGlobal(false);
@@ -918,7 +953,7 @@ index 3692a54..2e63dbe 100644
      settings3dsUpdate(false);
  
      if (!emulatorInitialize()) {
-@@ -2589,6 +2621,7 @@ int main()
+@@ -2589,6 +2607,7 @@ int main()
      menu3dsShowSplashMessage("Saving & Exiting");
      
      settingsSave(settings3DS.isRomLoaded);
@@ -950,7 +985,7 @@ index c3a443f..f4b60ca 100644
                  gpu3dsFrameEnd();
              }
 diff --git a/source/3dssettings.cpp b/source/3dssettings.cpp
-index 4593f02..5dc990d 100644
+index 4593f02..80315b6 100644
 --- a/source/3dssettings.cpp
 +++ b/source/3dssettings.cpp
 @@ -27,8 +27,10 @@ void settings3dsResetGlobalDefaults() {
@@ -966,6 +1001,23 @@ index 4593f02..5dc990d 100644
      settings3dsApplyScreenStretch();
      
      settings3DS.TicksPerFrame = TICKS_PER_FRAME_SNES_NTSC;
+@@ -198,14 +200,8 @@ void settings3dsUpdate(bool includeGameSettings)
+         else // 3
+             SNESGameFixes.PaletteCommitLine = -1;
+ 
+-        if (settings3DS.SRAMSaveInterval == 1)
+-            Settings.AutoSaveDelay = 60;
+-        else if (settings3DS.SRAMSaveInterval == 2)
+-            Settings.AutoSaveDelay = 600;
+-        else if (settings3DS.SRAMSaveInterval == 3)
+-            Settings.AutoSaveDelay = 3600;
+-        else
+-            Settings.AutoSaveDelay = -1;
++        // never a timed SRAM write in play: on the SD card it holds the game; it goes on pause, HOME, sleep and exit
++        Settings.AutoSaveDelay = -1;
+ 
+         if (settings3DS.UseGlobalButtonMappings) {
+             for (int i = 0; i < 10; i++)
 diff --git a/source/3dssettings.h b/source/3dssettings.h
 index 463301f..0d63add 100644
 --- a/source/3dssettings.h
@@ -1235,7 +1287,7 @@ index 69b00ac..70675a6 100644
  				IPPU.HDMA = 0;
  				// Bits 7 and 6 of $4212 are computed when read in S9xGetPPU.
 diff --git a/source/Snes9x/gfx.cpp b/source/Snes9x/gfx.cpp
-index d8bd9ec..89ada0a 100644
+index d8bd9ec..db3d0a4 100644
 --- a/source/Snes9x/gfx.cpp
 +++ b/source/Snes9x/gfx.cpp
 @@ -12,6 +12,7 @@
@@ -1321,6 +1373,15 @@ index d8bd9ec..89ada0a 100644
  
  			if (finalColor != IPPU.ScreenColors [cgaddr])
  			{
+@@ -910,7 +953,7 @@ void S9xEndScreenRefresh ()
+ 				CPU.AutoSaveTimer = 1;
+ 			}
+ 		}*/
+-		if (CPU.AutoSaveTimer == 0)
++		if (CPU.AutoSaveTimer == 0 && Settings.AutoSaveDelay > 0)
+ 		{
+ 			//CPU.AccumulatedAutoSaveTimer = 0;
+ 			CPU.AutoSaveTimer = Settings.AutoSaveDelay;		// Auto-save SRAM in x frames.
 diff --git a/source/Snes9x/gfx.h b/source/Snes9x/gfx.h
 index 907b68a..1c553c2 100644
 --- a/source/Snes9x/gfx.h
@@ -2139,10 +2200,10 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..3ae3df3
+index 0000000..ce023b8
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,2015 @@
+@@ -0,0 +1,2032 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
@@ -2351,17 +2412,34 @@ index 0000000..3ae3df3
 +
 +// ---- profile, install id
 +
++// read from the SD card once: the daily chat asks for the name every 6 s in play
++static char gProfile[96];
++static volatile int gProfileRead;   // 0 not read, 1 read, 2 no file
++static LightLock gProfileLock = 1;
++
 +bool smzOnlineProfileLoad(char *out, size_t cap)
 +{
-+    size_t n;
-+    char *t = readText(ONLINE_DIR "/player.txt", &n);
-+    if (!t) return false;
-+    snprintf(out, cap, "%s", t);
-+    free(t);
-+    return true;
++    LightLock_Lock(&gProfileLock);
++    if (!gProfileRead) {
++        char *t = readText(ONLINE_DIR "/player.txt", NULL);
++        snprintf(gProfile, sizeof gProfile, "%s", t ? t : "");
++        gProfileRead = t ? 1 : 2;
++        free(t);
++    }
++    bool have = gProfileRead == 1;
++    if (have) snprintf(out, cap, "%s", gProfile);
++    LightLock_Unlock(&gProfileLock);
++    return have;
 +}
 +
-+void smzOnlineProfileSave(const char *text) { writeText(ONLINE_DIR "/player.txt", text, strlen(text)); }
++void smzOnlineProfileSave(const char *text)
++{
++    writeText(ONLINE_DIR "/player.txt", text, strlen(text));
++    LightLock_Lock(&gProfileLock);
++    snprintf(gProfile, sizeof gProfile, "%s", text);
++    gProfileRead = 1;
++    LightLock_Unlock(&gProfileLock);
++}
 +
 +// The name and country the server shows ("Player" and none when the profile has not been filled in).
 +static void playerOf(char name[32], char country[4])
@@ -3103,7 +3181,7 @@ index 0000000..3ae3df3
 +bool smzOnlinePlaying(int slot)
 +{
 +    int kind = smzOnlineSlotKind(slot);
-+    if ((kind != 2 && kind != 3) || !exists(pathOf(ONLINE_DIR "/slot%d.token", slot))) return false;
++    if ((kind != 2 && kind != 3) || gTokenSlot != slot) return false;   // the token thread knows: no SD access from the game's thread
 +    netUp();
 +    if (gHttpReady) spawn(playingThread, (void *)(intptr_t)slot);
 +    return true;
@@ -4332,10 +4410,10 @@ index 0000000..9f2e31d
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..4853975
+index 0000000..dd8e98e
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7607 @@
+@@ -0,0 +1,7614 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -4390,6 +4468,7 @@ index 0000000..4853975
 +#include "snes9x.h"
 +#include "memmap.h"
 +#include "gfx.h"
++#include "ppu.h"
 +#include "3dsgpu.h"
 +#include "3dsimpl.h"
 +#include "3dsimpl_gpu.h"
@@ -4530,7 +4609,7 @@ index 0000000..4853975
 +struct PendText { char path[96]; char *data; size_t len; };
 +static SmzRun pendRun;
 +static char pendRunPath[96];
-+static PendText pendTexts[2];
++static PendText pendTexts[3];
 +
 +static void pendText(const char *path, const char *data, size_t len)   // replaces the copy kept for the same file
 +{
@@ -4544,6 +4623,8 @@ index 0000000..4853975
 +    snprintf(t->path, sizeof t->path, "%s", path);
 +    t->data = copy; t->len = len;
 +}
++
++static void pendForget(const char *path) { for (PendText &p : pendTexts) if (p.data && !strcmp(p.path, path)) { free(p.data); p.data = NULL; } }
 +
 +static void dailyFlush();
 +
@@ -5773,6 +5854,7 @@ index 0000000..4853975
 +static void liveDrop()
 +{
 +    liveWait();
++    pendForget(RACE_LIVE_FILE);
 +    remove(RACE_LIVE_FILE); remove(RACE_LIVE_STATE); remove(RACE_LIVE_STATE ".goals"); remove(RACE_LIVE_TMP);
 +    rg.liveOn = false;
 +}
@@ -9598,8 +9680,7 @@ index 0000000..4853975
 +        char tok[100], text[200];
 +        smzRaceToken(tok, sizeof tok);
 +        int n = snprintf(text, sizeof text, "%s\n%s\n-1\n", tok, r->code);
-+        mkdir(RUN_DIR, 0777);
-+        if (FILE *f = fopen(RACE_LIVE_FILE, "wb")) { fwrite(text, 1, (size_t)n, f); fclose(f); }
++        pendText(RACE_LIVE_FILE, text, (size_t)n);   // written with the run's files when the game stands still
 +        rg.liveOn = true;
 +    } else if (!live && rg.liveOn && r->state != RACE_NONE) liveDrop();
 +    if (!rg.ended && (r->state == RACE_FINISHED || r->state == RACE_CANCELLED)) { rg.ended = rg.card = true; got = true; }
@@ -11233,6 +11314,10 @@ index 0000000..4853975
 +    if (cg.on && curSlot == gPlaySlot) coopInGame();
 +    raceHold(raceFrozen() || raceWaiting() || askState >= 0 || (rg.on && rg.card && !rg.paused));   // also while a state question or the race's card takes A and B
 +    if (tick || curSlot != gPlaySlot) { trackerUpdate(); debugTouches(); dirty = true; }
++    // the game saved (its SRAM changed): to the SD card at its next black screen, where the hold is not seen
++    static bool savePend;
++    if (tick && trk.save_changed) savePend = true;
++    if (savePend && (PPU.ForcedBlanking || PPU.Brightness == 0)) { savePend = false; if (CPU.SRAMModified) S9xAutoSaveSRAM(); runFlush(); }
 +    static unsigned frames;
 +    if (++frames % 6 == 0 && curSlot >= 0 && curSlot == gPlaySlot && !goalsPending && !rwOpen && !pvOpen) {   // ~100 ms: an enemy's death is short
 +        smz_counters_tick(&goalc, trk.started ? (int)trk.game : 0, Memory.RAM, 0x20000, Memory.SRAM, 0x20000, (int)(trk.zelda_cleared + trk.metroid_cleared));

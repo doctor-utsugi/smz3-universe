@@ -8,5 +8,8 @@ Changes on main since v0.18.4, for the next release's notes. Not built or tested
 
 ### 3DS
 
-- No more short stutter every 5 minutes in play: the world goals counters are sent at the finish and when you leave the
-  game, not every 5 minutes.
+- No more short stutter every 5 minutes in play. A write to the SD card holds the game for a moment, so nothing is
+  written while you play: the world goals counters go at the finish and when you leave the game, and a race's file and
+  the player name are kept in memory. When the game saves (Save and Quit, a save station), the save goes to the SD card
+  at its next black screen; the pause menu, HOME, sleep and closing write it as before. The SRAM Auto-Save Delay
+  option is gone: its timed writes were the same kind of stutter.
