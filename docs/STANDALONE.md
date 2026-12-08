@@ -273,7 +273,20 @@ release is out the carousel says so, with Options > Update.
 | Next | Inverted, Retro, Triforce Pieces, Ganonhunt, Completionist; the customizer (plando) |
 | Then | Overworld Glitches and Major Glitches logic (in the same PHP regions); No Logic |
 | Later | Enemizer: boss shuffle (a table and a few writes), then enemy, damage and health shuffle (a larger port of Zarby89's C#). Enemizer is the most mentioned format in recent alttpr races, so it gets its table once both are in |
-| Not planned | Entrance shuffle (see Not doing) |
+| Not planned | Entrance shuffle (see Not doing, and the notes below) |
+
+Entrance shuffle, notes for a later plan (players asked for it in December 2026; nothing is decided):
+
+- Sources players pointed at: [AmazingAmpharos/ALttPEntranceRandomizer](https://github.com/AmazingAmpharos/ALttPEntranceRandomizer/releases)
+  (the original, Python), [sporchia/alttp_vt_randomizer `EntranceRandomizer.php`](https://github.com/sporchia/alttp_vt_randomizer/blob/master/app/EntranceRandomizer.php)
+  (alttpr.com's wrapper: it runs the Python program, pinned as cassidoxa's fork, see the table above, and has no shuffle of
+  its own) and [alttpr/csrando](https://github.com/alttpr/csrando) (another randomizer in C#, with its own logic).
+- Our generator keeps alttpr.com's region rules, fixed per region; the shuffle needs a graph of entrances and exits
+  joined at random and a reachability search over it, so a port to C is close to a second ALttP generator.
+- The other way is the one Map Rando takes on the 3DS: the server runs the Python program and sends a BPS patch, with
+  a pool of seeds made ahead for play without a connection. Python cannot be built into the apps the way Map Rando's
+  Rust is, so this way would serve every host.
+- Either way the app's logic view and map labels assume fixed entrances, and Crosskeys would get a ladder table.
 
 ### SM
 

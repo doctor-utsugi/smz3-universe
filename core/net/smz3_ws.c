@@ -8,7 +8,7 @@
 #include <emscripten/websocket.h>
 
 /* The browser's WebSocket: connecting finishes later, messages arrive in callbacks on this thread's event loop and
- * wait in a ring until smz3_ws_poll takes them. Port 443 means wss:// (an https page allows no other). */
+ * wait in a ring until smz3_ws_poll takes them. */
 #define RING 64
 
 struct smz3_ws {
@@ -41,8 +41,9 @@ smz3_ws *smz3_ws_open(const char *host, int port, const char *path, int timeout_
     (void)timeout_ms;
     if (!emscripten_websocket_is_supported()) { snprintf(err, errlen, "no WebSocket in this browser"); return NULL; }
     char url[512];
+    int tls = port == 443 || EM_ASM_INT({ return location.protocol === 'https:' ? 1 : 0; });   /* an https page allows only wss:// */
     if (port == 443) snprintf(url, sizeof url, "wss://%s%s", host, path);
-    else snprintf(url, sizeof url, "ws://%s:%d%s", host, port, path);
+    else snprintf(url, sizeof url, "%s://%s:%d%s", tls ? "wss" : "ws", host, port, path);
     smz3_ws *ws = calloc(1, sizeof *ws);
     if (!ws) { snprintf(err, errlen, "no memory"); return NULL; }
     EmscriptenWebSocketCreateAttributes a;
@@ -85,7 +86,8 @@ void smz3_ws_close(smz3_ws *ws)
     free(ws);
 }
 
-uint32_t smz3_ws_ms(void) { return (uint32_t)emscripten_get_now(); }
+/* through 64 bits: the browser's clock counts from 1970, past what a float to 32 bit conversion keeps (it stuck at the max) */
+uint32_t smz3_ws_ms(void) { return (uint32_t)(uint64_t)emscripten_get_now(); }
 
 #else
 

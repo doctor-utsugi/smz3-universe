@@ -30,7 +30,11 @@ static void server_host(const char *url, char *host, size_t cap, int *port)
     snprintf(host, cap, "%s", p);
     host[strcspn(host, "/")] = 0;
     char *colon = strchr(host, ':');
+#ifdef __EMSCRIPTEN__
+    *port = strncmp(url, "https://", 8) ? 80 : 443;   /* an https page opens only wss://, which smz3_ws picks for 443 */
+#else
     *port = 80;
+#endif
     if (colon) { *port = atoi(colon + 1); *colon = 0; }
 }
 
