@@ -538,8 +538,27 @@ static long version_rank(const char *v)
     return a * 1000000L + b * 1000L + c;
 }
 
+/* The maintenance line: from a day before the window until it ends. 0 when there is none to show. */
+static int maint_line(const SmzUi *u, char *buf, size_t cap)
+{
+    int64_t now = (int64_t)time(NULL), to = u->maint_start - now, left = u->maint_end - now;
+    if (!u->maint_end || left <= 0 || to > 24 * 3600) return 0;
+    int64_t s = to > 0 ? to : left, h = s / 3600, mn = (s % 3600 + 59) / 60;
+    if (to > 0) snprintf(buf, cap, "Online maintenance in %dh %02dm, for 2h", (int)h, (int)mn);
+    else snprintf(buf, cap, "Online maintenance: back in %dh %02dm", (int)h, (int)mn);
+    return 1;
+}
+
 int ui_update_load_json(SmzUi *u, const char *json, const char *mine, int can_install)
 {
+    const char *m = json ? strstr(json, "\"maint\":") : NULL;
+    int in = m ? json_int(m, "\"in\":", 0) : 0, left = m ? json_int(m, "\"left\":", 0) : 0;
+    if (!m) u->maint_start = u->maint_end = 0;
+    else if (in != u->maint_in || left != u->maint_left) {
+        int64_t now = (int64_t)time(NULL);
+        u->maint_start = now + in; u->maint_end = now + left;
+    }
+    u->maint_in = in; u->maint_left = left;
     char tag[16];
     json_str(json, "\"tag\":\"", tag, sizeof tag);
     long have = version_rank(mine), got = version_rank(tag);
@@ -3028,6 +3047,7 @@ void ui_draw(SmzUi *u)
             text(u, x + w / 2, y + h * 2 / 3 + 16, C_DIM, 1, u->game_state[g] == UI_GAME_SOON ? "Coming soon" : u->game_state[g] == UI_GAME_NO_ROM ? (g == SMZ_MODE_SMZ3 ? "Needs both ROMs" : "Add its ROM") : GAME_LINES[g]);
         }
         if (u->notice[0]) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, u->notice);
+        else if (maint_line(u, buf, sizeof buf)) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, buf);
         else if (u->update[0]) { snprintf(buf, sizeof buf, "%s is out. See changes in smz3.com/new", u->update); text(u, UI_W / 2, UI_H - 30, C_GOLD, 1, buf); }
         legend(u, "Left Right Turn  A Choose");
         site_mark(u);
@@ -3047,6 +3067,7 @@ void ui_draw(SmzUi *u)
             if (off) text(u, UI_W - 32, y + h / 2 - 6, C_DIM, 2, "Offline");
         }
         if (u->notice[0]) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, u->notice);
+        else if (maint_line(u, buf, sizeof buf)) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, buf);
         else if (u->update[0]) { snprintf(buf, sizeof buf, "%s is out. See changes in smz3.com/new", u->update); text(u, UI_W / 2, UI_H - 30, C_GOLD, 1, buf); }
         legend(u, "A Choose  B Games");
         break;

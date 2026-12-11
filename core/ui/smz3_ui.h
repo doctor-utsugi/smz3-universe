@@ -96,6 +96,8 @@ typedef struct {
     int staging;        /* set by the host: the online calls go to a test server (server.txt), shown in the top corner */
     char update[16];    /* a newer release ("v0.9.0") than this build, "" none; update_install: the host can install it */
     int update_install;
+    int64_t maint_start, maint_end;   /* the online maintenance window on this device's clock (time()), 0 none */
+    int maint_in, maint_left;         /* the answer's own seconds: the same answer again (a cached one) moves nothing */
     char player[24], country[3]; /* the profile sent with finished runs; country is an ISO 3166 code or empty */
     int country_cursor, country_scroll;
     char monthly_label[16]; int monthly_seed;  /* the month's fixed seed (0 until the host knows it) and its label, e.g. 2026-10 */
@@ -320,7 +322,8 @@ void ui_roms_note(SmzUi *u, const char *note);
 void ui_tick(SmzUi *u, int ms);
 /* The server's /api/version answer ({"tag":"v0.9.0"}) against this build's version (SMZ3_VERSION): when the tag is newer,
  * the start menu says so and Options gets an Update row. can_install: picking it comes back as ACT_UPDATE and the host
- * downloads and installs u->update; 0 only says where to get it. A "dev" build never sees one. Returns 1 when newer. */
+ * downloads and installs u->update; 0 only says where to get it. A "dev" build never sees one. Returns 1 when newer.
+ * Its maint {in, left} (seconds from now) is the online maintenance window, announced on the games and start screens. */
 int ui_update_load_json(SmzUi *u, const char *json, const char *mine, int can_install);
 /* Online races: once enabled, Championship opens the race screens. The host answers the actions: ACT_RACE_CREATE (race.size,
  * race.format 0 full 1 sprint 2 half, RACE_DRAFT a Draft, race.is_public), ACT_RACE_JOIN (race.code), ACT_RACE_FIND (then ui_race_rooms), ACT_RACE_CLOSE,

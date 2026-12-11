@@ -437,3 +437,6 @@ a.pill { display: inline-flex; align-items: center; text-decoration: none; }
 .btn-support:hover .heart, .btn-support:focus-visible .heart { animation: heartbeat 0.9s ease-in-out infinite; }
 @keyframes heartbeat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.22); } 30% { transform: scale(1); } 45% { transform: scale(1.12); } 60% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .btn-support:hover .heart, .btn-support:focus-visible .heart { animation: none; } }
+
+/* The online maintenance window, shown from a day before it until it ends (site.js loadVersion). */
+.maint-note { margin: 12px 0 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--gold); text-align: center; font-size: 0.95rem; }

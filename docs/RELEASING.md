@@ -14,8 +14,12 @@ Only with the owner's yes for that version (CLAUDE.md). The steps, in order:
    the last release, rebuild `smz3daily` (also installed as `smz3draft`) from the tag with
    `server/ladder/build-daily.sh` on the server, and check it gives the same daily and Draft seeds as the old one for
    a few windows before installing it. If the proof rules changed, rebuild `smz3check` with
-   `server/ladder/build-check.sh` the same way. Restart the `smz3` service: `/api/version` then reports the new tag at
-   once (it asks GitHub at most every 15 minutes otherwise).
+   `server/ladder/build-check.sh` the same way. Never restart the `smz3` service at release time: a restart cuts every
+   player online. A release that changes nothing under `server/` needs none (`/api/version` reports the new tag within
+   15 minutes). One that does is staged for the weekly maintenance window, Tuesday 07:00-09:00 Spain time, with
+   `SMZ3_SERVER_HOST=user@server tools/server-stage.sh <tag>`: the apps and smz3.com announce the window from a day
+   before, new race and co-op rooms stop an hour before it, and a timer puts the patch in place and restarts `smz3` when
+   it starts. A rebuilt `smz3daily` or `smz3check` goes into `/srv/smz3/app.next` after staging, so it lands with it.
 5. smz3.com. `frontends/site/deploy.sh` (with `SMZ3_SITE_HOST`) puts the site up and writes `changelog.json` from
    every tagged version's notes, so the changelog at the end of Downloads gets the new version. It also writes the
    Credits panel from `assets/credits.json`, the list the app's Credits screen is generated from (`tools/gen_credits.py`;

@@ -336,11 +336,25 @@
   // ---------- downloads ----------
   // Each button points at the release page until GitHub confirms its file is in the release; then it links the file, and a
   // file the release does not have hides its button. If GitHub does not answer, the buttons keep the release page.
+  // The online maintenance window, only while a server patch waits for it: start and end in ms, shown in the reader's time.
+  function showMaint(m) {
+    const note = $('maint-note');
+    if (!note || !m || !Number.isFinite(m.start) || !Number.isFinite(m.end)) return;
+    const now = Date.now();
+    if (now >= m.end || m.start - now > 24 * 3600 * 1000) return;
+    const t = ms => new Date(ms).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+    note.textContent = now < m.start
+      ? `Online maintenance ${t(m.start)} - ${t(m.end)}: no new races or co-op rooms from an hour before, and the server restarts once.`
+      : `Online maintenance until ${t(m.end)}: no new races or co-op rooms until it ends.`;
+    note.hidden = false;
+  }
+
   function loadVersion() {
     getJson('/api/version').then(d => {
       const tag = typeof d.tag === 'string' ? d.tag : '', base = typeof d.base === 'string' ? d.base : '';
       if (!tag) throw new Error('no tag');
       $('dl-version').textContent = tag;
+      showMaint(d.maint);
       if (!/^https:\/\/github\.com\/doctor-utsugi\/smz3-universe\/releases\/download\/[^/]+\/$/.test(base)) return;
       return getJson('https://api.github.com/repos/doctor-utsugi/smz3-universe/releases/tags/' + encodeURIComponent(tag)).then(r => {
         const have = new Set((Array.isArray(r.assets) ? r.assets : []).map(x => x && x.name));

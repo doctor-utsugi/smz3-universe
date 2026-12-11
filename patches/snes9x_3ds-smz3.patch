@@ -2200,7 +2200,7 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..ce023b8
+index 0000000..7b7fcbb
 --- /dev/null
 +++ b/source/smz3online.cpp
 @@ -0,0 +1,2032 @@
@@ -2730,12 +2730,12 @@ index 0000000..ce023b8
 +
 +// ---- newest release
 +
-+static char gVersion[256];
++static char gVersion[512];
 +static int gVersionState;   // 0 idle, 1 fetching, 2 ready, 3 failed
 +
 +static void versionThread(void *)
 +{
-+    static char buf[256];
++    static char buf[512];
 +    int ok = httpRequest("GET", "/api/version", NULL, buf, sizeof buf) == 200;
 +    LightLock_Lock(&gLock);
 +    if (ok) memcpy(gVersion, buf, sizeof buf);
@@ -4410,7 +4410,7 @@ index 0000000..9f2e31d
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..9469007
+index 0000000..d956e0e
 --- /dev/null
 +++ b/source/smz3run.cpp
 @@ -0,0 +1,7612 @@
@@ -6096,7 +6096,7 @@ index 0000000..9469007
 +        ui_idle(&ui);
 +        pendingNote[0] = 0;
 +    }
-+    static char versionJson[256];
++    static char versionJson[512];
 +    static bool updating;   // Options > Update: the release downloads on a thread, the menu waits on its progress
 +    u64 lastTick = osGetTime(), fadeFrom = 0;
 +    // The console may still be joining its network when the app opens: a failed first answer then says "Connecting..."

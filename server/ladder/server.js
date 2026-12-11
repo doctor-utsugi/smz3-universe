@@ -13,7 +13,8 @@
 //   /api/race/...: online races, see race.js
 //   /api/coop/...: online co-op rooms, see coop.js (its fast channel /api/coop/ws: coopws.js)
 //   /api/player..., /api/sync/...: one player on every device and the RomM sync's hashes and holds, see players.js
-//   GET  /api/version                              -> {tag, base}   the newest GitHub release; its files are at base + name
+//   GET  /api/version                              -> {tag, base, maint?}   the newest GitHub release; its files are at base + name;
+//                                                     maint {start, end, in, left} while a server patch waits for its window
 //   GET  /api/stats                                -> {online, weekPlayers}   for the landing page (stats.js)
 //   GET  /api/games                                -> {games:[...], presets:{game:[{key, name}]}}   the games with ladders
 //   GET  /api/maprando/seed ?settings=&seed=      -> a Map Rando seed as a BPS patch (maprando.js)
@@ -309,6 +310,7 @@ playerOf = playerRoutes.of;
 const stats = require('./stats')({ DIR, send, daily: dailyRoutes, runs: () => db.runs });
 
 const mapRandoRoutes = require('./maprando')({ DIR, send, limited });
+const maint = require('./maintenance')(DIR);
 
 // The newest release, asked of GitHub at most every 15 minutes so the apps never hit its rate limit.
 const RELEASES = 'doctor-utsugi/smz3-universe';
@@ -341,6 +343,7 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname.startsWith('/api/daily') || url.pathname === '/api/tokens') { if (dailyRoutes(req, res, url, ip)) return; }
   if (url.pathname.startsWith('/api/goals')) { if (goalRoutes(req, res, url, ip)) return; }
+  if (req.method === 'POST') { const no = maint.refuse(url.pathname); if (no) return send(res, 503, { error: no }); }
   if (url.pathname.startsWith('/api/race/')) { if (raceRoutes(req, res, url, ip)) return; }
   if (url.pathname.startsWith('/api/coop/')) { if (coopRoutes(req, res, url, ip)) return; }
   if (url.pathname.startsWith('/api/maprando/')) { if (mapRandoRoutes(req, res, url, ip)) return; }
@@ -350,9 +353,9 @@ const server = http.createServer((req, res) => {
   }
   if (stats.routes(req, res, url)) return;
   if (req.method === 'GET' && url.pathname === '/api/version') {
-    if (FAKE_TAG) return send(res, 200, { tag: FAKE_TAG, base: '' });   // nothing to download: the offer only
+    if (FAKE_TAG) return send(res, 200, { tag: FAKE_TAG, base: '', ...maint.announce() });   // nothing to download: the offer only
     refreshRelease();
-    return send(res, 200, { tag: release.tag, base: release.tag ? `https://github.com/${RELEASES}/releases/download/${release.tag}/` : '' });
+    return send(res, 200, { tag: release.tag, base: release.tag ? `https://github.com/${RELEASES}/releases/download/${release.tag}/` : '', ...maint.announce() });
   }
   const qgame = gameOf(url.searchParams.get('game'));
   if (req.method === 'GET' && ['/api/monthly', '/api/weekly', '/api/ladder'].includes(url.pathname) && !qgame) return send(res, 400, { error: 'unknown game' });
