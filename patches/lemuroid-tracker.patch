@@ -1,8 +1,8 @@
 diff --git a/lemuroid-app/build.gradle.kts b/lemuroid-app/build.gradle.kts
-index 741cef4..b61b73a 100644
+index 741cef4..96bed06 100644
 --- a/lemuroid-app/build.gradle.kts
 +++ b/lemuroid-app/build.gradle.kts
-@@ -9,10 +9,26 @@ plugins {
+@@ -9,10 +9,29 @@ plugins {
  }
  
  android {
@@ -15,23 +15,27 @@ index 741cef4..b61b73a 100644
 +    // Map Rando's packed data, zipped there by build-android.sh and unpacked once into the app's storage (MapRando.kt)
 +    sourceSets["main"].assets.srcDir("../../../build/android-assets")
      defaultConfig {
-         versionCode = 252
+-        versionCode = 252
 -        versionName = "1.17.0" // Always remember to update Cores Tag!
 -        applicationId = "com.swordfish.lemuroid"
 +        // the SMZ3 release tag, the same one the second screen shows (frontends/android/CMakeLists.txt)
-+        versionName = (System.getenv("GITHUB_REF_NAME")?.takeIf { it.startsWith("v") }
++        val smz3Version = (System.getenv("GITHUB_REF_NAME")?.takeIf { it.startsWith("v") }
 +            ?: providers.exec {
 +                commandLine("git", "-c", "safe.directory=*", "describe", "--tags", "--abbrev=0")
 +                workingDir = file("../../..")
 +                isIgnoreExitValue = true
 +            }.standardOutput.asText.get().trim()).removePrefix("v").ifEmpty { "dev" }
++        versionName = smz3Version
++        // Android only compares versionCode: v0.18.7 is 18007; a build without a release tag keeps Lemuroid's 252
++        versionCode = smz3Version.split(".").map { it.takeWhile(Char::isDigit).toIntOrNull() }
++            .let { p -> if (p.size == 3 && p.all { it != null }) p[0]!! * 1_000_000 + p[1]!! * 1_000 + p[2]!! else 252 }
 +        applicationId = "com.utsugi.smz3"
 +        // SMZ3 only runs on the AYN Thor (arm64).
 +        ndk { abiFilters += "arm64-v8a" }
      }
      flavorDimensions += listOf("opensource", "cores")
  
-@@ -72,6 +88,8 @@ android {
+@@ -72,6 +91,8 @@ android {
              // Stripping created some issues with some libretro cores such as ppsspp
              keepDebugSymbols += setOf("*/*/*_libretro_android.so")
              useLegacyPackaging = true
@@ -40,7 +44,7 @@ index 741cef4..b61b73a 100644
          }
          resources {
              excludes += setOf("META-INF/DEPENDENCIES", "META-INF/library_release.kotlin_module")
-@@ -96,12 +114,12 @@ android {
+@@ -96,12 +117,12 @@ android {
              isMinifyEnabled = true
              signingConfig = signingConfigs["release"]
              proguardFiles(getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro")
@@ -55,7 +59,7 @@ index 741cef4..b61b73a 100644
          }
      }
  
-@@ -125,6 +143,7 @@ android {
+@@ -125,6 +146,7 @@ android {
  }
  
  dependencies {
