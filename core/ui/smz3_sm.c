@@ -341,7 +341,7 @@ int smz_sm_generate(char *json, size_t json_cap, const uint8_t *sm, const uint8_
         if (strstr(json, "\"quickMorph\":true") && quick_morph(rom_out, sm)) return -7;
         int redux = (strstr(json, "\"screwFrozen\":true") ? SMZ_REDUX_SCREW : 0) | (strstr(json, "\"pbReveal\":true") ? SMZ_REDUX_PBREVEAL : 0)
                   | (strstr(json, "\"redDoors\":true") ? SMZ_REDUX_REDDOOR : 0) | (strstr(json, "\"refillStations\":true") ? SMZ_REDUX_REFILL : 0)
-                  | (strstr(json, "\"fastDoors\":true") ? SMZ_REDUX_FASTDOOR : 0);
+                  | (strstr(json, "\"fastDoors\":true") ? SMZ_REDUX_FASTDOOR : 0) | (strstr(json, "\"xrayWide\":true") ? SMZ_REDUX_XRAY : 0);
         if (smz_redux_apply(rom_out, SMZ_SM_ROM_SIZE, 2, redux, NULL)) return -8;
     }
     smz_rom_sm_default_controls(rom_out, 0);   /* crate, server BPS or offline set: Map Rando's ROM gets it here too */

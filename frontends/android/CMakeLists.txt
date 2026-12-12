@@ -18,6 +18,8 @@ add_library(smz3core SHARED
     ../../core/gen/redux/sm_fast_doors.c
     ../../core/gen/redux/z3_flute_cancel.c
     ../../core/gen/redux/z3_mothula_sword.c
+    ../../core/gen/redux/z3_redux_colors.c
+    ../../core/gen/redux/sm_xray_wide.c
     ../../core/gen/smz3_rom.c
     ../../core/gen/smz3_patch.c
     ../../core/gen/smz3_text.c

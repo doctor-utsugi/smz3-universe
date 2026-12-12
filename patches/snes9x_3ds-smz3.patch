@@ -4410,7 +4410,7 @@ index 0000000..9f2e31d
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..d956e0e
+index 0000000..19425a1
 --- /dev/null
 +++ b/source/smz3run.cpp
 @@ -0,0 +1,7612 @@
@@ -5642,7 +5642,7 @@ index 0000000..d956e0e
 +        gu = *u;
 +        ui_preset(&gu, 1);
 +        ui_apply_run_settings(&gu, settings);
-+        gu.value[UIO_LINK] = u->value[UIO_LINK]; gu.value[UIO_SAMUS] = u->value[UIO_SAMUS];   // the player's sprites stay
++        ui_copy_look(&gu, u);   // the player's sprites and looks stay
 +        gu.value[UIO_PLANDO] = 0;
 +        snprintf(gu.start_label, sizeof gu.start_label, "Daily %s", r.window);
 +        deleteRun(SMZ_DAILY_SLOT);
@@ -5702,7 +5702,7 @@ index 0000000..d956e0e
 +    gu = *u;
 +    ui_preset(&gu, 1);
 +    ui_apply_run_settings(&gu, u->race.room.settings);
-+    gu.value[UIO_LINK] = u->value[UIO_LINK]; gu.value[UIO_SAMUS] = u->value[UIO_SAMUS];
++    ui_copy_look(&gu, u);
 +    gu.value[UIO_PLANDO] = 0;
 +    snprintf(gu.start_label, sizeof gu.start_label, "Race %s", u->race.room.code);
 +    deleteRun(SMZ_RACE_SLOT);
@@ -5771,7 +5771,7 @@ index 0000000..d956e0e
 +    gu = *u;
 +    ui_preset(&gu, 1);
 +    ui_apply_run_settings(&gu, u->race.room.settings);
-+    gu.value[UIO_LINK] = u->value[UIO_LINK]; gu.value[UIO_SAMUS] = u->value[UIO_SAMUS];
++    ui_copy_look(&gu, u);
 +    gu.value[UIO_PLANDO] = 0;
 +    snprintf(gu.start_label, sizeof gu.start_label, "Co-op %s", u->race.room.code);
 +    deleteRun(SMZ_COOP_SLOT);

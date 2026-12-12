@@ -48,7 +48,7 @@ static const char *const N_JINGLE[] = {"Random", "Vanilla", "Blue Badger", "Batt
 _Static_assert(sizeof N_JINGLE / sizeof N_JINGLE[0] == SMZ_JINGLE_COUNT + 1, "jingle names");
 
 /* Order matters: ui_settings reads the first block by index (see enum below). */
-enum { O_SEED, O_KEYS, O_PLACE, O_GANON, O_GT, O_TOURIAN, O_LINK, O_SAMUS, O_MAP, O_DARK, O_FILTER, O_SHAPE, O_HELP, O_HELPS, O_PYRAMID, O_DOOR, O_WALL, O_MODE, O_PLANDO, O_JINGLE, O_SPAZ_POOL, O_SPAZ_REQ, O_NERF, O_SAVES, O_MORPH, O_MUSIC, O_REACH, O_FKEYS, O_REWIND, O_SCREW, O_PBREV, O_FLUTE, O_MOTH, O_REDDOOR, O_REFILL, O_FASTDOOR, O_ITEM0, O_LOGIC0 = O_ITEM0 + SMZ_ITEMOPT_GROUP_COUNT };
+enum { O_SEED, O_KEYS, O_PLACE, O_GANON, O_GT, O_TOURIAN, O_LINK, O_SAMUS, O_MAP, O_DARK, O_FILTER, O_SHAPE, O_HELP, O_HELPS, O_PYRAMID, O_DOOR, O_WALL, O_MODE, O_PLANDO, O_JINGLE, O_SPAZ_POOL, O_SPAZ_REQ, O_NERF, O_SAVES, O_MORPH, O_MUSIC, O_REACH, O_FKEYS, O_REWIND, O_SCREW, O_PBREV, O_FLUTE, O_MOTH, O_REDDOOR, O_REFILL, O_FASTDOOR, O_RXCOLOR, O_XRAY, O_ITEM0, O_LOGIC0 = O_ITEM0 + SMZ_ITEMOPT_GROUP_COUNT };
 static void redux_parse(SmzUi *u, const char *json);
 
 #define B(k, l, t) {k, l, t, OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0}
@@ -91,6 +91,8 @@ const UiOptDef UI_OPTS[] = {
     {"RedDoors", "Red doors: 1 missile", "Super Metroid: a red door opens with one missile instead of five.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     {"RefillStations", "Stations refill all", "Super Metroid: a missile station also refills Super Missiles and Power Bombs.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     {"FastDoors", "Fast doors, elevators", "Super Metroid alone: door transitions and elevators go faster (SMZ3 has its own).", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
+    {"ReduxColors", "Redux colours", "A Link to the Past: Link's hair, the King and Agahnim as in ALttP Redux.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
+    {"XrayWide", "Wide X-ray", "Super Metroid: the X-ray scope opens wider and sweeps faster, as in SM Redux.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     ITEM_OPT_DEFS
     Q("PreventScrewAttackSoftLock", "No Screw Attack soft locks", "Screw Attack is not expected without the morph ball."),
     Q("PreventFivePowerBombSeed", "No five power bomb seeds", "Expects at least two power bomb upgrades."),
@@ -155,7 +157,8 @@ static const Z3Option *z3_opt(int o)
     return NULL;
 }
 
-/* The Create run tabs: the popular options, the run itself, what only touches one game, and how it is played. */
+/* The Create run tabs: the popular options, the run itself, what only touches one game, and how it is played (what ladder runs
+ * allow first). */
 const char *const UI_TABS[LEVEL_ITEMS][24] = {
     {"GameMode", "Keysanity", "WallJumpDifficulty", "HelpMode", "HelpCount", "LightDarkRooms", "QuickMorph", "SaveStates", "Rewind",
      "ShowReachable", NULL},
@@ -166,11 +169,11 @@ const char *const UI_TABS[LEVEL_ITEMS][24] = {
     {"TourianBosses", "TourianBossDoor", "EtecoonsJingle", "WallJumpDifficulty", "NerfedCharge", "QuickMorph",
      "SpazersInPool", "SpazersRequired", "PreventScrewAttackSoftLock", "PreventFivePowerBombSeed", "LeftSandPitRequiresSpringBall",
      "LaunchPadRequiresIceBeam", "WaterwayNeedsGravitySuit", "EasyEastCrateriaSkyItem", "EasyBlueBrinstarTop", "ParlorSpeedBooster",
-     "MockBall", "ScrewFrozen", "PbReveal", "RedDoors", "RefillStations", NULL},
-    {"ScreenFilter", "ScreenShape", "SaveStates", "Rewind", "ShowReachable", "ShowFixedKeys", "MusicPackage", NULL},
+     "MockBall", "ScrewFrozen", "PbReveal", "RedDoors", "RefillStations", "XrayWide", NULL},
+    {"ReduxColors", "ScreenFilter", "ScreenShape", "ShowReachable", "ShowFixedKeys", "MusicPackage", "SaveStates", "Rewind", NULL},
 };
 const char *const UI_TABS_SM[LEVEL_ITEMS][24] = {
-    {"SmGenerator", "SmLogic", "SmPlacement", "SmMrPreset", "SmMrSkill", "QuickMorph", "ScrewFrozen", "PbReveal", "RedDoors", "RefillStations", "FastDoors", "SaveStates", "Rewind", NULL},
+    {"SmGenerator", "SmLogic", "SmPlacement", "SmMrPreset", "SmMrSkill", "QuickMorph", "ScrewFrozen", "PbReveal", "RedDoors", "RefillStations", "FastDoors", "XrayWide", "SaveStates", "Rewind", NULL},
     {"Seed", "SmGenerator", "SmLogic", "SmPlacement", "SmRace", "SmMrPreset", "SmMrSkill", "MapMode", NULL},
     {NULL},
     {NULL},
@@ -181,7 +184,7 @@ const char *const UI_TABS_Z3[LEVEL_ITEMS][24] = {
     {"Seed", "Z3WorldState", "Z3Goal", "Z3TowerOpen", "Z3GanonOpen", "Z3Accessibility", "Z3Placement", "Z3Tournament", "MapMode", NULL},
     {"Z3DungeonItems", "Z3Swords", "Z3StartBoots", "Z3ItemPool", "Z3ItemFunction", "Z3Hints", "Z3Glitches", "Z3BossShuffle", "LightDarkRooms", "FluteCancel", "MothulaSword", NULL},
     {NULL},
-    {"ScreenFilter", "ScreenShape", "SaveStates", "Rewind", "Z3HeartBeep", "Z3MenuSpeed", "Z3Quickswap", NULL},
+    {"ReduxColors", "ScreenFilter", "ScreenShape", "Z3HeartBeep", "Z3MenuSpeed", "Z3Quickswap", "SaveStates", "Rewind", NULL},
 };
 _Static_assert((int)O_LINK == UIO_LINK && (int)O_SAMUS == UIO_SAMUS && (int)O_PLANDO == UIO_PLANDO && (int)O_JINGLE == UIO_JINGLE && (int)O_MAP == UIO_MAP && (int)O_SHAPE == UIO_SHAPE && (int)O_HELP == UIO_HELP && (int)O_HELPS == UIO_HELPS && (int)O_MODE == UIO_MODE, "option indices");
 
@@ -235,7 +238,8 @@ void ui_settings(const SmzUi *u, int32_t seed_if_random, SmzSettings *s, SmzPatc
     pc->redux = (u->value[O_SCREW] ? SMZ_REDUX_SCREW : 0) | (u->value[O_PBREV] ? SMZ_REDUX_PBREVEAL : 0)
               | (u->value[O_FLUTE] ? SMZ_REDUX_FLUTE : 0) | (u->value[O_MOTH] ? SMZ_REDUX_MOTHULA : 0)
               | (u->value[O_REDDOOR] ? SMZ_REDUX_REDDOOR : 0) | (u->value[O_REFILL] ? SMZ_REDUX_REFILL : 0)
-              | (u->value[O_FASTDOOR] ? SMZ_REDUX_FASTDOOR : 0);
+              | (u->value[O_FASTDOOR] ? SMZ_REDUX_FASTDOOR : 0) | (u->value[O_RXCOLOR] ? SMZ_REDUX_COLORS : 0)
+              | (u->value[O_XRAY] ? SMZ_REDUX_XRAY : 0);
     pc->sm_default_controls = 1;   /* the app's Super Metroid layout; the C# oracle and gen_rom leave it off */
     pc->etecoons_jingle = u->value[O_JINGLE];
     pc->hint_tiles = u->value[O_HELP] == 0 ? 15 : 0;   /* hint tiles are part of "all helps" only */
@@ -331,9 +335,12 @@ void ui_apply_run_settings(SmzUi *u, const char *json)
 /* 1 when every option that changes the run's rules is at its default; the seed, sprites, screen, map view and jingle are cosmetic. */
 int ui_opt_cosmetic(int i)
 {
-    return i == O_SEED || i == O_LINK || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_JINGLE || i == O_MORPH || i == O_MUSIC || i == O_REACH || i == O_FKEYS
+    return i == O_SEED || i == O_LINK || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_JINGLE || i == O_MORPH || i == O_MUSIC || i == O_REACH || i == O_FKEYS || i == O_RXCOLOR
         || i == O_SM0 + O_SMRACE || i == O_Z30 + O_Z3TOURN || i == O_Z30 + O_Z3HEART || i == O_Z30 + O_Z3MENU || i == O_Z30 + O_Z3SWAP;
 }
+
+/* The looks the player keeps from run to run (with the profile) and every run uses, ladder and online ones included. */
+int ui_opt_look(int i) { return i == O_RXCOLOR; }
 
 const char *ui_opt_tip(const SmzUi *u, int i)
 {
@@ -352,10 +359,10 @@ int ui_opt_hidden(const SmzUi *u, int i)
     if (i == O_SM0 + O_SMGEN) return !sm || (!mr && smz_sm_maprando_state() == SMZ_MR_NONE);
     if (i >= O_SM0 + O_MRPRESET) return !mr;
     if (i >= O_SM0) return !sm || mr;
-    if (z3) return !(i == O_SEED || i == O_LINK || i == O_MAP || i == O_DARK || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_FLUTE || i == O_MOTH);
+    if (z3) return !(i == O_SEED || i == O_LINK || i == O_MAP || i == O_DARK || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_FLUTE || i == O_MOTH || i == O_RXCOLOR);
     if (mr && i == O_HELPS) return u->value[O_HELP] != 1;
     if (mr) return !(i == O_SEED || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_HELP);
-    if (sm) return !(i == O_SEED || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_MORPH || i == O_SCREW || i == O_PBREV || i == O_REDDOOR || i == O_REFILL || i == O_FASTDOOR);
+    if (sm) return !(i == O_SEED || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_SAVES || i == O_REWIND || i == O_MORPH || i == O_SCREW || i == O_PBREV || i == O_REDDOOR || i == O_REFILL || i == O_FASTDOOR || i == O_XRAY);
     if (i == O_FASTDOOR) return 1;   /* SMZ3 has its own faster doors and elevators */
     int mode = u->value[O_MODE];
     if (i == O_HELPS) return u->value[O_HELP] != 1;
@@ -391,7 +398,8 @@ int ui_is_default(const SmzUi *u) { return ui_run_preset(u) >= 0; }
 static const char *redux_json(const SmzUi *u, char *buf, size_t cap)
 {
     static const struct { int o; const char *key; } R[] = {{O_SCREW, "screwFrozen"}, {O_PBREV, "pbReveal"}, {O_FLUTE, "fluteCancel"}, {O_MOTH, "mothulaSword"},
-                                                       {O_REDDOOR, "redDoors"}, {O_REFILL, "refillStations"}, {O_FASTDOOR, "fastDoors"}};
+                                                       {O_REDDOOR, "redDoors"}, {O_REFILL, "refillStations"}, {O_FASTDOOR, "fastDoors"},
+                                                       {O_RXCOLOR, "reduxColors"}, {O_XRAY, "xrayWide"}};
     size_t n = 0;
     buf[0] = 0;
     for (int k = 0; k < (int)(sizeof R / sizeof R[0]) && n < cap; k++)
@@ -399,6 +407,7 @@ static const char *redux_json(const SmzUi *u, char *buf, size_t cap)
     return buf;
 }
 
+/* The looks (ui_opt_look) are left as the player has them. */
 static void redux_parse(SmzUi *u, const char *json)
 {
     u->value[O_SCREW] = strstr(json, "\"screwFrozen\":true") != NULL;
@@ -408,6 +417,7 @@ static void redux_parse(SmzUi *u, const char *json)
     u->value[O_REDDOOR] = strstr(json, "\"redDoors\":true") != NULL;
     u->value[O_REFILL] = strstr(json, "\"refillStations\":true") != NULL;
     u->value[O_FASTDOOR] = strstr(json, "\"fastDoors\":true") != NULL;
+    u->value[O_XRAY] = strstr(json, "\"xrayWide\":true") != NULL;
 }
 
 /* The options a single game shares with SMZ3 (Quick morph, the Redux ones) go in its "diff" when changed, as SMZ3's do. */
@@ -460,8 +470,8 @@ static int sm_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
         n += snprintf(out + n, cap - n, "%s\"%s: %s\"", first ? "" : ",", UI_OPTS[i].label, v);
         first = 0;
     }
-    static const int SHARED[] = {O_MORPH, O_SCREW, O_PBREV, O_REDDOOR, O_REFILL, O_FASTDOOR};
-    n = shared_diff(u, SHARED, 6, first, out, cap, n);
+    static const int SHARED[] = {O_MORPH, O_SCREW, O_PBREV, O_REDDOOR, O_REFILL, O_FASTDOOR, O_XRAY};
+    n = shared_diff(u, SHARED, 7, first, out, cap, n);
     if (n < (int)cap) n += snprintf(out + n, cap - n, "]}");
     return n < (int)cap ? n : -1;
 }

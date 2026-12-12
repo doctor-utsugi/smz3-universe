@@ -999,7 +999,7 @@ JNIEXPORT jstring JNICALL NATIVE(dailySettingsJson)(JNIEnv *env, jclass cls, jst
     u = g_ui;
     ui_preset(&u, 1);
     ui_apply_run_settings(&u, s);
-    u.value[UIO_LINK] = g_ui.value[UIO_LINK]; u.value[UIO_SAMUS] = g_ui.value[UIO_SAMUS];
+    ui_copy_look(&u, &g_ui);
     u.value[UIO_PLANDO] = 0;
     if (ui_settings_json(&u, 1, buf, sizeof buf) < 0 || smz_daily_mark_settings(buf, sizeof buf, c, s)) buf[0] = 0;
     (*env)->ReleaseStringUTFChars(env, serverSettings, s);
@@ -1261,7 +1261,7 @@ JNIEXPORT jstring JNICALL NATIVE(raceSettingsJson)(JNIEnv *env, jclass cls)
     u = g_ui;
     ui_preset(&u, 1);
     ui_apply_run_settings(&u, g_ui.race.room.settings);
-    u.value[UIO_LINK] = g_ui.value[UIO_LINK]; u.value[UIO_SAMUS] = g_ui.value[UIO_SAMUS];
+    ui_copy_look(&u, &g_ui);
     u.value[UIO_PLANDO] = 0;
     snprintf(u.start_label, sizeof u.start_label, "Race %s", g_ui.race.room.code);
     if (ui_settings_json(&u, 1, buf, sizeof buf) < 0 || smz_race_mark_settings(buf, sizeof buf, g_ui.race.room.settings)) buf[0] = 0;
@@ -2310,7 +2310,7 @@ JNIEXPORT jstring JNICALL NATIVE(coopSettingsJson)(JNIEnv *env, jclass cls)
     u = g_ui;
     ui_preset(&u, 1);
     ui_apply_run_settings(&u, g_ui.race.room.settings);
-    u.value[UIO_LINK] = g_ui.value[UIO_LINK]; u.value[UIO_SAMUS] = g_ui.value[UIO_SAMUS];
+    ui_copy_look(&u, &g_ui);
     u.value[UIO_PLANDO] = 0;
     snprintf(u.start_label, sizeof u.start_label, "Co-op %s", g_ui.race.room.code);
     if (ui_settings_json(&u, 1, buf, sizeof buf) < 0) buf[0] = 0;

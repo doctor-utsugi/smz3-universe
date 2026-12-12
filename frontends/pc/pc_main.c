@@ -3630,7 +3630,7 @@ static int race_build(char *err, size_t cap, int coop)
     gu = ui;
     ui_preset(&gu, 1);
     ui_apply_run_settings(&gu, ui.race.room.settings);
-    gu.value[UIO_LINK] = ui.value[UIO_LINK]; gu.value[UIO_SAMUS] = ui.value[UIO_SAMUS];
+    ui_copy_look(&gu, &ui);
     gu.value[UIO_PLANDO] = 0;
     smz_host_set_plando(NULL, 0, perr, sizeof perr);
     snprintf(gu.start_label, sizeof gu.start_label, "%s %s", coop ? "Co-op" : "Race", ui.race.room.code);
@@ -3712,7 +3712,7 @@ static int daily_begin(char *err, size_t cap)
         gu = ui;
         ui_preset(&gu, 1);
         ui_apply_run_settings(&gu, settings);
-        gu.value[UIO_LINK] = ui.value[UIO_LINK]; gu.value[UIO_SAMUS] = ui.value[UIO_SAMUS];   /* the player's sprites stay */
+        ui_copy_look(&gu, &ui);   /* the player's sprites and looks stay */
         gu.value[UIO_PLANDO] = 0;
         smz_host_set_plando(NULL, 0, perr, sizeof perr);
         snprintf(gu.start_label, sizeof gu.start_label, "Daily %s", r.window);
