@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 enum { SMZ_REDUX_SCREW = 1, SMZ_REDUX_PBREVEAL = 2, SMZ_REDUX_FLUTE = 4, SMZ_REDUX_MOTHULA = 8, SMZ_REDUX_REDDOOR = 16, SMZ_REDUX_REFILL = 32, SMZ_REDUX_FASTDOOR = 64,
-       SMZ_REDUX_COLORS = 128, SMZ_REDUX_XRAY = 256 };
+       SMZ_REDUX_COLORS = 128, SMZ_REDUX_XRAY = 256, SMZ_REDUX_CONSUMABLES = 512 };
 /* COLORS only changes how A Link to the Past looks, so ranked runs allow it (ui_opt_cosmetic). */
 
 /* layout 0 = SMZ3, 1 = A Link to the Past alone, 2 = Super Metroid alone; z3 is the original ALttP ROM (NULL when the layout

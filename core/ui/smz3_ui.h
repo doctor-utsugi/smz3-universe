@@ -19,7 +19,7 @@ extern int smz_ui_w, smz_ui_h;
 #define UI_SLOTS 32           /* most slots a frontend can show; each one sets how many it keeps with ui_set_slot_count */
 #define UI_SLOTS_SHOWN 4
 #define UI_MAX_SPRITES 640
-#define UI_MAX_OPTS 128
+#define UI_MAX_OPTS 160
 #define UI_MAX_CMDS 512
 #define UI_MAX_HITS 64
 #define UI_MAX_SAVED 16

@@ -8,6 +8,7 @@
 #include "z3_mothula_sword.h"
 #include "z3_redux_colors.h"
 #include "sm_xray_wide.h"
+#include "z3_max_consumables.h"
 
 int smz_redux_apply(uint8_t *rom, size_t len, int layout, int bits, const uint8_t *z3)
 {
@@ -21,5 +22,6 @@ int smz_redux_apply(uint8_t *rom, size_t len, int layout, int bits, const uint8_
     if ((bits & SMZ_REDUX_FLUTE) && z3_half && redux_z3_flute_cancel(rom, len, layout, z3)) return -1;
     if ((bits & SMZ_REDUX_MOTHULA) && z3_half && redux_z3_mothula_sword(rom, len, layout, z3)) return -1;
     if ((bits & SMZ_REDUX_COLORS) && z3_half && redux_z3_colors(rom, len, layout, z3)) return -1;
+    if ((bits & SMZ_REDUX_CONSUMABLES) && z3_half && redux_z3_max_consumables(rom, len, layout)) return -1;
     return 0;
 }

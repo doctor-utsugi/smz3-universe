@@ -3286,7 +3286,7 @@ index 0000000..0176bf4
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
 new file mode 100644
-index 0000000..14eb73a
+index 0000000..b85fef3
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
 @@ -0,0 +1,383 @@
@@ -3392,7 +3392,7 @@ index 0000000..14eb73a
 +            (if (settings.optBoolean("fluteCancel")) 4 else 0) or (if (settings.optBoolean("mothulaSword")) 8 else 0) or
 +            (if (settings.optBoolean("redDoors")) 16 else 0) or (if (settings.optBoolean("refillStations")) 32 else 0) or
 +            (if (settings.optBoolean("fastDoors")) 64 else 0) or (if (settings.optBoolean("reduxColors")) 128 else 0) or
-+            (if (settings.optBoolean("xrayWide")) 256 else 0),
++            (if (settings.optBoolean("xrayWide")) 256 else 0) or (if (settings.optBoolean("maxConsumables")) 512 else 0),
 +    )
 +
 +    fun logicNames(settings: JSONObject): Pair<Array<String>, IntArray> {
