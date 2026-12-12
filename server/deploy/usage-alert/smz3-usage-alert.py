@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Daily check of the Oracle account against Always Free: month-to-date cost, A1 cores and memory, block storage
-and this month's outbound traffic (vnstat). Sends a Telegram message when one passes 70 % or any cost appears, once
-a month each. No packages beyond the standard library: the API calls are signed with openssl.
+and this month's outbound traffic (vnstat). Sends a Telegram message when A1 goes past its allowance, disk or traffic
+pass 70 %, or any cost appears, once a month each. No packages beyond the standard library: the API calls are signed with openssl.
 
   smz3-usage-alert.py            check and alert
   smz3-usage-alert.py --print    show the numbers, send nothing
@@ -14,9 +14,10 @@ import base64, datetime, email.utils, hashlib, json, os, subprocess, sys, urllib
 
 CONF, TG, STATE = '/etc/smz3-usage/oci.conf', '/etc/smz3-usage/telegram.env', '/var/lib/smz3-usage/state.json'
 AD = 'PeJj:EU-MADRID-1-AD-1'
-FREE = {'cores': 4, 'memory': 24, 'storage': 200, 'egress': 10_000}   # Always Free: OCPU, GB, GB, GB a month
+FREE = {'cores': 2, 'memory': 12, 'storage': 200, 'egress': 10_000}   # Always Free: OCPU, GB, GB, GB a month
+# The SMZ3 VM takes the whole A1 allowance, so A1 alerts only past it (where billing starts); the rest at 70 %.
+ALERT_AT = {'cores': 1.0001, 'memory': 1.0001, 'storage': 0.70, 'egress': 0.70}
 NAMES = {'cores': 'Procesador A1 (OCPU)', 'memory': 'Memoria A1 (GB)', 'storage': 'Disco (GB)', 'egress': 'Tráfico de salida del mes (GB)'}
-LIMIT = 0.70
 
 
 def read_kv(path):
@@ -89,7 +90,7 @@ def main():
     except (OSError, ValueError):
         state = {}
     sent = set(state.get(month, []))
-    new = [k for k in FREE if used[k] / FREE[k] >= LIMIT and k not in sent]
+    new = [k for k in FREE if used[k] / FREE[k] >= ALERT_AT[k] and k not in sent]
     if cost > 0 and 'cost' not in sent:
         new.append('cost')
     if not new:

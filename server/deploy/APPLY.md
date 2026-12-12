@@ -183,7 +183,7 @@ Applied 2026-12-01 together with the duckdns close. `firewall/README.md`.
 ## Always Free usage alert
 
 A daily check of the Oracle account against Always Free (cost, A1 cores and memory, block storage, this month's
-outbound traffic), with a Telegram message when one passes 70 % or any cost appears:
+outbound traffic), with a Telegram message when A1 goes past its allowance, disk or traffic pass 70 %, or any cost appears:
 
 ```
 sudo install -d -m 0700 /etc/smz3-usage
