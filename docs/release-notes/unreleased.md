@@ -18,5 +18,10 @@ Changes on main since v0.18.8, for the next release's notes. Not built or tested
   what you discovered, with no dots for checks not made yet. Before, an Original run had all helps on by default.
   Co-op and offline runs keep their helps. Reachable checks and the pot and enemy keys take a run off the ladder.
 - Fixed keys is now called "Map: pot and enemy keys".
+- Run options opens every tab of the run's options: what leaves the rules as they are can change, the rest shows its value
+  and stays locked.
+- Super Metroid alone has a Metroid tab with its Redux options, as SMZ3 and A Link to the Past have theirs. Names: "Vanilla
+  game" in SMZ3's item placement is now "Own game" (each game's items stay in that game), and A Link to the Past's
+  "Tournament" is "Race seed", as in Super Metroid.
 - Create run: the Play tab lists what ladder runs allow first, and every tab says on top whether the chosen option is
   allowed in ladder runs or takes the run off the ladder.

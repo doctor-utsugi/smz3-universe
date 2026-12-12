@@ -820,7 +820,6 @@ static int run_options(const SmzUi *u, int *idx)
 static int visible(const SmzUi *u, int level, int *idx)
 {
     int n = 0;
-    if (u->looks_only) return run_options(u, idx);
     for (int k = 0; k < UI_OPT_COUNT; k++) {
         int i = k;
         if (level != LEVEL_ITEMS) {
@@ -845,6 +844,9 @@ static void tab_step(SmzUi *u, int d)
 {
     for (int l = u->level + d; l >= LEVEL_QUICK && l <= LEVEL_ITEMS; l += d) if (tab_shown(u, l)) { u->level = l; return; }
 }
+
+/* Run options shows every option of the run, but only those that leave its rules as they are can change */
+static int row_locked(const SmzUi *u, int i) { return ui_opt_locked(u, i) || (u->looks_only && !ui_opt_run_option(i)); }
 
 static void change(SmzUi *u, int opt, int dir, int big)
 {
@@ -1857,7 +1859,10 @@ static void start_input(SmzUi *u, UiButton b)
     else if (b == BTN_RIGHT) u->start_col = *cur == 2 && u->online_mode == 1 ? (u->start_col < 2 ? u->start_col + 1 : 2) : *cur < START_ROW;
     else if (b == BTN_A) {
         if (*cur == START_ROW && u->start_col == 1) {   /* Run options, beside Start */
-            u->looks_only = 1; u->screen = UI_CREATE; u->cursor[u->level] = u->scroll[u->level] = 0;
+            u->looks_only = 1; u->screen = UI_CREATE;
+            u->level = LEVEL_PLAY;
+            if (!tab_shown(u, u->level)) { u->level = LEVEL_QUICK; if (!tab_shown(u, u->level)) tab_step(u, 1); }
+            for (int l = 0; l < LEVEL_COUNT; l++) u->cursor[l] = u->scroll[l] = 0;
         }
         else if (*cur == START_ROW) {
             /* offline (the World goals did not load) the question has no answer: the run starts off the ladder */
@@ -1982,7 +1987,6 @@ void ui_input(SmzUi *u, UiButton b)
         else if (b == BTN_DOWN) move(cur, scr, rows, 1);
         else if (u->looks_only && (b == BTN_B || (b == BTN_A && *cur == n))) { u->looks_only = 0; u->screen = UI_START; }
         else if (b == BTN_B) u->screen = UI_MODE;
-        else if (u->looks_only && (b == BTN_L || b == BTN_R)) {}
         else if (b == BTN_L || b == BTN_R) tab_step(u, b == BTN_L ? -1 : 1);
         else if (*cur == n && save_row(u)) {
             if (b == BTN_A) {
@@ -1998,7 +2002,7 @@ void ui_input(SmzUi *u, UiButton b)
             }
         } else if (*cur == n + save_row(u)) {
             if (b == BTN_A) { u->run_mode = 2; goto_start(u); }
-        } else if (!ui_opt_locked(u, idx[*cur])) {
+        } else if (!row_locked(u, idx[*cur])) {
             const UiOptDef *d = &UI_OPTS[idx[*cur]];
             if (d->kind == OPT_SPRITE && b == BTN_A) {
                 u->sprite_game = idx[*cur] == UIO_MUSIC ? 3 : idx[*cur] == UIO_PLANDO ? 2 : idx[*cur] == UIO_SAMUS ? 1 : 0;
@@ -2911,10 +2915,7 @@ void ui_draw(SmzUi *u)
     case UI_CREATE: {
         int idx[UI_MAX_OPTS], n = visible(u, u->level, idx);
         int cur = u->cursor[u->level], scr = u->scroll[u->level];
-        if (u->looks_only) {
-            title(u, "Run options");
-            text(u, 6, 30, C_GREEN, 0, "None of these change the rules");
-        } else {
+        {
         title(u, "");   /* six tabs take the whole bar */
         {
             static const char *const TABS[LEVEL_COUNT] = { "Quick", "Run", "Zelda", "Metroid", "Play", "Items" };
@@ -2925,7 +2926,10 @@ void ui_draw(SmzUi *u)
                 rect(u, x, 4, 50, 20, u->level == t ? C_SEL : C_BG);
                 text(u, x + 25, 8, C_TEXT, 1, TABS[t]);
             }
-            if (u->level == LEVEL_QUICK) text(u, 6, 30, C_DIM, 0, "The options most players change");
+            if (u->looks_only && cur < n && row_locked(u, idx[cur])) text(u, 6, 30, C_DIM, 0, "Locked: it would change this run's rules");
+            else if (u->looks_only && cur < n) text(u, 6, 30, C_GREEN, 0, "You can change it: the rules stay the same");
+            else if (u->looks_only) text(u, 6, 30, C_DIM, 0, "Run options");
+            else if (u->level == LEVEL_QUICK) text(u, 6, 30, C_DIM, 0, "The options most players change");
             else if (cur < n && ui_opt_cosmetic(idx[cur])) text(u, 6, 30, C_GREEN, 0, "Allowed in ladder runs");
             else if (cur < n) text(u, 6, 30, C_DIM, 0, "Changing it takes the run off the ladder");
         }
@@ -2937,8 +2941,8 @@ void ui_draw(SmzUi *u)
             if (row == n && save_row(u)) { text(u, (UI_W - 40) / 2, y + 4, C_ACCENT, 1, "Save as custom..."); continue; }
             if (row == n + save_row(u)) { text(u, (UI_W - 40) / 2, y + 4, C_ACCENT, 1, u->looks_only ? "Done" : "Next: sprites and start"); continue; }
             ui_value_text(u, idx[row], val, sizeof val);
-            int locked = ui_opt_locked(u, idx[row]);
-            if (locked) snprintf(val, sizeof val, "Original");
+            int locked = row_locked(u, idx[row]);
+            if (ui_opt_locked(u, idx[row])) snprintf(val, sizeof val, "Original");
             text(u, 10, y + 4, locked ? C_DIM : C_TEXT, 0, UI_OPTS[idx[row]].label);
             int pic = (idx[row] == UIO_LINK || idx[row] == UIO_SAMUS) && u->value[idx[row]] > 0 && u->value[idx[row]] < u->sprite_count[idx[row] == UIO_SAMUS];
             int fit = (UI_W - 46 - (150 + ROW_H + 2)) / 7;   /* chars of about 7 px between the preview and the edge */
@@ -2959,7 +2963,7 @@ void ui_draw(SmzUi *u)
         text(u, UI_W - 18, LIST_Y + 98, C_ACCENT, 1, "v");
         hit(u, H_SCROLL, 1, UI_W - 32, LIST_Y + 74, 28, 66);
         {
-            const char *tip = u->notice[0] ? u->notice : cur < n && ui_opt_locked(u, idx[cur]) ? "Original spots: this stays as in the original game." : cur < n ? ui_opt_tip(u, idx[cur]) : cur == n && save_row(u) ? "Saves these options under a name." : u->looks_only ? "Back to the start screen." : "Choose the sprites, then start.";
+            const char *tip = u->notice[0] ? u->notice : cur < n && ui_opt_locked(u, idx[cur]) ? "Original spots: this stays as in the original game." : cur < n && row_locked(u, idx[cur]) ? "Locked here: Run options change only what leaves the rules as they are." : cur < n ? ui_opt_tip(u, idx[cur]) : cur == n && save_row(u) ? "Saves these options under a name." : u->looks_only ? "Back to the start screen." : "Choose the sprites, then start.";
             char line[44];
             size_t len = strlen(tip), cut = len;
             if (len > 28) { cut = 28; while (cut > 0 && tip[cut] != 0x20) cut--; if (!cut) cut = 28; }
@@ -2975,7 +2979,7 @@ void ui_draw(SmzUi *u)
                 if (c2 < rl) text(u, 6, UI_H - 28, C_DIM, 0, rest + c2 + (rest[c2] == ' '));
             }
         }
-        legend(u, u->looks_only ? "A Change  B Back" : "L R Tabs  B Back");
+        legend(u, u->looks_only ? "L R Tabs  A Change  B Back" : "L R Tabs  B Back");
         break;
     }
     case UI_SPRITES: {

@@ -13,7 +13,7 @@
 #include "z3_generate.h"
 
 static const char *const N_KEYS[] = {"None", "Both games", "Zelda only", "Metroid only", "Random"};
-static const char *const N_PLACE[] = {"Anywhere", "Dungeons + Metroid", "Crystal dungeons + Metroid", "Vanilla game", "Opposite game"};
+static const char *const N_PLACE[] = {"Anywhere", "Dungeons + Metroid", "Crystal dungeons + Metroid", "Own game", "Opposite game"};
 static const char *const N_DOOR[] = {"Closed", "Open", "Random"};
 static const char *const N_MAP[] = {"Whole map", "Discovered only"};
 static const char *const N_FILTER[] = {"None (sharp)", "Smooth", "CRT", "LCD"};
@@ -132,7 +132,7 @@ const UiOptDef UI_OPTS[] = {
     {"Z3ItemFunction", "Item functionality", "Hard and Expert weaken some items.", OPT_ENUM, LEVEL_RUN, 0, 2, 0, N_Z3POOL},
     {"Z3Hints", "Hints", "The telepathic tiles tell where items are.", OPT_BOOL, LEVEL_RUN, 0, 1, 1, 0},
     {"Z3Glitches", "Glitches required", "The tricks the logic may ask for; No Logic places items anywhere.", OPT_ENUM, LEVEL_RUN, 0, 4, 0, N_Z3GLITCH},
-    {"Z3Tournament", "Tournament", "No spoiler, as alttpr's race seeds.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
+    {"Z3Tournament", "Race seed", "No spoiler, as alttpr's race seeds.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     {"Z3HeartBeep", "Heart beep", "How often the low health beep sounds.", OPT_ENUM, LEVEL_RUN, 0, 4, 2, N_Z3HEART},
     {"Z3MenuSpeed", "Menu speed", "How fast the item menu opens.", OPT_ENUM, LEVEL_RUN, 0, 3, 1, N_Z3MENU},
     {"Z3Quickswap", "Item quickswap", "L and R change the item without the menu.", OPT_BOOL, LEVEL_RUN, 0, 1, 1, 0},
@@ -173,10 +173,10 @@ const char *const UI_TABS[LEVEL_ITEMS][24] = {
     {"ReduxColors", "ScreenFilter", "ScreenShape", "MusicPackage", "ShowFixedKeys", "ShowReachable", "SaveStates", "Rewind", NULL},
 };
 const char *const UI_TABS_SM[LEVEL_ITEMS][24] = {
-    {"SmGenerator", "SmLogic", "SmPlacement", "SmMrPreset", "SmMrSkill", "QuickMorph", "ScrewFrozen", "PbReveal", "RedDoors", "RefillStations", "FastDoors", "XrayWide", "SaveStates", "Rewind", NULL},
+    {"SmGenerator", "SmLogic", "SmPlacement", "SmMrPreset", "SmMrSkill", "QuickMorph", "SaveStates", "Rewind", NULL},
     {"Seed", "SmGenerator", "SmLogic", "SmPlacement", "SmRace", "SmMrPreset", "SmMrSkill", "MapMode", NULL},
     {NULL},
-    {NULL},
+    {"QuickMorph", "ScrewFrozen", "PbReveal", "RedDoors", "RefillStations", "FastDoors", "XrayWide", NULL},
     {"ScreenFilter", "ScreenShape", "QuickMorph", "SaveStates", "Rewind", NULL},
 };
 const char *const UI_TABS_Z3[LEVEL_ITEMS][24] = {
@@ -327,7 +327,34 @@ void ui_apply_run_settings(SmzUi *u, const char *json)
     u->value[O_WALL] = smz_cfg_get(&s.cfg, "WallJumpDifficulty");
     for (int i = O_LOGIC0; i < O_SM0; i++) u->value[i] = smz_cfg_get(&s.cfg, UI_OPTS[i].key);
     for (int g = 0; g < SMZ_ITEMOPT_GROUP_COUNT; g++) u->value[O_ITEM0 + g] = s.item_opt[g];
-    if (strstr(json, "\"saveStates\":false")) u->value[O_SAVES] = 0;
+    /* the rest only when the settings carry it (the server's formats do not), so a preset keeps its own value otherwise */
+    static const char *const HELPS[] = {"all", "limited", "none"};
+    const struct { int opt; const char *key; const char *const *names; int n; } named[] = {
+        {O_PYRAMID, "pyramidHole", N_DOOR, 3}, {O_DOOR, "tourianBossDoor", N_DOOR, 3}, {O_HELP, "helpMode", HELPS, 3}};
+    for (size_t k = 0; k < sizeof named / sizeof *named; k++) {
+        char pat[48];
+        snprintf(pat, sizeof pat, "\"%s\":\"", named[k].key);
+        const char *at = strstr(json, pat);
+        if (at) for (int v = 0; v < named[k].n; v++) {
+            size_t len = strlen(named[k].names[v]);
+            if (!strncmp(at + strlen(pat), named[k].names[v], len) && at[strlen(pat) + len] == '"') u->value[named[k].opt] = v;
+        }
+    }
+    const struct { int opt; const char *key; } flags[] = {{O_DARK, "lightDarkRooms"}, {O_NERF, "nerfedCharge"}, {O_MORPH, "quickMorph"}, {O_SAVES, "saveStates"}};
+    for (size_t k = 0; k < sizeof flags / sizeof *flags; k++) {
+        char pat[48];
+        snprintf(pat, sizeof pat, "\"%s\":", flags[k].key);
+        const char *at = strstr(json, pat);
+        if (at) u->value[flags[k].opt] = !strncmp(at + strlen(pat), "true", 4);
+    }
+    const struct { int opt; const char *key; } ints[] = {{O_HELPS, "helpCount"}, {O_JINGLE, "etecoonsJingle"}};
+    for (size_t k = 0; k < sizeof ints / sizeof *ints; k++) {
+        char pat[48];
+        snprintf(pat, sizeof pat, "\"%s\":", ints[k].key);
+        const char *at = strstr(json, pat);
+        int v = at ? atoi(at + strlen(pat)) : -1;
+        if (at && v >= UI_OPTS[ints[k].opt].min && v <= UI_OPTS[ints[k].opt].max) u->value[ints[k].opt] = v;
+    }
     u->value[O_REWIND] = strstr(json, "\"rewind\":true") != NULL;
     redux_parse(u, json);
 }
