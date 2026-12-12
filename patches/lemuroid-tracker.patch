@@ -3812,10 +3812,10 @@ index 0000000..91f0bba
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
 new file mode 100644
-index 0000000..e12a8fe
+index 0000000..0678f27
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,197 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -4010,6 +4010,7 @@ index 0000000..e12a8fe
 +        File(runsDir(context, game), "slot$slot.recent.json").delete()
 +        routeFile(context, slot, game).delete()
 +        syncFile(context, slot, game).delete()
++        File(runsDir(context, game), "slot$slot.help.json").delete()
 +    }
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunSummary.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunSummary.kt
@@ -6744,13 +6745,16 @@ index 0000000..6bf12f4
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Help.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Help.kt
 new file mode 100644
-index 0000000..76a0cb6
+index 0000000..8d8e48f
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Help.kt
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,139 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.content.Context
++import com.swordfish.lemuroid.app.mobile.feature.runs.DailyChallenge
++import com.swordfish.lemuroid.app.mobile.feature.runs.OnlineLadder
++import com.swordfish.lemuroid.app.mobile.feature.runs.RaceClient
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RunGenerator
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RunStore
 +import org.json.JSONArray
@@ -6771,6 +6775,8 @@ index 0000000..76a0cb6
 +    val hints: List<String> = emptyList(),
 +    /** Tracker location indices whose pending check was revealed on request. */
 +    val revealed: Set<Int> = emptySet(),
++    /** A ladder, daily, race or Draft run: no helps, and the map shows only what the player discovered. */
++    val ranked: Boolean = false,
 +) {
 +    val left get() = if (mode == "limited") (total - used).coerceAtLeast(0) else Int.MAX_VALUE
 +    val canAsk get() = mode == "all" || (mode == "limited" && used < total)
@@ -6792,6 +6798,7 @@ index 0000000..76a0cb6
 +    @Synchronized
 +    fun setFixedKeys(context: Context, on: Boolean) {
 +        val s = slot ?: return
++        if (info.ranked) return
 +        val run = RunStore.load(context, s) ?: return
 +        val json = runCatching { JSONObject(run.settings.ifBlank { "{}" }) }.getOrDefault(JSONObject()).put("showFixedKeys", on)
 +        RunStore.save(context, run.copy(settings = json.toString()))
@@ -6799,6 +6806,14 @@ index 0000000..76a0cb6
 +    }
 +
 +    private fun file(context: Context, slot: Int) = File(com.swordfish.lemuroid.app.mobile.feature.runs.RunStore.runsDir(context), "slot$slot.help.json")
++
++    /** Drops the loaded run, so the next [select] reads the slot again. */
++    @Synchronized
++    fun forget() {
++        slot = null
++        texts = null
++        info = HelpInfo()
++    }
 +
 +    /** Loads the run's help mode and what was already asked. */
 +    @Synchronized
@@ -6809,10 +6824,12 @@ index 0000000..76a0cb6
 +        info = HelpInfo()
 +        val run = slotNow?.let { RunStore.load(context, it) } ?: return
 +        val s = runCatching { JSONObject(run.settings.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-+        var next = HelpInfo(mode = s.optString("helpMode", "all"), total = s.optInt("helpCount", 3),
-+            reachable = !s.optBoolean("challenge") && if (s.has("showReachable")) s.optBoolean("showReachable") else run.name == "Cozy run",
++        val ranked = s.optBoolean("ranked") || s.optBoolean("challenge") || slotNow == DailyChallenge.SLOT ||
++            slotNow == RaceClient.SLOT || OnlineLadder.slotKind(context, slotNow) != 0
++        var next = if (ranked) HelpInfo(mode = "none", ranked = true) else HelpInfo(mode = s.optString("helpMode", "all"), total = s.optInt("helpCount", 3),
++            reachable = if (s.has("showReachable")) s.optBoolean("showReachable") else run.name == "Cozy run",
 +            fixedKeys = if (s.has("showFixedKeys")) s.optBoolean("showFixedKeys") else run.name == "Cozy run")
-+        runCatching {
++        if (!ranked) runCatching {
 +            val saved = JSONObject(file(context, slotNow).readText())
 +            val hints = saved.optJSONArray("hints") ?: JSONArray()
 +            val revealed = saved.optJSONArray("revealed") ?: JSONArray()
@@ -8883,7 +8900,7 @@ index 0000000..0574a4b
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt
 new file mode 100644
-index 0000000..da874ae
+index 0000000..55f1bd4
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt
 @@ -0,0 +1,1602 @@
@@ -10034,9 +10051,9 @@ index 0000000..da874ae
 +            Smz3ScreenMode.setMode(context, modes[(Smz3ScreenMode.mode(context).ordinal + 1) % modes.size])
 +        }.layoutParams.width = dp(150)
 +        column.addView(label(12f, Role.DIM).apply { text = "Dual puts the tracker on a second screen, single puts it over the game (R3 or the pad's tracker button). It changes from the next game."; setPadding(0, dp(6), 0, 0) })
-+        if (!Smz3Tracker.smAlone) {   // A Link to the Past's dungeons only
++        if (!Smz3Tracker.smAlone && !Smz3Help.current().ranked) {   // A Link to the Past's dungeons, never in ranked runs
 +            column.addView(label(13f, Role.DIM).apply { text = "DUNGEON MAPS"; setPadding(0, dp(18), 0, 0) })
-+            spinRow("Fixed keys", { if (Smz3Help.current().fixedKeys) "Shown" else "Hidden" }) { Smz3Help.setFixedKeys(context, !Smz3Help.current().fixedKeys) }
++            spinRow("Map: pot and enemy keys", { if (Smz3Help.current().fixedKeys) "Shown" else "Hidden" }) { Smz3Help.setFixedKeys(context, !Smz3Help.current().fixedKeys) }
 +        }
 +        column.addView(label(13f, Role.DIM).apply { text = "ITEM SHORTCUTS  (the row over the RUN tab's map)"; setPadding(0, dp(18), 0, 0) })
 +        spinRow("Shortcut row", { if (Smz3Shortcuts.rowShown(context)) "Shown" else "Hidden" }) { Smz3Shortcuts.setRowShown(context, !Smz3Shortcuts.rowShown(context)); shortcutShown = "" }
@@ -11282,10 +11299,10 @@ index 0000000..f2da9c3
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 new file mode 100644
-index 0000000..7c4b488
+index 0000000..9978944
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
-@@ -0,0 +1,607 @@
+@@ -0,0 +1,608 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Presentation
@@ -11505,6 +11522,7 @@ index 0000000..7c4b488
 +        RunStore.pinActive(context)
 +        OnlineLadder.forgetPlaying()
 +        Smz3DungeonMaps.forget()
++        Smz3Help.forget()   // the slot may hold another run now
 +        memRun = null; memRunSlot = null
 +        // which randomizer's ROM runs: the memory reads (in this process) and the tracker follow it
 +        val activeRun = RunStore.activeSlot(context)?.let { RunStore.load(context, it) }
@@ -11751,7 +11769,7 @@ index 0000000..7c4b488
 +                    dungeonData = if (started) Smz3DungeonMaps.get(context).data(wram, sram, s[0] == 1, help.fixedKeys) else null,
 +                    areaBox = discovery.areaBox(s[0]),
 +                    seen = seenRects,
-+                    discoveredOnly = discoveredOnly,
++                    discoveredOnly = discoveredOnly || help.ranked,
 +                    bosses = if (started && slotNow != null) Smz3Bosses.marks(wram, discovery) else emptyList(),
 +                    partners = Smz3Native.coopPartners().let { p ->
 +                        (0 until p.size / 7).mapNotNull { k -> discovery.place(p, k * 7 + 2)?.let { PartnerMark(it.x, it.y, p[k * 7], Char(p[k * 7 + 1])) } }

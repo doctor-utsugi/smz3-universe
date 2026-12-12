@@ -87,6 +87,11 @@ void smz_run_summary(const SmzRun *r, char *out, int cap)
              r->metroid_cleared, r->metroid_total, s / 3600, s / 60 % 60, s % 60);
 }
 
+int smz_settings_ranked(const char *json)
+{
+    return json && (strstr(json, "\"ranked\":true") || strstr(json, "\"challenge\":true"));
+}
+
 int smz_run_rom_name(const char *json, const char *seed, char *out, int cap)
 {
     static const char *const SKIP[] = {"\"seed\":\"", "\"mapMode\":\"", "\"screenFilter\":\"", "\"screenShape\":\"", "\"routeHelps\":\""};
@@ -103,6 +108,7 @@ int smz_run_rom_name(const char *json, const char *seed, char *out, int cap)
                 skipped = 1;
             }
         }
+        if (!skipped && !strncmp(p, "\"ranked\":true,", 14)) { p += 14; continue; }   /* where the run is played, not what it is */
         int count = !strncmp(p, "\"helpCount\":", 12) ? 12 : !strncmp(p, "\"routeCount\":", 13) ? 13 : 0;
         if (!skipped && count) {       /* how many helps the player may ask for is a tracker option */
             p += count;

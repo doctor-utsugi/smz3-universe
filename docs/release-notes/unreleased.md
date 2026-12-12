@@ -11,7 +11,12 @@ Changes on main since v0.18.8, for the next release's notes. Not built or tested
 - Wide X-ray (from Super Metroid Redux): the X-ray scope opens wider and sweeps faster. Metroid tab in SMZ3, Quick tab in
   Super Metroid alone. It changes how the game plays, so a run with it stays off the ladder.
 - Run options, beside Start on every run's start screen (Original, monthly and weekly included): every option that leaves
-  the rules as they are (Redux colours, screen shape and filter, tracker map, reachable checks, fixed keys, jingle, quick
-  morph, ALttP's heart beep, menu speed and quickswap), so a ladder run can change them and still count.
+  the rules as they are and gives no help (Redux colours, screen shape and filter, jingle, quick morph, ALttP's heart
+  beep, menu speed and quickswap), so a ladder run can change them and still count.
+- Ladder, monthly, weekly, daily, race and Draft runs give no helps on PC, Android and 3DS: no hint button, no checks
+  marked as reachable, no keys under pots and on enemies on the dungeon maps, and the world and dungeon maps show only
+  what you discovered, with no dots for checks not made yet. Before, an Original run had all helps on by default.
+  Co-op and offline runs keep their helps. Reachable checks and the pot and enemy keys take a run off the ladder.
+- Fixed keys is now called "Map: pot and enemy keys".
 - Create run: the Play tab lists what ladder runs allow first, and every tab says on top whether the chosen option is
   allowed in ladder runs or takes the run off the ladder.

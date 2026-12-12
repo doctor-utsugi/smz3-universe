@@ -10,7 +10,7 @@
 #include "smz3_text.h"
 #include "smz3_tracker.h"
 
-static int cur_slot, mode, total, used, n_hints, fixed;
+static int cur_slot, mode, total, used, n_hints, fixed, ranked;
 static char seed[16], hints[SMZ_HELP_COUNT][SMZ_HELP_TEXT], settings[sizeof ((SmzRun *)0)->settings];
 static uint8_t revealed[SMZ_TRK_MAX_LOCS];
 static char texts[SMZ_HELP_COUNT][SMZ_HELP_TEXT];
@@ -47,7 +47,7 @@ void hints_open(int slot, const SmzRun *r)
     total = c ? atoi(c + 12) : 3;
     fixed = flag(r->settings, "showFixedKeys", !strcmp(r->name, "Cozy run"));
     size_t n;
-    char *t = (char *)store_read(store_path("runs/slot%d.help", slot), &n);
+    char *t = ranked ? NULL : (char *)store_read(store_path("runs/slot%d.help", slot), &n);
     if (t) {
         t[n] = 0;
         char *line = strtok(t, "\n");
@@ -61,8 +61,12 @@ void hints_open(int slot, const SmzRun *r)
             }
         free(t);
     }
+    if (ranked) { mode = HELP_NONE; fixed = 0; }
     dungeon_set_fixed_keys(fixed);
 }
+
+void hints_set_ranked(int on) { ranked = on; }
+int hints_ranked(void) { return ranked; }
 
 void hints_close(void) { while (job == 1) SDL_Delay(5); job = 0; }
 int hints_mode(void) { return mode; }
@@ -74,7 +78,7 @@ const char *hints_text(int i) { return hints[i]; }
 int hints_busy(void) { return job == 1; }
 const uint8_t *hints_visible(void) { return mode == HELP_ALL ? NULL : revealed; }
 int hints_fixed_keys(void) { return fixed; }
-void hints_set_fixed_keys(int on) { fixed = on; dungeon_set_fixed_keys(on); save(); }
+void hints_set_fixed_keys(int on) { if (ranked) return; fixed = on; dungeon_set_fixed_keys(on); save(); }
 
 /* Rebuilding the seed needs far more stack than a default thread has. */
 static void *build_thread(void *arg)

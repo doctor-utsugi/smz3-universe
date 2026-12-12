@@ -35,5 +35,9 @@ void smz_run_summary(const SmzRun *r, char *out, int cap);
 /* Stable ROM file name "<mode>_<seed>_<hash>.sfc" (smz3_, z3_ or sm_ from the settings' game): the hash covers the settings JSON without the tracker-only keys (seed,
  * mapMode, screenFilter), so the same run is the same file on every device. Returns the length or -1 if cap is too small. */
 int smz_run_rom_name(const char *settings_json, const char *seed, char *out, int cap);
+/* 1 for a ranked run: one for an online ladder ("ranked":true, written when the run is made) or a daily, race or Draft
+ * ("challenge":true). Such a run shows no helps: no hints, no checks in logic, no pot and enemy keys, and the map shows only
+ * what the player has seen. Runs made before the mark: the hosts also count a slot on the online ladder. */
+int smz_settings_ranked(const char *settings_json);
 
 #endif

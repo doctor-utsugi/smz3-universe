@@ -232,7 +232,7 @@ int settings_cfg_shown(int row)
     case CFG_SLOT: return cfg_qslot != NULL && cfg_qslots > 0;
     case CFG_FULLSCREEN: case CFG_SIZE: case CFG_MINIMAP: case CFG_MINIMAP_SIZE: case CFG_CORNER: return !dual;
     case CFG_ROW: case CFG_WEAPONS: return dual && !smz3_sm_alone();   /* the touch rows over the RUN tab's map */
-    case CFG_FIXED: return dual && cfg_qslot != NULL && !smz3_sm_alone();   /* A Link to the Past's dungeons */
+    case CFG_FIXED: return dual && cfg_qslot != NULL && !smz3_sm_alone() && !hints_ranked();   /* A Link to the Past's dungeons; never in a ranked run */
     case CFG_DISCORD: return discord_available();
     case CFG_DISCORD_CODE: return discord_available() && discord;
 #ifndef __linux__
@@ -251,7 +251,7 @@ const char *settings_cfg_row(int row, char *val, size_t cap)
 {
     static const char *const L[CFG_COUNT] = {"Active save slot", "Fast-forward speed", "Full screen", "Window size", "Aspect ratio",
                                              "Filter", "Minimap", "Minimap size", "Corner info", "Screens", "Shortcut row", "Weapon row",
-                                             "Fixed keys", "Race alerts and chat", "World goal notices", "Tunic colour", "Show my name to partners",
+                                             "Map: pot and enemy keys", "Race alerts and chat", "World goal notices", "Tunic colour", "Show my name to partners",
                                              "Partner names", "Partner sounds", "Discord activity", "Room code on Discord", "Challenge: window clock", "Challenge: own time", "Challenge: goal and hints",
                                              "Challenge: next hint in"};
     if (row < 0 || row >= CFG_COUNT) row = CFG_SPEED;

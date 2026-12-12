@@ -2312,6 +2312,7 @@ JNIEXPORT jstring JNICALL NATIVE(coopSettingsJson)(JNIEnv *env, jclass cls)
     ui_apply_run_settings(&u, g_ui.race.room.settings);
     ui_copy_look(&u, &g_ui);
     u.value[UIO_PLANDO] = 0;
+    u.online_mode = 0;   /* co-op is never a ladder run */
     snprintf(u.start_label, sizeof u.start_label, "Co-op %s", g_ui.race.room.code);
     if (ui_settings_json(&u, 1, buf, sizeof buf) < 0) buf[0] = 0;
     return (*env)->NewStringUTF(env, buf);

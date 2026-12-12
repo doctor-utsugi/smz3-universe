@@ -490,7 +490,7 @@ index c8b5241..d7673cd 100644
  
  }
 diff --git a/source/3dsmain.cpp b/source/3dsmain.cpp
-index 3692a54..817cf5c 100644
+index 3692a54..64b98a7 100644
 --- a/source/3dsmain.cpp
 +++ b/source/3dsmain.cpp
 @@ -14,6 +14,7 @@
@@ -523,7 +523,7 @@ index 3692a54..817cf5c 100644
          }, MenuItemType::Action, "  ROM Info"_s, ""_s);
  
 +        if (smz3IsRun()) {
-+            items.emplace_back([&menuTabs, &currentMenuTab](int val) {
++            if (!smz3RunRanked()) items.emplace_back([&menuTabs, &currentMenuTab](int val) {
 +                SMenuTab dialogTab;
 +                bool isDialog = false;
 +                char text[400];
@@ -4410,10 +4410,10 @@ index 0000000..9f2e31d
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..19425a1
+index 0000000..3740958
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7612 @@
+@@ -0,0 +1,7622 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -5773,6 +5773,7 @@ index 0000000..19425a1
 +    ui_apply_run_settings(&gu, u->race.room.settings);
 +    ui_copy_look(&gu, u);
 +    gu.value[UIO_PLANDO] = 0;
++    gu.online_mode = 0;   // co-op is never a ladder run
 +    snprintf(gu.start_label, sizeof gu.start_label, "Co-op %s", u->race.room.code);
 +    deleteRun(SMZ_COOP_SLOT);
 +    remove(codePath);
@@ -6837,12 +6838,15 @@ index 0000000..19425a1
 +    logicOn = logicShown = logicDone = logicFailed = false;
 +}
 +
++// a ladder, daily, race or Draft run: no helps, and the map shows only what the player discovered
++static bool rankedRun = false;
++
 +static void logicBegin(const SmzRun &r)
 +{
 +    logicStop();
 +    const char *st = r.settings;
 +    bool reach = strstr(st, "\"showReachable\"") ? strstr(st, "\"showReachable\":true") != NULL : !strcmp(r.name, "Cozy run");
-+    logicOn = reach && !strstr(st, "\"challenge\":true") && strstr(st, "\"helpMode\":\"all\"");
++    logicOn = reach && !rankedRun && strstr(st, "\"helpMode\":\"all\"");
 +    if (!logicOn) return;
 +    free(logicJson);
 +    logicJson = strdup(st);
@@ -6933,6 +6937,7 @@ index 0000000..19425a1
 +        help.hints[i][strcspn(help.hints[i], "\r\n")] = 0;
 +    }
 +    fclose(f);
++    if (rankedRun) help.mode = 2;
 +}
 +
 +// A Map Rando run's route (<rom>.route): races, the daily and ladder runs never show it.
@@ -7298,6 +7303,7 @@ index 0000000..19425a1
 +            done = true;
 +            for (unsigned j = 0; j < smz3_location_count && j < SMZ_TRK_MAX_LOCS; j++) if (stackHead[j] == head && !trk.cleared[j]) done = false;
 +        } else done = trk.cleared[i];
++        if (!done && rankedRun) continue;   // where checks are is a help too
 +        bool reach = true;   // with logic shown: amber only for what can be reached now
 +        if (!done && logicShown) {
 +            if (stackSize[head] > 1) { reach = false; for (unsigned j = 0; j < smz3_location_count && j < SMZ_TRK_MAX_LOCS; j++) if (stackHead[j] == head && !trk.cleared[j] && inLogic[j]) reach = true; }
@@ -8311,7 +8317,7 @@ index 0000000..19425a1
 +        bool loose = false;
 +        for (unsigned i = 0; i < smz3_location_count && i < SMZ_TRK_MAX_LOCS; i++) {
 +            const smz3_location &l = smz3_locations[i];
-+            if (l.game != SMZ3_GAME_ZELDA || l.zelda_misc || (int)l.addr != room || trk.cleared[i]) continue;
++            if (l.game != SMZ3_GAME_ZELDA || l.zelda_misc || (int)l.addr != room || trk.cleared[i] || rankedRun) continue;
 +            int k = (int)l.flag - 4;
 +            if (k >= 0 && k < SMZ_DM_CHESTS && k < dmeta.chest_n[room]) checkDot(ox + (dmeta.chest_xy[room][k][0] + 0.5f) / 4 * scale, oy + (dmeta.chest_xy[room][k][1] + 0.5f) / 4 * scale, fmaxf(1.6f, scale * 2));
 +            else loose = true;
@@ -10932,8 +10938,9 @@ index 0000000..19425a1
 +        finalMs = r0.play_ms;
 +        cardState = 0;
 +        finalRun = r0;
-+        discoveredOnly = strstr(r0.settings, "\"mapMode\":\"discovered\"") != NULL;
-+        fixedKeys = strstr(r0.settings, "\"showFixedKeys\"") ? strstr(r0.settings, "\"showFixedKeys\":true") != NULL : !strcmp(r0.name, "Cozy run");
++        rankedRun = smz_settings_ranked(r0.settings) || slotOnline > 0 || curSlot == SMZ_DAILY_SLOT || curSlot == SMZ_RACE_SLOT;
++        discoveredOnly = rankedRun || strstr(r0.settings, "\"mapMode\":\"discovered\"") != NULL;
++        fixedKeys = !rankedRun && (strstr(r0.settings, "\"showFixedKeys\"") ? strstr(r0.settings, "\"showFixedKeys\":true") != NULL : !strcmp(r0.name, "Cozy run"));
 +        logicBegin(r0);
 +        dv = {false, false, 2, 0};
 +        smz_disc_init(&disc, &SMZ3_MAP_DATA);
@@ -11526,8 +11533,11 @@ index 0000000..19425a1
 +bool smz3NoStates(void) { return smz3IsRun() && (!gRunStates || gChallenge || (gPlaySlot >= 0 && smzOnlineSlotKind(gPlaySlot) >= 1)); }
 +
 +// Gives the next hint (a help is spent in the limited mode). The text is for a dialog.
++bool smz3RunRanked() { return rankedRun; }
++
 +void smz3AskHelp(char *out, size_t cap)
 +{
++    if (rankedRun) { snprintf(out, cap, "This run has no helps."); return; }
 +    char path[320];
 +    snprintf(path, sizeof path, "%.300s.help", Memory.ROMFilename);
 +    FILE *f = fopen(path, "rb");
@@ -12028,10 +12038,10 @@ index 0000000..19425a1
 +}
 diff --git a/source/smz3run.h b/source/smz3run.h
 new file mode 100644
-index 0000000..b114ad6
+index 0000000..4f444bc
 --- /dev/null
 +++ b/source/smz3run.h
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,88 @@
 +#ifndef SMZ3RUN_H
 +#define SMZ3RUN_H
 +
@@ -12110,6 +12120,8 @@ index 0000000..b114ad6
 +bool smz3FastForward(unsigned held);
 +// Pause menu: spends a help (limited mode) and writes the next hint, or why there is none, into out.
 +void smz3AskHelp(char *out, size_t cap);
++// A ladder, daily, race or Draft run: no helps.
++bool smz3RunRanked();
 +// The tracker's shortcut rows: 0 the ALttP slots or the beams, 1 the Super Metroid weapons.
 +bool smz3ShortcutRowShown(int row);
 +void smz3SetShortcutRowShown(int row, bool shown);

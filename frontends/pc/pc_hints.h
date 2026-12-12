@@ -27,5 +27,9 @@ void hints_reveal(const int *locations, int n);
 const uint8_t *hints_visible(void);
 int hints_fixed_keys(void);
 void hints_set_fixed_keys(int on);
+/* A ranked run (smz_settings_ranked, or a slot on the online ladder): no hints, no pending checks, no pot and enemy keys,
+ * whatever its settings say. Set before hints_open. */
+void hints_set_ranked(int on);
+int hints_ranked(void);
 
 #endif

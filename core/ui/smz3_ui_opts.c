@@ -62,7 +62,7 @@ const UiOptDef UI_OPTS[] = {
     {"TourianBosses", "Bosses for Tourian", "Metroid bosses to beat before Tourian opens.", OPT_INT, LEVEL_RUN, 0, 4, 4, 0},
     {"LinkSprite", "Link sprite", "Sprite for A Link to the Past.", OPT_SPRITE, LEVEL_RUN, 0, 0, 0, 0},
     {"SamusSprite", "Samus sprite", "Sprite for Super Metroid.", OPT_SPRITE, LEVEL_RUN, 0, 0, 0, 0},
-    {"MapMode", "Tracker map", "Whole map shows every check; discovered only shows what you have found.", OPT_ENUM, LEVEL_RUN, 0, 1, 0, N_MAP},
+    {"MapMode", "Tracker map", "Whole map shows every check (not in ladder runs); discovered only what you found.", OPT_ENUM, LEVEL_RUN, 0, 1, 0, N_MAP},
     {"LightDarkRooms", "Light dark rooms", "Light every dark room of A Link to the Past.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     {"ScreenFilter", "Screen filter", "Video filter of the game screen.", OPT_ENUM, LEVEL_RUN, 0, 3, 0, N_FILTER},
     {"ScreenShape", "Screen shape", "Wide stretches the picture to 16:9.", OPT_ENUM, LEVEL_RUN, 0, 2, 0, N_SHAPE},
@@ -81,7 +81,7 @@ const UiOptDef UI_OPTS[] = {
     {"QuickMorph", "Quick morph", "Super Metroid: the aim-down button turns Samus into a ball; aim up and down share one button.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     {"MusicPackage", "Music package", "Original, random, or an MSU-1 pack from the SMZ3 music folder.", OPT_SPRITE, LEVEL_RUN, 0, 1, 0, 0},
     {"ShowReachable", "Reachable checks", "The tracker map marks the checks you can reach now.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
-    {"ShowFixedKeys", "Fixed keys", "The dungeon maps mark the keys under pots and on enemies until you take them.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
+    {"ShowFixedKeys", "Map: pot and enemy keys", "The dungeon maps mark the keys under pots and on enemies until you take them.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     {"Rewind", "Rewind", "Go back a few seconds while playing. Offline runs only: ladder and daily runs never rewind.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
     /* small changes from ShadowOne333's Redux hacks, rewritten as core/gen/redux patches */
     {"ScrewFrozen", "Screw breaks frozen", "Super Metroid: Screw Attack and speed boosting break a frozen enemy instead of standing on it.", OPT_BOOL, LEVEL_RUN, 0, 1, 0, 0},
@@ -170,7 +170,7 @@ const char *const UI_TABS[LEVEL_ITEMS][24] = {
      "SpazersInPool", "SpazersRequired", "PreventScrewAttackSoftLock", "PreventFivePowerBombSeed", "LeftSandPitRequiresSpringBall",
      "LaunchPadRequiresIceBeam", "WaterwayNeedsGravitySuit", "EasyEastCrateriaSkyItem", "EasyBlueBrinstarTop", "ParlorSpeedBooster",
      "MockBall", "ScrewFrozen", "PbReveal", "RedDoors", "RefillStations", "XrayWide", NULL},
-    {"ReduxColors", "ScreenFilter", "ScreenShape", "ShowReachable", "ShowFixedKeys", "MusicPackage", "SaveStates", "Rewind", NULL},
+    {"ReduxColors", "ScreenFilter", "ScreenShape", "MusicPackage", "ShowFixedKeys", "ShowReachable", "SaveStates", "Rewind", NULL},
 };
 const char *const UI_TABS_SM[LEVEL_ITEMS][24] = {
     {"SmGenerator", "SmLogic", "SmPlacement", "SmMrPreset", "SmMrSkill", "QuickMorph", "ScrewFrozen", "PbReveal", "RedDoors", "RefillStations", "FastDoors", "XrayWide", "SaveStates", "Rewind", NULL},
@@ -332,21 +332,22 @@ void ui_apply_run_settings(SmzUi *u, const char *json)
     redux_parse(u, json);
 }
 
-/* 1 when every option that changes the run's rules is at its default; the seed, sprites, screen, map view and jingle are cosmetic. */
+/* 1 when every option that changes the run's rules is at its default; the seed, sprites, screen, map view and jingle are cosmetic.
+ * Reachable checks and the pot and enemy keys are not: they show what the player has not found. */
 int ui_opt_cosmetic(int i)
 {
-    return i == O_SEED || i == O_LINK || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_JINGLE || i == O_MORPH || i == O_MUSIC || i == O_REACH || i == O_FKEYS || i == O_RXCOLOR
+    return i == O_SEED || i == O_LINK || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_JINGLE || i == O_MORPH || i == O_MUSIC || i == O_RXCOLOR
         || i == O_SM0 + O_SMRACE || i == O_Z30 + O_Z3TOURN || i == O_Z30 + O_Z3HEART || i == O_Z30 + O_Z3MENU || i == O_Z30 + O_Z3SWAP;
 }
 
 /* The looks the player keeps from run to run (with the profile) and every run uses, ladder and online ones included. */
 int ui_opt_look(int i) { return i == O_RXCOLOR; }
 
-/* The Run options of the start screen: what leaves the rules as they are, besides the seed, the sprites (picked there) and
- * the no-spoiler switches (they change the seed a number gives). */
+/* The Run options of the start screen: what leaves the rules as they are, besides the seed, the sprites (picked there), the
+ * no-spoiler switches (they change the seed a number gives) and the tracker map (a ranked run shows only what was seen). */
 int ui_opt_run_option(int i)
 {
-    return ui_opt_cosmetic(i) && i != O_SEED && i != O_LINK && i != O_SAMUS && i != O_SM0 + O_SMRACE && i != O_Z30 + O_Z3TOURN;
+    return ui_opt_cosmetic(i) && i != O_SEED && i != O_LINK && i != O_SAMUS && i != O_MAP && i != O_SM0 + O_SMRACE && i != O_Z30 + O_Z3TOURN;
 }
 
 const char *ui_opt_tip(const SmzUi *u, int i)
@@ -525,8 +526,23 @@ static int z3_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, s
     return n < (int)cap ? n : -1;
 }
 
-/* The run's settings as JSON, in the format both frontends store with a run (keys and values as the generator's schema names them). */
+static int settings_json(const SmzUi *u, int32_t seed_if_random, char *out, size_t cap);
+
+/* The run's settings as JSON, in the format both frontends store with a run (keys and values as the generator's schema names
+ * them); a run that goes to the online ladder starts with "ranked":true (smz_settings_ranked). */
 int ui_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, size_t cap)
+{
+    int n = settings_json(u, seed_if_random, out, cap);
+    if (n < 0 || !ui_online_now(u) || out[0] != '{') return n;
+    static const char MARK[] = "\"ranked\":true,";
+    size_t m = sizeof MARK - 1;
+    if ((size_t)n + m >= cap) return -1;
+    memmove(out + 1 + m, out + 1, (size_t)n);   /* the terminator moves too */
+    memcpy(out + 1, MARK, m);
+    return n + (int)m;
+}
+
+static int settings_json(const SmzUi *u, int32_t seed_if_random, char *out, size_t cap)
 {
     if (u->game_mode == SMZ_MODE_SM) return sm_settings_json(u, seed_if_random, out, cap);
     if (u->game_mode == SMZ_MODE_Z3) return z3_settings_json(u, seed_if_random, out, cap);

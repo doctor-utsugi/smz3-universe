@@ -2470,6 +2470,8 @@ static void play(int slot, int game_save_only)
     /* a co-op run neither: a state taken back would lose what came from the partners since (they are not given again) */
     int coop_run = slot + 1 == COOP_SLOT;
     int slot_kind = online_slot_kind(slot + 1);   /* read once: in play the disk is left alone */
+    int ranked = smz_settings_ranked(run.settings) || slot_kind > 0;   /* no helps at all: only what the player found */
+    hints_set_ranked(ranked);
     int states = json_flag(run.settings, "saveStates", 0) && !slot_kind && !strstr(run.settings, "\"challenge\":true") && !coop_run;
     int qslot = 0;
     size_t sl;
@@ -2498,7 +2500,9 @@ static void play(int slot, int game_save_only)
         char *text = (char *)store_read(store_path("runs/slot%d.discovery", slot + 1), &n);
         if (text) { text[n] = 0; smz_disc_load(&disc, text); free(text); }
     }
-    int discovered_only = strstr(run.settings, "\"mapMode\":\"discovered\"") != NULL;
+    int discovered_only = ranked || strstr(run.settings, "\"mapMode\":\"discovered\"") != NULL;
+    static const uint8_t none_pending[SMZ_TRK_MAX_LOCS];
+    map_set_visible(ranked ? none_pending : NULL);   /* the second screen sets it again from the helps */
     MapView mv, minimv;
     map_view_init(&mv);
     map_view_init(&minimv);
@@ -2511,8 +2515,8 @@ static void play(int slot, int game_save_only)
     int have_logic = 0, keysanity = strstr(run.settings, "\"keysanity\":\"Both\"") ? 3 : strstr(run.settings, "\"keysanity\":\"SuperMetroid\"") ? 2 : strstr(run.settings, "\"keysanity\":\"Zelda\"") ? 1 : 0;
     /* reachable checks are marked only when the run asks for it (runs made before the option: only the Cozy ones) */
     int reach = strstr(run.settings, "\"showReachable\"") ? json_flag(run.settings, "showReachable", 0) : !strcmp(run.name, "Cozy run");
-    if (strstr(run.settings, "\"challenge\":true")) reach = 0;   /* a daily challenge: collected or not, nothing more */
-    dungeon_set_fixed_keys(strstr(run.settings, "\"showFixedKeys\"") ? json_flag(run.settings, "showFixedKeys", 0) : !strcmp(run.name, "Cozy run"));
+    if (ranked) reach = 0;   /* a ranked run: collected or not, nothing more */
+    dungeon_set_fixed_keys(!ranked && (strstr(run.settings, "\"showFixedKeys\"") ? json_flag(run.settings, "showFixedKeys", 0) : !strcmp(run.name, "Cozy run")));
     {   /* the seed, rebuilt: what each collected check gave, and what is in logic when the run allows it */
         LogicJob lj = {&logic, run.settings, -1};
         if (run.mode == SMZ_MODE_SMZ3) run_big(logic_thread, &lj);   /* the SMZ3 logic only */
@@ -3632,6 +3636,7 @@ static int race_build(char *err, size_t cap, int coop)
     ui_apply_run_settings(&gu, ui.race.room.settings);
     ui_copy_look(&gu, &ui);
     gu.value[UIO_PLANDO] = 0;
+    gu.online_mode = 0;   /* co-op is never a ladder run */
     smz_host_set_plando(NULL, 0, perr, sizeof perr);
     snprintf(gu.start_label, sizeof gu.start_label, "%s %s", coop ? "Co-op" : "Race", ui.race.room.code);
     memset(&j, 0, sizeof j);
