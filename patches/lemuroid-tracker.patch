@@ -8900,10 +8900,10 @@ index 0000000..0574a4b
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt
 new file mode 100644
-index 0000000..55f1bd4
+index 0000000..0e7cd5e
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt
-@@ -0,0 +1,1602 @@
+@@ -0,0 +1,1604 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Presentation
@@ -10051,10 +10051,10 @@ index 0000000..55f1bd4
 +            Smz3ScreenMode.setMode(context, modes[(Smz3ScreenMode.mode(context).ordinal + 1) % modes.size])
 +        }.layoutParams.width = dp(150)
 +        column.addView(label(12f, Role.DIM).apply { text = "Dual puts the tracker on a second screen, single puts it over the game (R3 or the pad's tracker button). It changes from the next game."; setPadding(0, dp(6), 0, 0) })
-+        if (!Smz3Tracker.smAlone && !Smz3Help.current().ranked) {   // A Link to the Past's dungeons, never in ranked runs
-+            column.addView(label(13f, Role.DIM).apply { text = "DUNGEON MAPS"; setPadding(0, dp(18), 0, 0) })
-+            spinRow("Map: pot and enemy keys", { if (Smz3Help.current().fixedKeys) "Shown" else "Hidden" }) { Smz3Help.setFixedKeys(context, !Smz3Help.current().fixedKeys) }
-+        }
++        val keysAt = column.childCount   // A Link to the Past's dungeons, never in ranked runs: shown or hidden on each refresh
++        column.addView(label(13f, Role.DIM).apply { text = "DUNGEON MAPS"; setPadding(0, dp(18), 0, 0) })
++        spinRow("Map: pot and enemy keys", { if (Smz3Help.current().fixedKeys) "Shown" else "Hidden" }) { Smz3Help.setFixedKeys(context, !Smz3Help.current().fixedKeys) }
++        fixedKeysRows = listOf(column.getChildAt(keysAt), column.getChildAt(keysAt + 1))
 +        column.addView(label(13f, Role.DIM).apply { text = "ITEM SHORTCUTS  (the row over the RUN tab's map)"; setPadding(0, dp(18), 0, 0) })
 +        spinRow("Shortcut row", { if (Smz3Shortcuts.rowShown(context)) "Shown" else "Hidden" }) { Smz3Shortcuts.setRowShown(context, !Smz3Shortcuts.rowShown(context)); shortcutShown = "" }
 +        spinRow("Weapon row", { if (Smz3Shortcuts.weaponRowShown(context)) "Shown" else "Hidden" }) { Smz3Shortcuts.setWeaponRowShown(context, !Smz3Shortcuts.weaponRowShown(context)); shortcutShown = "" }
@@ -10246,6 +10246,7 @@ index 0000000..55f1bd4
 +    private lateinit var revealButton: Button
 +    private var helpBusy = false
 +    private var helpNote = ""
++    private var fixedKeysRows: List<View> = emptyList()
 +    private lateinit var regionPicker: LinearLayout
 +
 +    private fun buildHelpPage(): View {
@@ -10448,6 +10449,7 @@ index 0000000..55f1bd4
 +        renderGoalsMode(daily)
 +        renderRace()
 +        if (!daily) renderHelp(s.help)
++        fixedKeysRows.forEach { it.visibility = if (Smz3Tracker.smAlone || s.help.ranked) View.GONE else View.VISIBLE }
 +        renderRoute()
 +        map?.setVisibleChecks(s.help.visibleChecks)
 +        miniMap?.setVisibleChecks(s.help.visibleChecks)
