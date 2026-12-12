@@ -91,7 +91,7 @@ typedef struct {
     int name_len, key_cursor;
     int name_for;                /* 0 saved custom, 1 player name, 2 room code, 3 player name for the online Yes, 4 link code, 5 RomM address, 6 player name before a race, 7 recovery code */
     int player_on, player_dirty; /* the host shows the Player row (it has an online ladder) / the profile changed */
-    int looks_only;              /* the Create screen shows only the looks, opened from the start screen */
+    int looks_only;              /* the Create screen shows only the Run options, opened from the start screen */
     char version[16];   /* the release shown in the run list's corner; empty where another screen shows it */
     int picked, last_slot[3];   /* the game entered last and each game's slot opened last (ui_memory_text) */
     int staging;        /* set by the host: the online calls go to a test server (server.txt), shown in the top corner */
@@ -241,6 +241,8 @@ int ui_is_default(const SmzUi *u);
 int ui_opt_cosmetic(int opt);
 /* 1 for a look the player keeps from run to run, saved with the profile (ui_player_text), that every run uses (Redux colours). */
 int ui_opt_look(int opt);
+/* 1 for an option the start screen's Run options list: it leaves the rules (and the ladder) as they are. */
+int ui_opt_run_option(int opt);
 /* Gives a run set up by the host (daily, race, co-op) the player's sprites and looks from the menu's u. */
 void ui_copy_look(SmzUi *dst, const SmzUi *src);
 /* 1 for an option the other choices make moot (hidden on Create, not a change): the help count outside Limited helps, the

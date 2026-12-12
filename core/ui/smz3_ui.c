@@ -793,14 +793,34 @@ void ui_busy(SmzUi *u, const char *msg) { u->screen = UI_BUSY; snprintf(u->statu
 const char *ui_run_label(const SmzUi *u) { return u->start_label; }
 void ui_idle(SmzUi *u) { u->screen = UI_SLOTS_SCREEN; }
 
+/* The start screen's Run options: the Play tab's rule-free rows, then the other ones in list order. */
+static int run_options(const SmzUi *u, int *idx)
+{
+    int n = 0;
+    const char *const *play = (sm_mode(u) ? UI_TABS_SM : z3_mode(u) ? UI_TABS_Z3 : UI_TABS)[LEVEL_PLAY];
+    int all[UI_MAX_OPTS], m = 0;
+    for (int k = 0; play[k]; k++)
+        for (int i = 0; i < UI_OPT_COUNT; i++) if (!strcmp(UI_OPTS[i].key, play[k])) { all[m++] = i; break; }
+    for (int i = 0; i < UI_OPT_COUNT; i++) {
+        int seen = 0;
+        for (int j = 0; j < m; j++) seen |= all[j] == i;
+        if (!seen) all[m++] = i;
+    }
+    for (int j = 0; j < m; j++) {
+        int i = all[j];
+        if (!ui_opt_run_option(i) || ui_opt_hidden(u, i)) continue;
+        if (i == UIO_MUSIC && u->sprite_count[3] <= 2) continue;
+        if (i == UIO_FILTER && (u->no_opts & UI_NO_FILTER)) continue;
+        idx[n++] = i;
+    }
+    return n;
+}
+
 /* indices into UI_OPTS of the options shown at one level */
 static int visible(const SmzUi *u, int level, int *idx)
 {
     int n = 0;
-    if (u->looks_only) {
-        for (int i = 0; i < UI_OPT_COUNT; i++) if (ui_opt_look(i) && !ui_opt_hidden(u, i)) idx[n++] = i;
-        return n;
-    }
+    if (u->looks_only) return run_options(u, idx);
     for (int k = 0; k < UI_OPT_COUNT; k++) {
         int i = k;
         if (level != LEVEL_ITEMS) {
@@ -946,12 +966,7 @@ void ui_copy_look(SmzUi *dst, const SmzUi *src)
     for (int i = 0; i < UI_OPT_COUNT; i++) if (ui_opt_look(i)) dst->value[i] = src->value[i];
 }
 
-/* The looks shown for this game (A Link to the Past's colours: none for Super Metroid alone). */
-static int looks_shown(const SmzUi *u)
-{
-    for (int i = 0; i < UI_OPT_COUNT; i++) if (ui_opt_look(i) && !ui_opt_hidden(u, i)) return 1;
-    return 0;
-}
+static int looks_shown(const SmzUi *u) { int idx[UI_MAX_OPTS]; return run_options(u, idx) > 0; }
 
 int ui_run_preset(const SmzUi *u)
 {
@@ -1841,7 +1856,7 @@ static void start_input(SmzUi *u, UiButton b)
     else if (b == BTN_LEFT) u->start_col = *cur == START_ROW ? looks_shown(u) : u->start_col > 0 && *cur == 2 ? u->start_col - 1 : 0;
     else if (b == BTN_RIGHT) u->start_col = *cur == 2 && u->online_mode == 1 ? (u->start_col < 2 ? u->start_col + 1 : 2) : *cur < START_ROW;
     else if (b == BTN_A) {
-        if (*cur == START_ROW && u->start_col == 1) {   /* Looks, beside Start */
+        if (*cur == START_ROW && u->start_col == 1) {   /* Run options, beside Start */
             u->looks_only = 1; u->screen = UI_CREATE; u->cursor[u->level] = u->scroll[u->level] = 0;
         }
         else if (*cur == START_ROW) {
@@ -2110,7 +2125,7 @@ void ui_touch(SmzUi *u, int x, int y)
         case H_LOADCHOICE: u->lc.cursor = t->idx; ui_input(u, BTN_A); break;
         case H_ONLINE: u->online_cursor = t->idx; ui_input(u, BTN_A); break;
         case H_COUNTRY: u->country_cursor = t->idx; ui_input(u, BTN_A); break;
-        case H_START: {   /* 0, 1 sprite rows, 2, 3 their Random chips, 4 Start, 5 player name, 6 country, 7 online mode, 8 Looks */
+        case H_START: {   /* 0, 1 sprite rows, 2, 3 their Random chips, 4 Start, 5 player name, 6 country, 7 online mode, 8 Run options */
             u->start_cursor = t->idx == 4 || t->idx == 8 ? START_ROW : t->idx >= 5 ? 2 : t->idx & 1;
             u->start_col = t->idx == 7 ? 2 : t->idx == 2 || t->idx == 3 || t->idx == 6 || t->idx == 8;
             ui_input(u, BTN_A);
@@ -2897,8 +2912,8 @@ void ui_draw(SmzUi *u)
         int idx[UI_MAX_OPTS], n = visible(u, u->level, idx);
         int cur = u->cursor[u->level], scr = u->scroll[u->level];
         if (u->looks_only) {
-            title(u, "Looks");
-            text(u, 6, 30, C_GREEN, 0, "Every run uses them, ladder runs too");
+            title(u, "Run options");
+            text(u, 6, 30, C_GREEN, 0, "None of these change the rules");
         } else {
         title(u, "");   /* six tabs take the whole bar */
         {
@@ -3370,10 +3385,10 @@ void ui_draw(SmzUi *u)
             }
         }
         int sy = u->player_on ? 188 : 164, sh = u->player_on ? 34 : 44, lw = looks_shown(u) ? 96 : 0, on = u->start_cursor == START_ROW;
-        if (lw) {   /* Looks, left of Start: the Redux colours, kept with the player */
+        if (lw) {   /* Run options, left of Start: what leaves the rules as they are (the Redux colours stay with the player) */
             rect(u, 8, sy, lw, sh, on && u->start_col == 1 ? C_SEL : C_PANEL);
             hit(u, H_START, 8, 8, sy, lw, sh);
-            text(u, 8 + lw / 2, sy + sh / 2 - 6, C_TEXT, 1, "Looks");
+            text(u, 8 + lw / 2, sy + sh / 2 - 6, C_TEXT, 1, "Run options");
         }
         rect(u, 8 + lw + (lw ? 6 : 0), sy, UI_W - 16 - lw - (lw ? 6 : 0), sh, on && u->start_col != 1 ? C_SEL : C_PANEL);
         hit(u, H_START, 4, 8 + lw + (lw ? 6 : 0), sy, UI_W - 16 - lw - (lw ? 6 : 0), sh);

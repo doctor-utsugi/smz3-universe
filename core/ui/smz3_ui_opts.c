@@ -342,6 +342,13 @@ int ui_opt_cosmetic(int i)
 /* The looks the player keeps from run to run (with the profile) and every run uses, ladder and online ones included. */
 int ui_opt_look(int i) { return i == O_RXCOLOR; }
 
+/* The Run options of the start screen: what leaves the rules as they are, besides the seed, the sprites (picked there) and
+ * the no-spoiler switches (they change the seed a number gives). */
+int ui_opt_run_option(int i)
+{
+    return ui_opt_cosmetic(i) && i != O_SEED && i != O_LINK && i != O_SAMUS && i != O_SM0 + O_SMRACE && i != O_Z30 + O_Z3TOURN;
+}
+
 const char *ui_opt_tip(const SmzUi *u, int i)
 {
     if (u->game_mode == SMZ_MODE_SM && u->value[O_SM0 + O_SMGEN]) {
@@ -548,7 +555,7 @@ int ui_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, size_t c
     /* options that differ from the defaults, as "Label: value" lines for the run's info on the bottom screen */
     n += snprintf(out + n, n < (int)cap ? cap - n : 0, "\"diff\":[");
     for (int i = 0, first = 1; i < UI_OPT_COUNT && n < (int)cap; i++) {
-        if (i == O_SEED || i == O_LINK || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_JINGLE || i == O_MORPH || i == O_MUSIC || i == O_HELPS || ui_opt_hidden(u, i)) continue;
+        if (i == O_SEED || i == O_LINK || i == O_SAMUS || i == O_MAP || i == O_FILTER || i == O_SHAPE || i == O_JINGLE || i == O_MORPH || i == O_MUSIC || i == O_HELPS || ui_opt_look(i) || ui_opt_hidden(u, i)) continue;
         if (UI_OPTS[i].kind == OPT_SPRITE ? u->value[i] == 0 : u->value[i] == UI_OPTS[i].def) continue;
         char v[44], line[96];
         ui_value_text(u, i, v, sizeof v);
