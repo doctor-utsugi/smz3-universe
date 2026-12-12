@@ -33,7 +33,7 @@ sudo install -m 0755 ~/smz3-stage/server/deploy/maint/smz3-maint-apply.sh /usr/l
 sudo rm -rf /srv/smz3/app.next
 sudo install -d -o smz3 -g smz3 /srv/smz3/app.next
 sudo cp -a ~/smz3-stage/server/ladder/. /srv/smz3/app.next/
-sudo rm -f /srv/smz3/app.next/test_*.js
+sudo sh -c 'rm -f /srv/smz3/app.next/test_*.js'   # the glob needs root: /srv/smz3 is closed to this user
 sudo chown -R smz3:smz3 /srv/smz3/app.next
 echo '{\"start\":$start,\"end\":$end,\"tag\":\"$tag\"}' | sudo -u smz3 tee /srv/smz3/app/data/maintenance.json >/dev/null
 sudo systemctl stop smz3-maint-apply.timer 2>/dev/null || true
