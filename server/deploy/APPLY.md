@@ -179,3 +179,20 @@ Unban: `sudo fail2ban-client set <jail> unbanip <ip>`. Rollback: `sudo systemctl
 ## 11. Firewall phase B
 
 Applied 2026-12-01 together with the duckdns close. `firewall/README.md`.
+
+## Always Free usage alert
+
+A daily check of the Oracle account against Always Free (cost, A1 cores and memory, block storage, this month's
+outbound traffic), with a Telegram message when one passes 70 % or any cost appears:
+
+```
+sudo install -d -m 0700 /etc/smz3-usage
+sudo install -m 0600 oci.conf /etc/smz3-usage/oci.conf   # tenancy, user, fingerprint, region, key_file of a read-only API user
+sudo install -m 0600 oci.pem /etc/smz3-usage/oci.pem
+sudo install -m 0755 $D/usage-alert/smz3-usage-alert.py /usr/local/sbin/smz3-usage-alert
+sudo install -m 0644 $D/usage-alert/smz3-usage-alert.service $D/usage-alert/smz3-usage-alert.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now smz3-usage-alert.timer
+```
+
+The owner writes `/etc/smz3-usage/telegram.env` (TELEGRAM_TOKEN, TELEGRAM_CHAT_ID; mode 0600) with a bot used only
+for these alerts. `sudo smz3-usage-alert --print` shows the numbers, `--test` sends them.

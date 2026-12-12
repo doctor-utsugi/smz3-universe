@@ -1,0 +1,14 @@
+# /etc/systemd/system/smz3-usage-alert.service: the daily Always Free check (smz3-usage-alert.py); it never touches smz3.
+[Unit]
+Description=SMZ3: Oracle Always Free usage check with Telegram alert
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/smz3-usage-alert
+StateDirectory=smz3-usage
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

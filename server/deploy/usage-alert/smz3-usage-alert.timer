@@ -1,0 +1,10 @@
+# /etc/systemd/system/smz3-usage-alert.timer: once a day, 10:00 Spain time.
+[Unit]
+Description=SMZ3: daily Oracle Always Free usage check
+
+[Timer]
+OnCalendar=*-*-* 10:00:00 Europe/Madrid
+Persistent=true
+
+[Install]
+WantedBy=timers.target
