@@ -14,7 +14,7 @@
 #define SMZ_COOP_BLOCK 0x500
 #define SMZ_COOP_SM_BLOCK 0x150   /* Super Metroid: the save slot image $7ED7C0 up to the map stations (S4 §3) */
 #define SMZ_COOP_KEYS 15
-#define SMZ_COOP_GIVE 64
+#define SMZ_COOP_GIVE SMZ_TRK_MAX_LOCS   /* a player joining late gets the whole room's items at once */
 #define SMZ_COOP_OUT 256
 
 enum { SMZ_COOP_LOC = 1, SMZ_COOP_FLAG, SMZ_COOP_KEY, SMZ_COOP_RUP, SMZ_COOP_MFLAG, SMZ_COOP_PING, SMZ_COOP_DIE };

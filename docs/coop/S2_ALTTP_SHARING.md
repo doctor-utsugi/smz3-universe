@@ -99,7 +99,7 @@ Rules used in the table:
 | $7EF38E-$7EF38F | BowTracking: $80 any bow, $40 silvers, $20 / $10 second / first progressive bow | OR | no | Each progressive bow has its own bit (Z sram.asm:180-185; newitems.asm:771-799), so OR is safe even when both players pick one up at once |
 | $7EF390-$7EF39F | ItemLimitCounts | **cnt** (INC at Z newitems.asm:1020) | no | n/a |
 | $7EF3A0-$7EF3C4 | unused (Z sram.asm:190) | never | n/a | n/a |
-| $7EF3C5 | progress 0-3 | max | no | Standard-mode escape: if the partner rescues Zelda, your castle changes state at the next room load. Recommend Open mode for co-op, or write this only while `$1B=0` |
+| $7EF3C5 | progress 0-3 | 2 to 3 from room `$20`'s shared boss bit (`after_agahnim`) | no | Standard-mode escape: if the partner rescues Zelda, your castle changes state at the next room load. Recommend Open mode for co-op, or write this only while `$1B=0` |
 | $7EF3C6 | progress flags | OR | no | n/a |
 | $7EF3C7 | map icon indicator | max | no | n/a |
 | $7EF3C8 | starting entrance | per | n/a | n/a |
@@ -119,6 +119,7 @@ Rules used in the table:
 | $7EF41A-$7EF41F | programmable items | never | n/a | n/a |
 | $7EF423-$7EF424 | TotalItemCounter | **cnt** (completionist goal, Z goalitem.asm:100-107) | Stats may DEC it (Z stats.asm:202) | HUD: `UpdateHUDFlag` |
 | $7EF472-$7EF473 | DungeonsCompleted | OR (prize spawn: Z dungeondrops.asm:182-193; map: overworldmap.asm:86) | no | n/a |
+| $7EF476-$7EF477, $7EF429 | CrystalCounter (Ganon's Tower and Ganon, Z goalitem.asm:137-165), PendantCounter | derived from the bits of $7EF37A and $7EF374 (`prize_counts`) | no | n/a |
 | other $7EF420-$7EF49F | stats (bonks, timers, counters, StatsLocked …) | per | n/a | n/a |
 | $7EF4A0-$7EF4AF | ServiceSequence | never | n/a | n/a |
 | $7EF4B0-$7EF4BD, $7EF4C0-$7EF4CD, $7EF4E0-$7EF4ED | absorbed keys, locations checked, chest keys per dungeon (HUD counters, Z newhud.asm:293,326) | per | n/a | **Accepted quirk:** the dungeon x/y counters show only your own checks |

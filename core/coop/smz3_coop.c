@@ -343,6 +343,27 @@ static int boss_heart_lying(const uint8_t *w)
     return 0;
 }
 
+static int bits8(int v) { int n = 0; for (v &= 0xFF; v; v &= v - 1) n++; return n; }
+
+/* ALttP alone: Ganon's Tower and Ganon read $7EF476, a count only the player who picks a crystal up raises; it and the
+ * pendants' $7EF429 follow the shared bits, which also repairs runs already stuck. */
+static void prize_counts(uint8_t *w)
+{
+    put16(w, SAVE + 0x476, bits8(w[SAVE + 0x37A] & 0x7F));
+    w[SAVE + 0x429] = (uint8_t)bits8(w[SAVE + 0x374] & 0x07);
+}
+
+/* Agahnim beaten by a partner (room 0x20's boss bit) never comes back here, so $7EF3C5 = 3 (castle portal, All Dungeons)
+ * comes from that bit, with the sprite sets $00:FC62 loads; only from 2, once a Standard escape is over. */
+static void after_agahnim(const SmzCoop *c, uint8_t *w)
+{
+    size_t at = c->smz3 ? 0x40FA41 : 0x7A41;   /* $00:FA41 graphics, $00:FB41 palettes, 64 bytes per stage */
+    if (w[SAVE + 0x3C5] != 2 || !(w[SAVE + 0x20 * 2 + 1] & 0x08) || !c->rom || c->rom_len < at + 0x1C0) return;
+    w[SAVE + 0x3C5] = 3;
+    memcpy(w + 0xFCC0, c->rom + at + 0x80, 64);
+    memcpy(w + 0xFD40, c->rom + at + 0x180, 64);
+}
+
 /* The others' progress into RAM, at the safe moment only */
 static void apply(SmzCoop *c, uint8_t *w)
 {
@@ -366,6 +387,7 @@ static void apply(SmzCoop *c, uint8_t *w)
         int d = o / 2 - here;   /* a neighbour's door may open one of this room's from the other side */
         if (live && o < 0x250 && (o & 1) && (want & 0xF0) && (d == 1 || d == -1 || d == 16 || d == -16)) w[LIVE_NEXT] = 1;
     }
+    after_agahnim(c, w);
     for (int i = 0; i < SMZ_COOP_KEYS; i++) {
         if (!c->key_new[i]) continue;
         int k = c->key_room[i] > 99 ? 99 : c->key_room[i];
@@ -403,6 +425,7 @@ static void apply(SmzCoop *c, uint8_t *w)
             put16(w, GIVE_ROOM, mark ? here : area >= 0 ? 0x8000 | area : 0);
             w[GIVE_ITEM] = (uint8_t)c->give[0];
             w[GIVE_ASK] = 1;
+            if (c->give[0] == 0xFF) put16(w, SAVE + 0x423, get16(w, SAVE + 0x423) + 1);   /* no receipt counts it for Completionist */
         }
         if (o >= 0 && o < SMZ_COOP_BLOCK) c->room[o] |= (uint8_t)bit;
         c->ngive--;
@@ -526,6 +549,7 @@ void smz_coop_frame(SmzCoop *c, uint8_t *wram, size_t wram_len, const SmzTracker
     if (playing && ++c->frame % TICK_FRAMES == 0) scan(c, wram, t);
     c->settle = safe_now(wram) ? c->settle + 1 : 0;
     if (c->settle >= SETTLE_FRAMES) apply(c, wram);
+    if (playing) prize_counts(wram);
 }
 
 int smz_coop_events_json(const SmzCoop *c, char *out, size_t cap, int *count)
