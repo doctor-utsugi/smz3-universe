@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const ROOMS_BEFORE_MS = 60 * 60 * 1000;   // new rooms stop an hour early, so no race or co-op is cut halfway
+const ROOMS_BEFORE_MS = 60 * 60 * 1000;   // new rooms stop an hour early
 
 module.exports = function maintenance(DIR, clock = Date.now) {
   const file = path.join(DIR, 'maintenance.json');
@@ -30,10 +30,11 @@ module.exports = function maintenance(DIR, clock = Date.now) {
       const now = clock();
       return { maint: { start: w.start, end: w.end, in: Math.max(0, Math.round((w.start - now) / 1000)), left: Math.round((w.end - now) / 1000) } };
     },
-    // The refusal for a new race or co-op room, or null; at most 39 characters, the apps' notice line.
+    // The refusal for a new race or co-op room, or null; at most 39 characters, the apps' notice line. Never for a
+    // join: who closed the game gets back to their run at any time.
     refuse(p) {
       const w = windowNow();
-      if (!w || !/^\/api\/(race|coop)\/(create|join)$/.test(p)) return null;
+      if (!w || !/^\/api\/(race|coop)\/create$/.test(p)) return null;
       const now = clock();
       if (now < w.start - ROOMS_BEFORE_MS) return null;
       return now < w.start ? `Online maintenance in ${mins(w.start - now)}: no new rooms`
