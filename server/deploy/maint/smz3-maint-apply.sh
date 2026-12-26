@@ -26,6 +26,11 @@ for f in "$NEXT"/*; do
     n=$(basename "$f")
     if [ -e "$APP/$n" ]; then cp -a "$APP/$n" "$B/"; fi
 done
+# a Map Rando seed being built (15-30 s) dies with the server and the apps do not ask again: wait for a gap, 5 minutes at most
+for _ in $(seq 300); do
+    pgrep -u smz3 -x smz3-maprando >/dev/null || { sleep 2; pgrep -u smz3 -x smz3-maprando >/dev/null || break; }
+    sleep 1
+done
 cp -a "$NEXT"/. "$APP"/
 rm -rf "$NEXT"
 systemctl restart smz3 || true
