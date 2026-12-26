@@ -349,6 +349,7 @@ module.exports = function daily(ctx) {
       out.push({ install: r.install, player: r.player, country: r.country, timeMs: r.timeMs, finishedAt: r.finishedAt, window: id, ok: finishedOk(r) });
     return out;
   };
+  handle.openWindow = game => (currentWindow(clock(), game) || {}).id;
   handle.nameOf = install => {   // the latest name and country an install finished a daily challenge with
     let best = null;
     for (const list of Object.values(db.results)) for (const r of list) if (r.install === install && (!best || r.finishedAt > best.finishedAt)) best = r;

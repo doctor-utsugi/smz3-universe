@@ -6,9 +6,9 @@
 //   GET  /api/goals?install=&game=                   -> {month, game, endsAt, onlineOnly, goals, counted, gemsIfMet, last?, prev?}
 // Each goal: {key, title, sprite, target, total, min, perRun, mine}; perRun is what one run can add (none: no cap).
 //   POST /api/goals/report {install, run, online, counts, player?, country?, timeMs?} -> {ok}
-//   GET  /api/finishers?game=                        -> {now, game, full, daily, recent}: who finished a run, newest first
+//   GET  /api/finishers?game=                        -> {now, game, full, daily, recent, today}: who finished a run, newest first
 // full (runs that report "runs") and daily: [{player, country, runs, timeMs?, at}], one per install, timeMs its best;
-// recent: the last daily finishes [{player, country, timeMs, window, at}]. A full run's time is the app's word: never ranked.
+// recent: the last daily finishes [{player, country, timeMs, window, at}]; today: the open window's, best first. A full run's time is the app's word: never ranked.
 // prev is the month before: its goals, each with the install's share and rank and its top 10 ("name|CC|count;..." in top).
 // A report's game is its run id's first letter (z ALttP, m Super Metroid, else SMZ3). It carries a run's totals so far (not what changed): the server keeps the latest one per run, so a save state
 // loaded on the device takes back what it undid. Each counter is capped per run, and an install reports so many runs a month.
@@ -201,7 +201,8 @@ module.exports = function goals(ctx) {
   // A daily challenge also reports its run: the one that ended with a daily finish of that install is not listed twice.
   const SAME_RUN_MS = 15 * 60000, LISTED = 100;
   function finishers(game) {
-    const days = daily.finishes(game), full = [], byDay = new Map();
+    const days = daily.finishes(game), full = [], byDay = new Map(), open = daily.openWindow(game);
+    const row = d => ({ player: d.player, country: d.country, timeMs: d.timeMs, window: d.window, at: d.finishedAt });
     for (const [i, runs] of Object.entries(db.done[game] || {})) {
       const mine = Object.values(runs).filter(r => !days.some(d => d.install === i && Math.abs(d.finishedAt - r.at) < SAME_RUN_MS)).sort((a, b) => b.at - a.at);
       const times = mine.map(r => r.timeMs).filter(Boolean);
@@ -214,7 +215,7 @@ module.exports = function goals(ctx) {
       else byDay.set(d.install, { player: d.player, country: d.country, runs: 1, timeMs: d.timeMs, at: d.finishedAt });
     }
     return { full: full.sort((a, b) => b.at - a.at).slice(0, LISTED), daily: [...byDay.values()].slice(0, LISTED),
-      recent: shown.slice(0, 10).map(d => ({ player: d.player, country: d.country, timeMs: d.timeMs, window: d.window, at: d.finishedAt })) };
+      recent: shown.slice(0, 10).map(row), today: shown.filter(d => d.window === open).sort((a, b) => a.timeMs - b.timeMs).slice(0, 10).map(row) };
   }
   const listed = new Map();   // game -> {at, body}: many screens ask for the same list
 
