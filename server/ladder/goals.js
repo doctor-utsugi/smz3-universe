@@ -6,9 +6,10 @@
 //   GET  /api/goals?install=&game=                   -> {month, game, endsAt, onlineOnly, goals, counted, gemsIfMet, last?, prev?}
 // Each goal: {key, title, sprite, target, total, min, perRun, mine}; perRun is what one run can add (none: no cap).
 //   POST /api/goals/report {install, run, online, counts, player?, country?, timeMs?} -> {ok}
-//   GET  /api/finishers?game=                        -> {now, game, full, daily, recent, today}: who finished a run, newest first
+//   GET  /api/finishers?game=&app=1                  -> {now, game, full, daily, recent, today}: who finished a run, newest first
 // full (runs that report "runs") and daily: [{player, country, runs, timeMs?, at}], one per install, timeMs its best;
-// recent: the last daily finishes [{player, country, timeMs, window, at}]; today: the open window's, best first. A full run's time is the app's word: never ranked.
+// recent: the last daily finishes [{player, country, timeMs, window, at}]; today: the open window's, best first.
+// app=1 is the apps' shorter answer: 30 of full and no daily. A full run's time is the app's word: never ranked.
 // prev is the month before: its goals, each with the install's share and rank and its top 10 ("name|CC|count;..." in top).
 // A report's game is its run id's first letter (z ALttP, m Super Metroid, else SMZ3). It carries a run's totals so far (not what changed): the server keeps the latest one per run, so a save state
 // loaded on the device takes back what it undid. Each counter is capped per run, and an install reports so many runs a month.
@@ -227,7 +228,8 @@ module.exports = function goals(ctx) {
       if (!GAMES.includes(game)) return send(res, 400, { error: 'unknown game' }), true;
       let l = listed.get(game);
       if (!l || now - l.at > 30000) listed.set(game, l = { at: now, body: finishers(game) });
-      send(res, 200, { now, game, ...l.body });
+      const b = l.body, app = url.searchParams.get('app') === '1';
+      send(res, 200, app ? { now, game, full: b.full.slice(0, 30), recent: b.recent, today: b.today } : { now, game, ...b });
       return true;
     }
     settle(now, cat);
