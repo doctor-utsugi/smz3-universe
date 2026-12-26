@@ -153,7 +153,7 @@ static void *worker(void *arg)
         int joined = token[0] != 0;
         struct timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);
-        long gap = (now.tv_sec - last.tv_sec) * 1000 + (now.tv_nsec - last.tv_nsec) / 1000000;
+        int64_t gap = (int64_t)(now.tv_sec - last.tv_sec) * 1000 + (now.tv_nsec - last.tv_nsec) / 1000000;
         if (!joined || gap < (slow ? 2000 : 1000)) { pthread_mutex_unlock(&mu); nap(50); continue; }
         char ev[512], ch[400], fields[1024];
         int sent_e = ne, sent_c = nc;
