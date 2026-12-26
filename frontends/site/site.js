@@ -310,17 +310,21 @@
       const ul = el('ul', 'goals-list');
       for (const g of d.goals) {
         const total = Math.max(0, Number(g.total) || 0), target = Math.max(1, Number(g.target) || 1);
-        const li = el('li', 'goal');
+        const met = total >= target;
+        const li = el('li', met ? 'goal goal-done' : 'goal');
         const i = icon(iconFor(g.sprite, g.title), 'icon-goal');
         const body = el('div', 'goal-body');
         const line = el('div', 'goal-line');
-        line.append(el('span', 'goal-name', g.title || g.key || 'Goal'),
-          el('span', 'goal-num' + (total >= target ? ' goal-met' : ''), num(total) + ' / ' + num(target)));
+        const count = el('span', 'goal-num', num(total) + ' / ' + num(target));
+        if (met) count.append(el('strong', 'goal-full', '100%!'));
+        line.append(el('span', 'goal-name', g.title || g.key || 'Goal'), count);
         const bar = el('progress', 'goal-bar');
         bar.max = target;
         bar.value = Math.min(total, target);
         bar.setAttribute('aria-label', (g.title || 'Goal') + ': ' + num(total) + ' of ' + num(target));
-        body.append(line, bar);
+        const track = el('div', 'goal-track');
+        track.append(bar);
+        body.append(line, track);
         if (i) li.append(i); else li.append(el('span', 'icon icon-goal'));
         li.append(body);
         ul.append(li);

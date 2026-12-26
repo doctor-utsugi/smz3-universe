@@ -125,14 +125,31 @@ img { display: block; }
 .goal-line { display: flex; justify-content: space-between; gap: 8px; }
 .goal-name { color: var(--soft); overflow-wrap: anywhere; }
 .goal-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.goal-met { color: var(--green); }
+.goal-done .goal-num { color: var(--green); }
+.goal-full { display: inline-block; margin-left: 8px; font-family: var(--head); color: var(--gold); }
+.goal-track { position: relative; margin-top: 3px; overflow: hidden; border-radius: 3px; }
 .goal-bar {
-  display: block; width: 100%; height: 6px; margin-top: 3px; border: none; border-radius: 3px;
+  display: block; width: 100%; height: 6px; border: none; border-radius: 3px;
   background: var(--panel-2); color: var(--blue); -webkit-appearance: none; appearance: none; overflow: hidden;
 }
 .goal-bar::-webkit-progress-bar { background: var(--panel-2); border-radius: 3px; }
 .goal-bar::-webkit-progress-value { background: var(--blue); border-radius: 3px; }
 .goal-bar::-moz-progress-bar { background: var(--blue); border-radius: 3px; }
+.goal-done .goal-bar::-webkit-progress-value { background: var(--green); }
+.goal-done .goal-bar::-moz-progress-bar { background: var(--green); }
+@media (prefers-reduced-motion: no-preference) {
+  .goal-full { animation: goal-pop 0.5s ease-out backwards; }
+  .goal-done .goal-track::after {
+    content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent 35%, rgba(255, 255, 255, 0.6) 50%, transparent 65%);
+    animation: goal-shine 5s ease-in-out 0.6s infinite;
+  }
+  .goal:nth-child(2) .goal-full { animation-delay: 0.12s; } .goal:nth-child(2) .goal-track::after { animation-delay: 0.8s; }
+  .goal:nth-child(3) .goal-full { animation-delay: 0.24s; } .goal:nth-child(3) .goal-track::after { animation-delay: 1s; }
+  .goal:nth-child(4) .goal-full { animation-delay: 0.36s; } .goal:nth-child(4) .goal-track::after { animation-delay: 1.2s; }
+}
+@keyframes goal-pop { from { opacity: 0; transform: scale(0.4); } 60% { opacity: 1; transform: scale(1.2); } }
+@keyframes goal-shine { 0% { transform: translateX(-100%); } 30%, 100% { transform: translateX(100%); } }
 
 /* Section links in the header; with JS they show one panel at a time, without it every panel stays on the page. */
 .sections-nav { display: flex; flex-wrap: nowrap; gap: 2px; }
