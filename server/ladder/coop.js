@@ -4,6 +4,10 @@
 //   GET  /api/coop/open?game=z3   -> {rooms: [{code, format, size, players, creator}]}: public rooms with a free seat and
 //                                     someone in them lately, started ones too (a player can join a run at any time)
 //   POST /api/coop/join   {install, player, country, version, code, game}      -> {token, id, code}
+//   POST /api/coop/reopen {install, player, country, version, game, code, seed, keys, made?, share?}   -> {token, id, code}
+//                                                   a room that expired, made again from the run a device kept: its code, seed,
+//                                                   small key counts and the app version it was made with. The rest of its
+//                                                   progress comes with the device's first polls. A room still there is joined
 //   POST /api/coop/start  {token, rupees?, ammo?, share?}   creator: makes the seed; rupees 'shared' (default) or 'own',
 //                                                   ammo (bombs, arrows) 'own' (default) or 'shared', share 'all' (default)
 //                                                   or 'none' (race mode: the players see each other, nothing is shared)
@@ -32,15 +36,16 @@ const crypto = require('crypto');
 const versions = require('./versions');
 
 const SEATS = 4;
-const ROOM_S = 14 * 24 * 3600;      // a co-op run of 2+ players can go on for days; renewed by every stored poll
-const SOLO_S = 24 * 3600;           // a running room with one player (or none) left in it
+const ROOM_S = 180 * 24 * 3600;     // a run with progress, whoever is in it; renewed by every stored poll
+const BARE_S = 14 * 24 * 3600;      // a run where nothing was found yet
+const LEFT_S = 24 * 3600;           // a running room everyone left
 const OPEN_S = 3600;                // a room that never starts
 const LOG_KEEP = 500;
 const EVENTS_PER_POLL = 64;
 const NOISE_PER_POLL = 20;          // ping, die and keys entries one poll may add to the log
 const CAUSES = 32;                  // key sources or doors remembered per dungeon and direction
 const EVENTS_OUT = 200;             // events one poll answer carries; a client behind catches up over the next polls
-const MAX_ROOMS = 1000;             // live rooms on the server; create answers 503 busy past it
+const MAX_ROOMS = 5000;             // live rooms on the server; create answers 503 busy past it
 const SEEN_MS = 5000;               // a poll that changed nothing is stored only this often, for lastSeen
 const LOCS = 1024, BLOCK = 0x500, SM_BLOCK = 0x150, KEY_DUNGEONS = 15;
 const AWAY_MS = 15 * 1000;
@@ -67,7 +72,7 @@ module.exports = function coop(ctx) {
   }
 
   async function load(id) { const s = await r.cmd('GET', K('room:' + id)); return s ? JSON.parse(s) : null; }
-  const ttlOf = room => room.state === 'open' ? OPEN_S : room.players.filter(p => !p.left).length >= 2 ? ROOM_S : SOLO_S;
+  const ttlOf = room => room.state === 'open' ? OPEN_S : !room.players.some(p => !p.left) ? LEFT_S : room.locs.length ? ROOM_S : BARE_S;
   async function store(room) {
     const ttl = ttlOf(room);
     await r.cmd('SET', K('room:' + room.id), JSON.stringify(room), 'EX', String(ttl));
@@ -101,8 +106,13 @@ module.exports = function coop(ctx) {
       country: /^[A-Z]{2}$/.test(b.country) ? b.country : '', joinedAt: clock(), lastSeen: clock(), where: null, tunic: 0, label: true, sprite: '', link: '', ready: false };
   }
 
+  const settingsOf = room => JSON.stringify({ game: room.game, seed: room.seed, z3: {}, coop: true });
+  const newRoom = (b, id, code, game, me) => ({ id, code, game, public: b.public === true, version: String(b.version || ''), creator: me.pid, state: 'open', createdAt: clock(),
+    options: { rupees: 'shared', ammo: 'own', share: b.share === 'none' ? 'none' : 'all' }, players: [me], seq: 0, log: [], locs: [], flags: {}, mflags: {},
+    keys: Array.from({ length: KEY_DUNGEONS }, () => ({ count: 0, got: [], spent: [] })) });
+
   function view(room) {
-    const v = { code: room.code, game: room.game, format: 'coop', size: SEATS, state: room.state, creator: room.creator, options: room.options,
+    const v = { code: room.code, game: room.game, made: room.version, format: 'coop', size: SEATS, state: room.state, creator: room.creator, options: room.options,
       players: room.players.filter(p => !p.left).map(p => ({ pid: p.pid, seat: p.seat, name: p.name, country: p.country,
         away: clock() - p.lastSeen > AWAY_MS, where: p.where, tunic: p.tunic || 0, label: p.label !== false, sprite: p.sprite || '',
         link: p.link || '', ready: p.ready === true })) };
@@ -186,6 +196,47 @@ module.exports = function coop(ctx) {
     }).catch(e => { console.error('coop', e.message); fail(res, 503, 'co-op server unavailable'); });
   }
 
+  // Into a room by its code: a device that already plays there gets its seat back.
+  function enter(res, b, id, game) {
+    return locked(id, async () => {
+      const room = await load(id);
+      if (!room) return fail(res, 404, 'no such room');
+      const again = room.players.find(q => q.install === b.install && !q.left);
+      // back in: the device kept the run's ROM and save, so an app updated since is fine
+      const no = again ? versions.blocked(b.version) && 'version' : versions.refusal(b.version, room.version, versions.COOP);
+      if (no) return fail(res, 409, no, { need: room.version });
+      if (room.game !== game) return fail(res, 409, 'other game', { game: room.game });
+      if (b.seed && String(b.seed) !== room.seed) return fail(res, 404, 'no such room');   // the code belongs to another run by now
+      if (again) return send(res, 200, { token: tokenOf(id, again.pid), id, code: room.code });
+      const seat = freeSeat(room);
+      if (seat < 0) return fail(res, 409, 'full');
+      const me = newPlayer(b, seat);
+      const gone = room.players.filter(q => q.left);
+      if (gone.length >= SEATS) room.players.splice(room.players.indexOf(gone[0]), 1);   // join and leave cannot grow the room
+      room.players.push(me);
+      note(room, 'system', seat, { text: me.name + ' joined' });
+      await store(room);
+      send(res, 200, { token: tokenOf(id, me.pid), id, code: room.code });
+    });
+  }
+
+  async function reopen(res, b, code, game) {
+    if (versions.blocked(b.version)) return fail(res, 409, 'version');
+    if (await roomsFull()) return fail(res, 503, 'busy');
+    const id = crypto.randomBytes(8).toString('hex'), me = newPlayer(b, 0), room = newRoom(b, id, code, game, me);
+    if (/^v\d+\.\d+\.\d+$/.test(b.made)) room.version = b.made;
+    room.seed = String(b.seed);
+    room.settings = settingsOf(room);
+    room.state = 'running';
+    room.startAt = clock();
+    me.ready = true;
+    b.keys.forEach((k, i) => { room.keys[i].count = k; });
+    note(room, 'system', 0, { text: me.name + ' opened the room again' });
+    await r.cmd('SET', K('code:' + code), id, 'EX', String(BARE_S));
+    await store(room);
+    send(res, 200, { token: tokenOf(id, me.pid), id, code });
+  }
+
   // A player's Link block: POST stores it (base64 of SPRITE_LEN bytes) for the room's life, GET hands a seat's out.
   function sprite(req, res, url, ip) {
     const t = readToken(url.searchParams.get('token'));
@@ -255,40 +306,27 @@ module.exports = function coop(ctx) {
         if (limited('cc', ip, 30)) return fail(res, 429, 'slow down');
         return roomsFull().then(full => full ? fail(res, 503, 'busy') : newCode().then(code => {
           const id = crypto.randomBytes(8).toString('hex'), me = newPlayer(b, 0);
-          const room = { id, code, game, public: b.public === true, version: String(b.version || ''), creator: me.pid, state: 'open', createdAt: clock(),
-            options: { rupees: 'shared', ammo: 'own', share: b.share === 'none' ? 'none' : 'all' }, players: [me], seq: 0, log: [], locs: [], flags: {}, mflags: {},
-            keys: Array.from({ length: KEY_DUNGEONS }, () => ({ count: 0, got: [], spent: [] })) };
+          const room = newRoom(b, id, code, game, me);
           note(room, 'system', 0, { text: me.name + ' made the room' });
           return r.cmd('SET', K('code:' + code), id, 'EX', String(OPEN_S)).then(() => store(room))
             .then(() => send(res, 200, { token: tokenOf(id, me.pid), id, code }));
         })).catch(() => fail(res, 503, 'co-op server unavailable'));
       }
-      if (what === 'join') {
-        const game = gameOf(b.game);
-        if (!onlyKeys(b, ['install', 'player', 'country', 'version', 'code', 'game']) || !validInstall(b.install) || !game) return fail(res, 400, 'invalid');
+      if (what === 'join' || what === 'reopen') {
+        const game = gameOf(b.game), again = what === 'reopen';
+        const fields = ['install', 'player', 'country', 'version', 'code', 'game'];
+        if (!onlyKeys(b, again ? [...fields, 'seed', 'keys', 'made', 'share'] : fields) || !validInstall(b.install) || !game) return fail(res, 400, 'invalid');
         const code = String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-        return r.cmd('GET', K('code:' + code)).then(id => {
-          if (!id || id === 'x') return fail(res, 404, 'no such room');
-          return locked(id, async () => {
-            const room = await load(id);
-            if (!room) return fail(res, 404, 'no such room');
-            const again = room.players.find(q => q.install === b.install && !q.left);
-            // back in: the device kept the run's ROM and save, so an app updated since is fine
-            const no = again ? versions.blocked(b.version) && 'version' : versions.refusal(b.version, room.version, versions.COOP);
-            if (no) return fail(res, 409, no, { need: room.version });
-            if (room.game !== game) return fail(res, 409, 'other game', { game: room.game });
-            if (again) return send(res, 200, { token: tokenOf(id, again.pid), id, code: room.code });   // the same device back in, at any time
-            const seat = freeSeat(room);
-            if (seat < 0) return fail(res, 409, 'full');
-            const me = newPlayer(b, seat);
-            const gone = room.players.filter(q => q.left);
-            if (gone.length >= SEATS) room.players.splice(room.players.indexOf(gone[0]), 1);   // join and leave cannot grow the room
-            room.players.push(me);
-            note(room, 'system', seat, { text: me.name + ' joined' });
-            await store(room);
-            send(res, 200, { token: tokenOf(id, me.pid), id, code: room.code });
-          });
-        }).catch(() => fail(res, 503, 'co-op server unavailable'));
+        if (again) {
+          const count = k => Number.isInteger(k) && k >= 0 && k <= 99;
+          if (code.length !== 5 || [...code].some(c => !CODE_CHARS.includes(c)) || !/^[1-9]\d{8}$/.test(String(b.seed))
+            || !Array.isArray(b.keys) || b.keys.length !== KEY_DUNGEONS || !b.keys.every(count)) return fail(res, 400, 'invalid');
+          if (limited('cc', ip, 30)) return fail(res, 429, 'slow down');
+        }
+        return locked('code:' + code, () => r.cmd('GET', K('code:' + code)).then(async id => {
+          if (id && id !== 'x' && await load(id)) return enter(res, b, id, game);
+          return again ? reopen(res, b, code, game) : fail(res, 404, 'no such room');
+        })).catch(() => fail(res, 503, 'co-op server unavailable'));
       }
       if (!onlyKeys(b, ['token', 'since', 'esince', 'events', 'where', 'me', 'rupees', 'ammo', 'share', 'link', 'tunic', 'ready'])) return fail(res, 400, 'invalid');
       onRoom(res, b.token, async (room, me) => {
@@ -300,7 +338,7 @@ module.exports = function coop(ctx) {
           if (b.ammo === 'own' || b.ammo === 'shared') room.options.ammo = b.ammo;
           if (b.share === 'all' || b.share === 'none') room.options.share = b.share;
           room.seed = String(crypto.randomInt(100000000, 1000000000));
-          room.settings = JSON.stringify({ game: room.game, seed: room.seed, z3: {}, coop: true });
+          room.settings = settingsOf(room);
           room.state = 'running';
           room.startAt = now;
           for (const q of room.players) q.ready = true;   // the creator may start before everyone is ready: they play as they are
