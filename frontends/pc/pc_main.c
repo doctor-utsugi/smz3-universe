@@ -855,6 +855,19 @@ static int g_ladder_state[3], g_ladder_mode[3];   /* 0 idle, 1 fetching, 2 ready
 static char g_ladder_preset[32];                  /* the table tab 0 is asked for (ui_ladder_preset_key) */
 static char g_goals[8192];
 static int g_goals_state, g_goals_mode;   /* as g_ladder_state; the game they were asked for */
+static char g_fin[12288];
+static int g_fin_state, g_fin_mode;   /* as g_goals_state */
+static void *finishers_thread(void *arg)
+{
+    (void)arg;
+    static char buf[sizeof g_fin];
+    g_fin_mode = store_get_mode();
+    int ok = online_finishers_json(buf, sizeof buf);
+    if (ok) memcpy(g_fin, buf, sizeof buf);
+    g_fin_state = ok ? 2 : 3;
+    return NULL;
+}
+
 static void *goals_thread(void *arg)
 {
     (void)arg;
@@ -3161,7 +3174,7 @@ static void play(int slot, int game_save_only)
                 if (trk.game == 3 && !finished && !kept) {
                     finished = 1;
                     states = 0;   /* no state can take a finished run back */
-                    if (!finished_before) { done_popup = !rg.on; final_ms = trk.base_ms + trk.pending_ms; goals_report(slot + 1, &run, slot_kind); }   /* a race has its own card; the world goals hear of the finish at once */
+                    if (!finished_before) { done_popup = !rg.on; final_ms = trk.base_ms + trk.pending_ms; g_goalc.ms = (uint32_t)final_ms; goals_report(slot + 1, &run, slot_kind); }   /* a race has its own card; the world goals hear of the finish at once */
                     else if (win2) finish_start();   /* a finished run played again: its details come up on the tracker's screen */
                     if (rg.on && !rg.finish_sent && ui.race.room.state == RACE_RUNNING) {   /* the time is the server's, from the start to this request or to finishAt if the server was down */
                         rg.finish_sent = 1;
@@ -4120,10 +4133,14 @@ static void window_main(int start_slot)
         if (g_month_ready) { g_month_ready = 0; ui_set_monthly_game(&ui, g_month_mode, g_month, g_month_seed, online_days_left()); ui_set_playing(&ui, g_month_mode, 0, g_month_playing); }
         for (int t = 0; t < 3; t++)
             if (g_ladder_state[t] >= 2) { if (g_ladder_mode[t] == ui.game_mode) ui_ladder_load_json(&ui, t, g_ladder_state[t] == 2 ? g_ladder[t] : NULL); g_ladder_state[t] = 0; }
+        if (g_fin_state >= 2) { if (g_fin_mode == ui.game_mode) ui_finishers_load_json(&ui, g_fin_state == 2 ? g_fin : NULL); g_fin_state = 0; }
         if (g_goals_state >= 2) { if (g_goals_mode == ui.game_mode) ui_world_load_json(&ui, g_goals_state == 2 ? g_goals : NULL); g_goals_state = 0; }
         {
             static Uint32 next_world;   /* the World tab refreshes once a minute while it is shown */
             if (ui_world_showing(&ui) && !g_goals_state && (SDL_GetTicks() >= next_world || !ui.world.loaded)) { next_world = SDL_GetTicks() + 60000; g_goals_state = 1; detach(goals_thread, NULL); }   /* at once for a game just entered */
+            static Uint32 next_fin;
+            static int fin_mode = -1;
+            if (ui_finishers_showing(&ui) && !g_fin_state && (SDL_GetTicks() >= next_fin || fin_mode != ui.game_mode)) { fin_mode = ui.game_mode; next_fin = SDL_GetTicks() + 60000; g_fin_state = 1; detach(finishers_thread, NULL); }
             static Uint32 next_counts = 60000;   /* the monthly and weekly "Playing" counts, fresh each minute */
             if (SDL_GetTicks() >= next_counts) { next_counts = SDL_GetTicks() + 60000; detach(monthly_thread, NULL); }
         }

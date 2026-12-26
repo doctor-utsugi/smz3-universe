@@ -368,6 +368,13 @@ int online_goals_json(char *out, size_t cap)
     return http("GET", path, NULL, out, cap) == 200;
 }
 
+int online_finishers_json(char *out, size_t cap)
+{
+    char path[64];
+    snprintf(path, sizeof path, "/api/finishers?app=1%s", game_query('&'));
+    return http("GET", path, NULL, out, cap) == 200;
+}
+
 static int refused_run(const char *id)
 {
     char *t = read_text(store_path("runs/refused.txt"));
@@ -418,6 +425,8 @@ int online_goals_keep(int slot, int64_t created, int online, const char *counter
     json_escape(name, esc, sizeof esc);
     n += snprintf(body + n, sizeof body - (size_t)n, "},\"player\":\"%s\"", esc);
     if (isupper((unsigned char)country[0]) && isupper((unsigned char)country[1])) n += snprintf(body + n, sizeof body - (size_t)n, ",\"country\":\"%.2s\"", country);
+    uint32_t ms = smz_counters_time(kept);   /* what Finishers shows for it */
+    if (ms) n += snprintf(body + n, sizeof body - (size_t)n, ",\"timeMs\":%u", (unsigned)ms);
     snprintf(body + n, sizeof body - (size_t)n, "}");
     pthread_mutex_lock(&goals_lock);
     int e = store_write(store_path("pending_goals/%.60s.txt", run), body, strlen(body));

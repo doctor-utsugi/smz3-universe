@@ -24,6 +24,7 @@ typedef struct {
     uint32_t n[SMC_COUNT];
     uint64_t base;                 /* bit per counter index: bosses already beaten when counting began (a prepared start): they never count */
     int have_base;
+    uint32_t ms;                   /* the finished run's time, set by the host at its first finish; 0 none */
     /* last reading */
     int game, have, zmode, smstate, room;
     unsigned rupees;
@@ -40,6 +41,8 @@ void smz_counters_tick(SmzCounters *c, int game, const uint8_t *wram, size_t wra
 int smz_counters_text(const SmzCounters *c, char *out, size_t cap);
 /* Restores the counters from that text (a run file or a save state's); NULL or "" starts at 0. */
 void smz_counters_load(SmzCounters *c, const char *text);
+/* The finished run's time in that text, 0 when it has none or the run is not finished: sent beside the counters. */
+uint32_t smz_counters_time(const char *text);
 /* Takes the finished run out of that text, in place, for a run whose online finish the server refused; 1 if it was there. */
 int smz_counters_unfinish(char *text);
 

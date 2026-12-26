@@ -301,7 +301,7 @@ static const char *const GAME_PICS[SMZ_MODE_COUNT] = {"logo", "link/Original", "
 static const char *const GAME_SHORT[SMZ_MODE_COUNT] = {"SMZ3", "ALttP", "Super Metroid"};
 
 /* Entering another game: its own monthly and weekly seeds, and none of the last game's daily, tables or world goals (the
- * host asks the server for this game's: ui_set_monthly_game, ui_daily_set, ui_ladder_load_json, ui_world_load_json). */
+ * host asks the server for this game's: ui_set_monthly_game, ui_daily_set, ui_ladder_load_json, ui_world_load_json, ui_finishers_load_json). */
 static void slot_view(SmzUi *u);
 
 static void game_switch(SmzUi *u, int mode)
@@ -317,6 +317,7 @@ static void game_switch(SmzUi *u, int mode)
     u->daily_has_run = 0;
     for (int t = 0; t < 3; t++) { u->ladder[t].loaded = 0; u->ladder[t].n = 0; }
     u->ladder_preset = 0;
+    memset(&u->fin, 0, sizeof u->fin);
     memset(&u->world, 0, sizeof u->world); memset(&u->world_prev, 0, sizeof u->world_prev);   /* each game has its own world goals */
     u->world_month = 0; u->world_cursor = u->world_top = -1;
 }
@@ -1156,6 +1157,9 @@ static int daily_button(const SmzUi *u)
 /* The daily's one skin row in a single-game mode (3 Link, 4 Samus); 0 when both show. */
 static int daily_skin(const SmzUi *u) { return sm_mode(u) ? 4 : z3_mode(u) ? 3 : 0; }
 
+static const int DAILY_BTNS[4] = {0, 1, 5, 2};   /* the bottom row, left to right */
+static int daily_btn_at(int id) { int k = 0; while (k < 3 && DAILY_BTNS[k] != id) k++; return k; }
+
 static void daily_input(SmzUi *u, UiButton b)
 {
     int go = daily_button(u);
@@ -1165,14 +1169,14 @@ static void daily_input(SmzUi *u, UiButton b)
     }
     int *c = &u->daily_cursor, skins = go == 1;   /* before the start, 3 and 4 pick the Link and Samus the run is made with */
     if (b == BTN_B) u->screen = UI_SLOTS_SCREEN;
-    else if (b == BTN_UP) { if (skins && *c < 3) *c = daily_skin(u) ? daily_skin(u) : *c == 2 ? 4 : 3; }
-    else if (b == BTN_DOWN) { if (*c >= 3) *c = *c == 4 ? 2 : 0; }
-    else if (b == BTN_LEFT) { if (*c == 4) *c = daily_skin(u) ? 4 : 3; else if (*c < 3 && *c > (go ? 0 : 1)) (*c)--; }
-    else if (b == BTN_RIGHT) { if (*c == 3) *c = daily_skin(u) ? 3 : 4; else if (*c < 2) (*c)++; }
+    else if (b == BTN_UP) { if (skins && *c != 3 && *c != 4) *c = daily_skin(u) ? daily_skin(u) : *c == 2 || *c == 5 ? 4 : 3; }
+    else if (b == BTN_DOWN) { if (*c == 3 || *c == 4) *c = *c == 4 ? 2 : 0; }
+    else if (b == BTN_LEFT) { if (*c == 4) *c = daily_skin(u) ? 4 : 3; else if (*c != 3 && daily_btn_at(*c) > (go ? 0 : 1)) *c = DAILY_BTNS[daily_btn_at(*c) - 1]; }
+    else if (b == BTN_RIGHT) { if (*c == 3) *c = daily_skin(u) ? 3 : 4; else if (*c != 4 && *c != 2) *c = DAILY_BTNS[daily_btn_at(*c) + 1]; }
     else if (b == BTN_A) {
-        if (*c >= 3) { int g = *c - 3; u->sprite_game = g; u->sprite_cursor = u->value[sprite_opt(g)]; u->back = UI_DAILY; u->screen = UI_SPRITES; }
+        if (*c == 3 || *c == 4) { int g = *c - 3; u->sprite_game = g; u->sprite_cursor = u->value[sprite_opt(g)]; u->back = UI_DAILY; u->screen = UI_SPRITES; }
         else if (go && u->daily_cursor == 0) { u->action = ACT_DAILY; u->screen = UI_SLOTS_SCREEN; }
-        else if (u->daily_cursor == 1) u->daily_info = 1;
+        else if (u->daily_cursor == 1 || u->daily_cursor == 5) u->daily_info = u->daily_cursor == 1 ? 1 : 2;
         else u->screen = UI_SLOTS_SCREEN;
     }
 }
@@ -1227,6 +1231,43 @@ void ui_ladder_load_json(SmzUi *u, int tab, const char *json)
         const char *t = strstr(p, "\"timeMs\":");
         ui_ladder_add(u, tab, name, cc, t && t < end ? atoll(t + 9) : 0);
         p = end + 1;
+    }
+}
+
+static int64_t json_num(const char *from, const char *to, const char *key);
+
+static int finisher_rows(const char *json, const char *key, struct UiFinisher *out, int cap)
+{
+    int n = 0;
+    const char *p = strstr(json, key), *list = p ? strchr(p, ']') : NULL;
+    while (p && list && n < cap && (p = strchr(p, '{')) && p < list) {
+        const char *end = strchr(p, '}');
+        if (!end) break;
+        memset(&out[n], 0, sizeof out[n]);
+        json_text(p, end, "player", out[n].name, sizeof out[n].name);
+        json_text(p, end, "country", out[n].cc, sizeof out[n].cc);
+        out[n].runs = (int)json_num(p, end, "runs");
+        out[n].ms = json_num(p, end, "timeMs");
+        out[n].at = json_num(p, end, "at");
+        n++;
+        p = end + 1;
+    }
+    return n;
+}
+
+void ui_finishers_load_json(SmzUi *u, const char *json)
+{
+    if (!json || !*json) { if (u->fin.loaded != 1) u->fin.loaded = -1; return; }
+    u->fin.loaded = 1;
+    u->fin.n = finisher_rows(json, "\"full\":[", u->fin.row, UI_LADDER_ROWS);
+    u->fin.ntoday = finisher_rows(json, "\"today\":[", u->fin.today, UI_DAILY_TIMES);
+    struct UiFinisher all[10];
+    int n = finisher_rows(json, "\"recent\":[", all, 10);
+    u->fin.nrecent = 0;
+    for (int i = 0; i < n && u->fin.nrecent < UI_DAILY_TIMES; i++) {   /* the open window's have their own list */
+        int listed = 0;
+        for (int k = 0; k < u->fin.ntoday; k++) listed |= all[i].at == u->fin.today[k].at && !strcmp(all[i].name, u->fin.today[k].name);
+        if (!listed) u->fin.recent[u->fin.nrecent++] = all[i];
     }
 }
 
@@ -1447,9 +1488,11 @@ static void ladder_open(SmzUi *u)
     u->action = ACT_LADDER;
 }
 
+int ui_finishers_showing(const SmzUi *u) { return LADDER_ON(u) && (u->screen == UI_GAMES || u->screen == UI_HOME || u->screen == UI_LADDER || u->screen == UI_DAILY || u->screen == UI_SLOTS_SCREEN); }
+
 static void ladder_input(SmzUi *u, UiButton b)
 {
-    int n = u->ladder_tab < 3 ? u->ladder[u->ladder_tab].n : 0;
+    int n = u->ladder_tab == 4 ? u->fin.n : u->ladder_tab < 3 ? u->ladder[u->ladder_tab].n : 0;
     if (u->ladder_tab == 3 && u->world_top >= 0) { if (b == BTN_B || b == BTN_A) u->world_top = -1; return; }
     int wn = u->world_month && u->world_prev.n ? u->world_prev.n : u->world.n;
     if (wn > 4) wn = 4;
@@ -1471,8 +1514,8 @@ static void ladder_input(SmzUi *u, UiButton b)
         u->ladder[0].loaded = 0; u->ladder[0].n = 0; u->ladder_scroll = 0;
         u->action = ACT_LADDER;
     }
-    else if (b == BTN_LEFT || b == BTN_L) { u->ladder_tab = (u->ladder_tab + 3) % 4; u->ladder_scroll = 0; }
-    else if (b == BTN_RIGHT || b == BTN_R) { u->ladder_tab = (u->ladder_tab + 1) % 4; u->ladder_scroll = 0; }
+    else if (b == BTN_LEFT || b == BTN_L) { u->ladder_tab = (u->ladder_tab + 4) % 5; u->ladder_scroll = 0; }
+    else if (b == BTN_RIGHT || b == BTN_R) { u->ladder_tab = (u->ladder_tab + 1) % 5; u->ladder_scroll = 0; }
     else if (b == BTN_DOWN && u->ladder_scroll + UI_LADDER_SHOWN < n) u->ladder_scroll++;
     else if (b == BTN_UP && u->ladder_scroll > 0) u->ladder_scroll--;
 }
@@ -2371,6 +2414,46 @@ static void window_line(SmzUi *u, int x, int y, int w, int64_t done, int64_t spa
     if (fill > 0) rect(u, x + 5, y + 42, fill, 2, color);
 }
 
+static void hms_text(int64_t ms, char *out, size_t cap)
+{
+    long long s = ms / 1000;
+    snprintf(out, cap, "%lld:%02lld:%02lld", s / 3600, s / 60 % 60, s % 60);
+}
+
+static void day_text(int64_t at_ms, char *out, size_t cap)
+{
+    time_t at = (time_t)(at_ms / 1000);
+    struct tm *lt = localtime(&at);
+    char s[16] = "";
+    if (lt) strftime(s, sizeof s, "%d %b", lt);
+    snprintf(out, cap, "%s", s[0] == '0' ? s + 1 : s);
+}
+
+/* One finish from x to right: name, flag, and its time or, without one, its day. runs: how many, when more than one. */
+static void finisher_row(SmzUi *u, const struct UiFinisher *f, int x, int y, int right, int runs)
+{
+    char s[24];
+    text(u, x, y, C_TEXT, 0, f->name);
+    flag(u, (runs ? 196 : 188) + (UI_W - 320) / 2, y + 1, C_ACCENT, f->cc);
+    if (runs && f->runs > 1) { snprintf(s, sizeof s, "x%d", f->runs); text(u, 214 + (UI_W - 320) / 2, y, C_ACCENT, 0, s); }
+    if (f->ms > 0) {
+        hms_text(f->ms, s, sizeof s);
+        text(u, right, y, C_GREEN, 2, s);
+        if (runs) return;
+        right -= 62;   /* a daily's day goes before its time */
+    }
+    day_text(f->at, s, sizeof s);
+    text(u, right, y, C_DIM, 2, s);
+}
+
+void ui_finisher_text(const SmzUi *u, int i, char *out, size_t cap)
+{
+    if (cap) out[0] = 0;
+    if (i < 0 || i >= u->fin.n) return;
+    if (u->fin.row[i].ms > 0) hms_text(u->fin.row[i].ms, out, cap);
+    else day_text(u->fin.row[i].at, out, cap);
+}
+
 /* The run list's Daily challenge card, x to x + w (half the row when the World goals share it). */
 static void daily_row(SmzUi *u, int x, int y, int w)
 {
@@ -2421,24 +2504,30 @@ static void daily_row(SmzUi *u, int x, int y, int w)
         put(u, 2, tx + (int)strlen(d->goal) * 7 + 3, y + 14, 13, 13, C_TEXT, 0, s);
     }
     daily_status(u, s, sizeof s);
+    int best = left > 0 && u->fin.ntoday && now / 4000 % 2;   /* the time to beat takes turns with the player's own line */
+    if (best) { hms_text(u->fin.today[0].ms, t, sizeof t); snprintf(s, sizeof s, narrow ? "1st %s" : "Best so far %s  %s", t, u->fin.today[0].name); }
     int sx = narrow ? tx + (left > 0 ? 44 : 70) : tx;
     int room = (x + w - 6 - sx) / 7;   /* cut to the card */
-    if ((int)strlen(s) > room && d->state != DAILY_STARTED && d->state != DAILY_DONE && d->state != DAILY_LATE && d->state != DAILY_FAILED) {
+    if (best && (int)strlen(s) > room && narrow) {   /* the time stays whole */
+        snprintf(s, sizeof s, "#1 %s", t);
+        if ((int)strlen(s) > room) snprintf(s, sizeof s, "%s", t);
+    }
+    if (!best && (int)strlen(s) > room && d->state != DAILY_STARTED && d->state != DAILY_DONE && d->state != DAILY_LATE && d->state != DAILY_FAILED) {
         snprintf(s, sizeof s, "%s, ~%d min", d->difficulty[0] ? d->difficulty : "Open", d->est_min);   /* the estimate stays whole on a narrow card */
         if ((int)strlen(s) > room) snprintf(s, sizeof s, "~%d min", d->est_min);
     }
-    if (d->state == DAILY_STARTED && (int)strlen(s) > room) {   /* the clock stays whole: "Started" goes first */
+    if (!best && d->state == DAILY_STARTED && (int)strlen(s) > room) {   /* the clock stays whole: "Started" goes first */
         const char *t = strstr(s, "-  ");
         if (t) memmove(s, t + 3, strlen(t + 3) + 1);
         if ((int)strlen(s) > room && (t = strstr(s, " on the clock"))) s[t - s] = 0;
     }
-    if (d->state == DAILY_DONE && (int)strlen(s) > room) {   /* the time stays whole: "Finished in" goes first */
+    if (!best && d->state == DAILY_DONE && (int)strlen(s) > room) {   /* the time stays whole: "Finished in" goes first */
         long long secs = d->time_ms / 1000;
         snprintf(s, sizeof s, "%lld:%02lld:%02lld", secs / 3600, secs / 60 % 60, secs % 60);
         if ((int)strlen(s) + 5 <= room) { memmove(s + 5, s, strlen(s) + 1); memcpy(s, "Done ", 5); }
     }
     if (room >= 0 && room < (int)sizeof s) s[room] = 0;
-    text(u, sx, y + 28, d->state == DAILY_DONE ? C_GREEN : d->state == DAILY_FAILED || d->state == DAILY_LATE ? C_WARN : C_DIM, 0, s);
+    text(u, sx, y + 28, best ? C_ACCENT : d->state == DAILY_DONE ? C_GREEN : d->state == DAILY_FAILED || d->state == DAILY_LATE ? C_WARN : C_DIM, 0, s);
     if (!narrow && left > 0 && d->players_now >= 0 && sx + (int)strlen(s) * 7 + 80 < x + w) {
         snprintf(s, sizeof s, "%d playing", d->players_now);
         text(u, x + w - 6, y + 28, C_GREEN, 2, s);
@@ -2514,8 +2603,32 @@ static void daily_info_page(SmzUi *u)
     hit(u, H_DAILY_BTN, 2, 8, 198, UI_W - 16, 24);
 }
 
+/* The open window's times and the last finishes of any window, behind the Times button. */
+static void daily_times_page(SmzUi *u)
+{
+    title(u, "Daily challenge  -  Times");
+    int y = 34;
+    text(u, 12, y, C_ACCENT, 0, "This window");
+    y += 15;
+    if (!u->fin.ntoday) { text(u, 12, y, C_DIM, 0, u->fin.loaded == 1 ? "Nobody yet: be the first" : u->fin.loaded ? "No connection" : "Loading ..."); y += 14; }
+    for (int i = 0; i < u->fin.ntoday; i++, y += 14) {
+        char s[8];
+        snprintf(s, sizeof s, "%d", i + 1);
+        text(u, 12, y, i ? C_DIM : C_ACCENT, 0, s);
+        finisher_row(u, &u->fin.today[i], 28, y, UI_W - 12, 0);
+    }
+    y += 6;
+    if (u->fin.nrecent) text(u, 12, y, C_ACCENT, 0, "Latest from other days");
+    y += 15;
+    for (int i = 0; i < u->fin.nrecent && y < 184; i++, y += 14) finisher_row(u, &u->fin.recent[i], 28, y, UI_W - 12, 0);
+    rect(u, 8, 198, UI_W - 16, 24, C_SEL);
+    text(u, UI_W / 2, 204, C_TEXT, 1, "Back");
+    hit(u, H_DAILY_BTN, 2, 8, 198, UI_W - 16, 24);
+}
+
 static void daily_screen(SmzUi *u)
 {
+    if (u->daily_info == 2) { daily_times_page(u); return; }
     if (u->daily_info) { daily_info_page(u); return; }
     const SmzDailyInfo *d = &u->daily;
     char s[96], t[24];
@@ -2543,7 +2656,12 @@ static void daily_screen(SmzUi *u)
         text(u, 16, y, left > 0 && left < 15 * 60000 ? C_WARN : C_TEXT, 0, s);
         daily_status(u, s, sizeof s);
         text(u, 16, y + 16, d->state == DAILY_DONE ? C_GREEN : d->state == DAILY_FAILED || d->state == DAILY_LATE ? C_WARN : C_DIM, 0, s);
-        if (d->state == DAILY_OPEN && left > 0 && left < 3600000) text(u, 16, y + 34, C_WARN, 0, "Under 1 hour left");
+        if (left > 0 && u->fin.ntoday) {
+            hms_text(u->fin.today[0].ms, t, sizeof t);
+            snprintf(s, sizeof s, "Best so far  %s  %s", t, u->fin.today[0].name);
+            text(u, 16, y + 34, C_ACCENT, 0, s);
+        } else if (d->state == DAILY_OPEN && left > 0 && left < 3600000) text(u, 16, y + 34, C_WARN, 0, "Under 1 hour left");
+        else if (d->state == DAILY_OPEN && left > 0 && u->fin.loaded == 1) text(u, 16, y + 34, C_DIM, 0, "Nobody has finished yet: be the first");
         if (d->players_now >= 0 && left > 0) {   /* who is on it right now, beside the time left */
             snprintf(s, sizeof s, "%d playing now, %d finished", d->players_now, d->players_done);
             text(u, UI_W - 16, y, C_GREEN, 2, s);
@@ -2561,10 +2679,11 @@ static void daily_screen(SmzUi *u)
             ui_value_text(u, sprite_opt(k), v, sizeof v);
             text(u, x + 6, y + 15, C_TEXT, 0, v);
         }
-    /* Start (when there is something to start), Info, Back */
-    int by = 198, n = go ? 3 : 2, w = (UI_W - 16 - (n - 1) * 6) / n, x = 8;
-    static const char *const NAME[3] = {NULL, "Info", "Back"};
-    for (int id = go ? 0 : 1; id < 3; id++, x += w + 6) {
+    /* Start (when there is something to start), Info, Times, Back */
+    int by = 198, n = go ? 4 : 3, w = (UI_W - 16 - (n - 1) * 6) / n, x = 8;
+    static const char *const NAME[6] = {NULL, "Info", "Back", NULL, NULL, "Times"};
+    for (int k = go ? 0 : 1; k < 4; k++, x += w + 6) {
+        int id = DAILY_BTNS[k];
         rect(u, x, by, w, 24, u->daily_cursor == id ? C_SEL : C_PANEL);
         text(u, x + w / 2, by + 6, id == 0 ? C_ACCENT : C_TEXT, 1, id == 0 ? (go == 1 ? "Start" : "Continue") : NAME[id]);
         hit(u, H_DAILY_BTN, id, x, by, w, 24);
@@ -3499,9 +3618,10 @@ void ui_draw(SmzUi *u)
     case UI_LADDER: {
         const UiLadderPreset *pre;
         int presets = ui_ladder_presets(u->game_mode, &pre), lp = u->ladder_preset > 0 && u->ladder_preset <= presets ? u->ladder_preset : 0;
-        const char *const TABS[4] = {lp ? pre[lp - 1].tab : "Original", "Monthly", "Weekly", "World"};
+        const char *const TABS[5] = {lp ? pre[lp - 1].tab : "Original", "Monthly", "Weekly", "World", "Finishers"};
         const typeof(u->ladder[0]) *l = &u->ladder[u->ladder_tab < 3 ? u->ladder_tab : 0];
         if (u->ladder_tab == 3) snprintf(buf, sizeof buf, "World goals  %s", month_name(u->world_month && u->world_prev.n ? u->world_prev.month : u->world.month));
+        else if (u->ladder_tab == 4) snprintf(buf, sizeof buf, "Finishers");
         else if (l->label[0] && u->ladder_tab) snprintf(buf, sizeof buf, "%s  %s", sm_mode(u) ? "Super Metroid ladder" : z3_mode(u) ? "ALttP ladder" : "Online ladder", l->label);
         else if (lp) snprintf(buf, sizeof buf, "%s", pre[lp - 1].name);
         else snprintf(buf, sizeof buf, "%s", sm_mode(u) ? "Super Metroid ladder" : z3_mode(u) ? "ALttP ladder" : "Online ladder");
@@ -3510,8 +3630,11 @@ void ui_draw(SmzUi *u)
         text(u, UI_W - 45, 8, C_TEXT, 1, "< Save list");
         hit(u, H_LADDER, 1, UI_W - 84, 4, 78, 20);
         if (u->ladder_tab == 3 && u->world_top >= 0) { world_top10(u); legend(u, "B Back"); break; }
-        for (int t = 0, tw = (UI_W - 12) / 4; t < 4; t++) {
-            int x = 6 + t * tw;
+        int chars = 0, tw0 = 0;
+        for (int t = 0; t < 5; t++) chars += (int)strlen(TABS[t]);
+        for (int t = 0, x = 6, tw; t < 5; t++, x += tw) {   /* as wide as each name asks for */
+            tw = t == 4 ? UI_W - 6 - x : (int)strlen(TABS[t]) * 7 + (UI_W - 12 - chars * 7) / 5;
+            if (!t) tw0 = tw;
             rect(u, x, 32, tw - 2, 22, t == u->ladder_tab ? C_SEL : C_PANEL);
             hit(u, H_LTAB, t, x, 32, tw - 2, 22);
             text(u, x + tw / 2 - 1, 38, t == u->ladder_tab ? C_TEXT : C_DIM, 1, TABS[t]);
@@ -3520,6 +3643,17 @@ void ui_draw(SmzUi *u)
             world_tab(u);
             legend(u, u->world_cursor < 0 && u->world_prev.n ? (u->world_month ? "A This month  Left Right Tab" : "A Last month  Left Right Tab")
                       : u->world_month ? "A Top 10  Left Right Tab" : "Up Down Goal  Left Right Tab");
+            break;
+        }
+        if (u->ladder_tab == 4) {
+            if (u->fin.loaded != 1) text(u, UI_W / 2, 120, u->fin.loaded ? C_WARN : C_DIM, 1, u->fin.loaded ? "No connection" : "Loading ...");
+            else if (!u->fin.n) text(u, UI_W / 2, 120, C_DIM, 1, "No finished runs yet");
+            for (int r = 0; r < UI_LADDER_SHOWN && u->ladder_scroll + r < u->fin.n; r++) {
+                int i = u->ladder_scroll + r, y = 58 + r * 20;
+                rect(u, 6, y, UI_W - 12, 18, i % 2 ? C_BG : C_PANEL);
+                finisher_row(u, &u->fin.row[i], 12, y + 4, UI_W - 10, 1);
+            }
+            legend(u, "Left Right Tab  Up Down Scroll  Select Save list");
             break;
         }
         if (l->loaded == 0) text(u, UI_W / 2, 120, C_DIM, 1, "Loading ...");
@@ -3537,7 +3671,7 @@ void ui_draw(SmzUi *u)
             text(u, UI_W - 10, y + 4, C_TEXT, 2, buf);
         }
         if (u->ladder_tab == 0 && presets) {   /* which of the game's tables: Original or a race preset, A for the next */
-            for (int k = 0, cx = 6 + (UI_W - 12) / 8 - 1; k <= presets; k++) rect(u, cx - presets * 4 + k * 8 - 2, 52, 5, 2, k == lp ? C_GOLD : C_DIM);
+            for (int k = 0, cx = 6 + tw0 / 2 - 1; k <= presets; k++) rect(u, cx - presets * 4 + k * 8 - 2, 52, 5, 2, k == lp ? C_GOLD : C_DIM);
             legend(u, "A Next table  Left Right Tab  Up Down Scroll");
         } else legend(u, "Left Right Tab  Up Down Scroll  Select Save list");
         break;

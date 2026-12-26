@@ -125,7 +125,19 @@ int smz_counters_text(const SmzCounters *c, char *out, size_t cap)
         if (w < 0 || (size_t)w >= cap - n) return -1;
         n += (size_t)w;
     }
+    if (c->ms) {
+        int w = snprintf(out + n, cap > n ? cap - n : 0, "%s_ms=%u", n ? "," : "", (unsigned)c->ms);
+        if (w < 0 || (size_t)w >= cap - n) return -1;
+        n += (size_t)w;
+    }
     return (int)n;
+}
+
+uint32_t smz_counters_time(const char *text)
+{
+    SmzCounters c;
+    smz_counters_load(&c, text);
+    return c.n[SMC_RUNS] ? c.ms : 0;
 }
 
 void smz_counters_load(SmzCounters *c, const char *text)
@@ -137,6 +149,7 @@ void smz_counters_load(SmzCounters *c, const char *text)
         if (eq && eq < end) {
             size_t kl = (size_t)(eq - p);
             if (kl == 5 && !strncmp(p, "_base", 5)) { c->base = strtoull(eq + 1, NULL, 10); c->have_base = 1; }
+            else if (kl == 3 && !strncmp(p, "_ms", 3)) c->ms = (uint32_t)strtoul(eq + 1, NULL, 10);
             else for (int i = 0; i < SMC_COUNT; i++)
                 if (strlen(KEYS[i]) == kl && !strncmp(p, KEYS[i], kl)) { c->n[i] = (uint32_t)strtoul(eq + 1, NULL, 10); break; }
         }

@@ -9,6 +9,7 @@
 #include "smz3_race.h"
 
 #define UI_LADDER_ROWS 30
+#define UI_DAILY_TIMES 5
 #define UI_LADDER_SHOWN (8 + (UI_H - 240) / 20)
 #define UI_WORLD_GOALS 6
 /* The canvas is as wide as the host's screen allows (320 for 4:3 up to 432; ui_set_width) and 240 high, taller on a phone held
@@ -121,8 +122,10 @@ typedef struct {
     struct { char month[8]; int n, counted, gems;
              struct { char key[16], title[40], sprite[32]; int64_t target, total, mine; int rank, players, nt;
                       struct { char name[25], cc[3]; int64_t n; } top[10]; } g[UI_WORLD_GOALS]; } world_prev;   /* the month before, with each goal's top 10 */
+    struct { int loaded, n, ntoday, nrecent;
+             struct UiFinisher { char name[24], cc[3]; int runs; int64_t ms, at; } row[UI_LADDER_ROWS], today[UI_DAILY_TIMES], recent[UI_DAILY_TIMES]; } fin;   /* who finished: the ladder's Finishers tab (tab 4), the open daily window's times and the last daily finishes */
     int world_month, world_cursor, world_top;   /* the World tab shows last month / its cursor (-1 the month switch) / the goal whose top 10 is open (-1 none) */
-    int daily_on, daily_sel, daily_cursor, daily_has_run, daily_info;   /* the run list's Daily row: shown / has the cursor (2: the World goals row under it); its screen's button (0 Start, 1 Info, 2 Back, 3 Link, 4 Samus); the host keeps an attempt; the Info page is open */
+    int daily_on, daily_sel, daily_cursor, daily_has_run, daily_info;   /* the run list's Daily row: shown / has the cursor (2: the World goals row under it); its screen's button (0 Start, 1 Info, 2 Back, 3 Link, 4 Samus, 5 Times); the host keeps an attempt; the page open over it (1 Info, 2 Times) */
     SmzDailyInfo daily;
     char start_label[24], notice[40];
     int roms_on, roms_cursor, roms_auto;   /* the host shows the ROMs screen after the logo while a base ROM is missing / its button / opened by the logo, untouched */
@@ -227,6 +230,12 @@ void ui_set_width(int w);
 void ui_set_height(int h);
 /* The world goals of the month from the server's /api/goals answer (NULL: no connection). */
 void ui_world_load_json(SmzUi *u, const char *json);
+/* Who finished, from the server's /api/finishers answer (NULL: no connection). */
+void ui_finishers_load_json(SmzUi *u, const char *json);
+/* The time of row i of the finishers, or its day ("24 Dec") when it has none. */
+void ui_finisher_text(const SmzUi *u, int i, char *out, size_t cap);
+/* A screen that shows them is up: the host asks for them now and then. */
+int ui_finishers_showing(const SmzUi *u);
 /* The world goals are on screen (the ladder's World tab, or the run list's row under the Daily one): the host refreshes them now and then. */
 int ui_world_showing(const SmzUi *u);
 void ui_player_load(SmzUi *u, const char *text);

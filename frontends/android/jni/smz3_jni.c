@@ -1026,6 +1026,16 @@ JNIEXPORT void JNICALL NATIVE(countersTick)(JNIEnv *env, jclass cls, jbyteArray 
     (*env)->ReleaseByteArrayElements(env, sram, s, JNI_ABORT);
 }
 
+/* The run's time at its first finish; countersTime reads it back from a counters text (0 none), for the report. */
+JNIEXPORT void JNICALL NATIVE(countersFinished)(JNIEnv *env, jclass cls, jlong ms) { g_counters.ms = (uint32_t)ms; }
+JNIEXPORT jlong JNICALL NATIVE(countersTime)(JNIEnv *env, jclass cls, jstring text)
+{
+    const char *t = (*env)->GetStringUTFChars(env, text, NULL);
+    uint32_t ms = smz_counters_time(t);
+    (*env)->ReleaseStringUTFChars(env, text, t);
+    return (jlong)ms;
+}
+
 JNIEXPORT jstring JNICALL NATIVE(countersText)(JNIEnv *env, jclass cls)
 {
     char t[640];
@@ -1079,6 +1089,14 @@ JNIEXPORT void JNICALL NATIVE(uiWorldJson)(JNIEnv *env, jclass cls, jstring json
     if (j) (*env)->ReleaseStringUTFChars(env, json, j);
 }
 
+JNIEXPORT void JNICALL NATIVE(uiFinishersJson)(JNIEnv *env, jclass cls, jstring json)
+{
+    const char *j = json ? (*env)->GetStringUTFChars(env, json, NULL) : NULL;
+    ui_finishers_load_json(&g_ui, j);
+    if (j) (*env)->ReleaseStringUTFChars(env, json, j);
+}
+
+JNIEXPORT jboolean JNICALL NATIVE(uiFinishersShowing)(JNIEnv *env, jclass cls) { return ui_finishers_showing(&g_ui) ? JNI_TRUE : JNI_FALSE; }
 JNIEXPORT jboolean JNICALL NATIVE(uiWorldShowing)(JNIEnv *env, jclass cls) { return ui_world_showing(&g_ui) ? JNI_TRUE : JNI_FALSE; }
 
 #include "smz3_goalicons.h"

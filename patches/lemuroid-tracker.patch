@@ -1498,10 +1498,10 @@ index 0000000..5004db1
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 new file mode 100644
-index 0000000..8c70de5
+index 0000000..e4673db
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
-@@ -0,0 +1,1377 @@
+@@ -0,0 +1,1395 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.graphics.Paint
@@ -1776,6 +1776,7 @@ index 0000000..8c70de5
 +    val pendingMonthly = remember { Array(3) { java.util.concurrent.atomic.AtomicReference<Pair<String, Int>?>(null) } }
 +    val pendingLadder = remember { java.util.concurrent.atomic.AtomicReference<Array<String?>?>(null) }
 +    val pendingGoals = remember { java.util.concurrent.atomic.AtomicReference<Array<String?>?>(null) }
++    val pendingFinishers = remember { java.util.concurrent.atomic.AtomicReference<Array<String?>?>(null) }
 +    val askGoals = {   // another game's goals, left in the carousel meanwhile, are dropped
 +        val game = RunStore.mode
 +        Thread { OnlineLadder.goalsJson(context, game).let { if (game == RunStore.mode) pendingGoals.set(arrayOf(it)) } }.start()
@@ -1962,6 +1963,7 @@ index 0000000..8c70de5
 +            kotlinx.coroutines.delay(300)
 +            pendingLadder.getAndSet(null)?.let { tables -> tables.forEachIndexed { tab, json -> Smz3Native.uiLadderJson(tab, json) }; version++ }
 +            pendingGoals.getAndSet(null)?.let { Smz3Native.uiWorldJson(it[0]); version++ }
++            pendingFinishers.getAndSet(null)?.let { Smz3Native.uiFinishersJson(it[0]); version++ }
 +            pendingVersion.getAndSet(null)?.let { Smz3Native.uiUpdateJson(it); version++ }
 +            when (CloudSync.poll(context)) { 1 -> version++; 2 -> refreshSlots() }
 +        }
@@ -1980,6 +1982,22 @@ index 0000000..8c70de5
 +                askGoals()
 +            }
 +            shown = showing
++            kotlinx.coroutines.delay(300)
++        }
++    }
++
++    // who finished (the Ladder's tab, the Daily's times): at once for a game just entered, then once a minute while shown
++    LaunchedEffect(Unit) {
++        var next = 0L
++        var asked = ""
++        while (true) {
++            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) && Smz3Native.uiFinishersShowing() &&
++                (System.currentTimeMillis() >= next || asked != RunStore.mode)) {
++                next = System.currentTimeMillis() + 60_000
++                val game = RunStore.mode
++                asked = game
++                Thread { OnlineLadder.finishersJson(game).let { if (game == RunStore.mode) pendingFinishers.set(arrayOf(it)) } }.start()
++            }
 +            kotlinx.coroutines.delay(300)
 +        }
 +    }
@@ -2881,10 +2899,10 @@ index 0000000..8c70de5
 +private fun Color.toArgb(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
 new file mode 100644
-index 0000000..0176bf4
+index 0000000..a503692
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,418 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -3213,6 +3231,22 @@ index 0000000..0176bf4
 +        c.inputStream.bufferedReader().use { it.readText() }.also { c.disconnect() }
 +    }.getOrNull()
 +
++    /** Who finished one game, null when the server cannot be reached. Call off the main thread. */
++    fun finishersJson(game: String = RunStore.mode): String? = runCatching {
++        val c = open("/api/finishers?app=1" + RunStore.gameQuery(game))
++        c.inputStream.bufferedReader().use { it.readText() }.also { c.disconnect() }
++    }.getOrNull()
++
++    /** The last players to finish [game]: name and time, or the day when the run has no time. Call off the main thread. */
++    fun lastFinishers(game: String = RunStore.mode): List<Pair<String, String>> = runCatching {
++        val a = JSONObject(finishersJson(game) ?: return emptyList()).getJSONArray("full")
++        val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.US)
++        List(a.length()) { i ->
++            a.getJSONObject(i).let { (flag(it.optString("country")) + it.getString("player")) to
++                (it.optLong("timeMs").takeIf { ms -> ms > 0 }?.let { ms -> Leaderboard.format(ms).substringBefore('.') } ?: day.format(java.util.Date(it.optLong("at")))) }
++        }
++    }.getOrDefault(emptyList())
++
 +    /** Sends a run's world goal counters (key=n,key=n text): [keepGoals] then [flushGoals]. Call off the main thread. */
 +    fun reportGoals(context: Context, runId: String, online: Boolean, counters: String, evenEmpty: Boolean = false) {
 +        keepGoals(context, runId, online, counters, evenEmpty)
@@ -3238,6 +3272,7 @@ index 0000000..0176bf4
 +        val (name, country) = profile(context)   // the name and flag last month's top 10 shows
 +        val body = JSONObject().put("install", installId(context)).put("run", runId).put("online", online).put("counts", counts).put("player", name)
 +        if (country.length == 2) body.put("country", country)
++        if (counts.has("runs")) com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Native.countersTime(counters).let { if (it > 0) body.put("timeMs", it) }
 +        synchronized(goalsLock) { runCatching { pendingGoalsDir(context).mkdirs(); File(pendingGoalsDir(context), "$runId.txt").writeText("${System.currentTimeMillis()}\n$body") } }
 +    }
 +
@@ -7281,10 +7316,10 @@ index 0000000..3d11f48
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3IdlePresentation.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3IdlePresentation.kt
 new file mode 100644
-index 0000000..59131d1
+index 0000000..2b91981
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3IdlePresentation.kt
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,384 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.animation.ValueAnimator
@@ -7363,6 +7398,7 @@ index 0000000..59131d1
 +        private val logo: Bitmap? = runCatching { context.assets.open("smz3/logo.png").use { BitmapFactory.decodeStream(it) } }.getOrNull()
 +        private var online = OnlineLadder.cached(context).isNotEmpty()
 +        private var ladders = loadLadders(context)
++        private var finishers = emptyList<Pair<String, String>>()   // shown while the Original table has no times
 +        private var ladderGame = RunStore.mode   // the game the tables are of: a game entered from the carousel loads its own
 +        private var tab = 0
 +        private val tabRects = List(TABS.size) { RectF() }
@@ -7381,6 +7417,7 @@ index 0000000..59131d1
 +                if (OnlineLadder.refresh(context) && game == RunStore.mode) {
 +                    ladders = loadLadders(context)
 +                    online = true
++                    if (ladders[0].isEmpty()) OnlineLadder.lastFinishers(game).let { if (game == RunStore.mode) finishers = it }
 +                    postInvalidate()
 +                }
 +            }.start()
@@ -7441,6 +7478,7 @@ index 0000000..59131d1
 +                ladderGame = RunStore.mode
 +                online = OnlineLadder.cached(context).isNotEmpty()
 +                ladders = loadLadders(context)
++                finishers = emptyList()
 +                fetch(context, false)
 +            }
 +            val w = width.toFloat()
@@ -7569,6 +7607,18 @@ index 0000000..59131d1
 +            paint.color = BORDER
 +            canvas.drawRect((l + 6f) * u, (t + 17f) * u, (l + w - 6f) * u, (t + 17f) * u + 1f, paint)
 +            val entries = ladders[tab]
++            if (entries.isEmpty() && tab == 0 && finishers.isNotEmpty()) {
++                text(canvas, "LAST TO FINISH", l + w / 2f, t + 29f, 6f, DIM, Paint.Align.CENTER)
++                for ((i, f) in finishers.take(((h - 40f) / 14f).toInt()).withIndex()) {
++                    val y = t + 45f + i * 14f
++                    paint.typeface = face
++                    paint.textSize = 6.5f * u
++                    val whenW = paint.measureText(f.second) / u
++                    text(canvas, fit(f.first, w - 24f - whenW, 6.5f), l + 12f, y, 6.5f, TEXT)
++                    text(canvas, f.second, l + w - 8f, y, 6.5f, DIM, Paint.Align.RIGHT)
++                }
++                return
++            }
 +            if (entries.isEmpty()) {
 +                text(canvas, if (tab == 3) "No finished custom runs" else "No times yet", l + w / 2f, t + h / 2f + 6f, 6.5f, DIM, Paint.Align.CENTER)
 +                return
@@ -8468,10 +8518,10 @@ index 0000000..a5aaa3c
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Native.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Native.kt
 new file mode 100644
-index 0000000..e5feff0
+index 0000000..cbd65f6
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Native.kt
-@@ -0,0 +1,354 @@
+@@ -0,0 +1,360 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +/** JNI bridge to the shared C core (core/smz3_state.c). */
@@ -8621,10 +8671,16 @@ index 0000000..e5feff0
 +    /** The world goals of the month (the server's /api/goals answer, null when it could not be reached), for the ladder's World tab. */
 +    @JvmStatic external fun uiWorldJson(json: String?)
 +    @JvmStatic external fun uiWorldShowing(): Boolean
++    /** Who finished (the server's /api/finishers answer, null when it could not be reached), and whether a screen shows it. */
++    @JvmStatic external fun uiFinishersJson(json: String?)
++    @JvmStatic external fun uiFinishersShowing(): Boolean
 +    /** The world goal counters of the run being played: restore them (run file or save state), read the game, and their text. */
 +    @JvmStatic external fun countersLoad(text: String?)
 +    @JvmStatic external fun countersTick(wram: ByteArray, sram: ByteArray, game: Int, items: Int)
 +    @JvmStatic external fun countersText(): String
++    /** The run's time at its first finish, kept in the counters' text; countersTime reads it from one (0 none). */
++    @JvmStatic external fun countersFinished(ms: Long)
++    @JvmStatic external fun countersTime(text: String): Long
 +    /** The world goal notice (smz3_wgnotice.h): the goals from an /api/goals answer (null: none), and after a counters tick
 +     *  the goal the run just added to, as {title, sprite, added, total, target}, or null. */
 +    @JvmStatic external fun wgLoad(json: String?)
@@ -11307,10 +11363,10 @@ index 0000000..f2da9c3
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 new file mode 100644
-index 0000000..9978944
+index 0000000..c181c5e
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
-@@ -0,0 +1,608 @@
+@@ -0,0 +1,609 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Presentation
@@ -11869,6 +11925,7 @@ index 0000000..9978944
 +                                )
 +                            pendingRun = slot to memRun!!
 +                            pendingSave = null
++                            if (finishing && run.completedAt == 0L) Smz3Native.countersFinished(totalMs)
 +                            pendingGoals = slot to Smz3Native.countersText()
 +                            if (finishing) writePending(context)   // the finish at once: the menu and the ladder read it
 +                            if (SystemClock.elapsedRealtime() >= nextGoalsReport || finishing) {

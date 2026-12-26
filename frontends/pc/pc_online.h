@@ -36,6 +36,7 @@ int online_weekly(char label[16], int *seed, int *playing);
 int online_ladder_json(int tab, const char *preset, char *out, size_t cap);
 /* The world goals of the month for the current game (/api/goals for this install). */
 int online_goals_json(char *out, size_t cap);
+int online_finishers_json(char *out, size_t cap);
 /* Sends a run's world goal counters (smz_counters_text); the run is told apart by its slot and when it was made. Blocks. */
 int online_goals_report(int slot, int64_t created, int online, const char *counters);
 /* The report kept on disk, the latest per run, until online_goals_flush (or online_flush) gets it to the server. Quick. */

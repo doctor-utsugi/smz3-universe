@@ -217,6 +217,16 @@ static void ladder(const SmzUi *ui, float l, float t, float w, float h)
         rows[n].ms = ui->ladder[tab].row[n].ms;
     }
     if (tab == 3 || (tab == 0 && !n)) { n = local_n[tab == 3]; memcpy(rows, local[tab == 3], sizeof local[0]); }
+    if (!n && tab == 0 && ui->fin.n) {   /* no times on the ladder: who finished last */
+        text(l + w / 2, t + 29, 6, DIM, 1, "LAST TO FINISH");
+        for (int i = 0; i < ui->fin.n && i < (int)((h - 40) / 14); i++) {
+            char when[24];
+            ui_finisher_text(ui, i, when, sizeof when);
+            text(l + 12, t + 45 + i * 14, 6.5f, TEXT, 0, fit(ui->fin.row[i].name, w - 24 - width(6.5f, when), 6.5f));
+            text(l + w - 8, t + 45 + i * 14, 6.5f, DIM, 2, when);
+        }
+        return;
+    }
     if (!n) { text(l + w / 2, t + h / 2 + 6, 6.5f, DIM, 1, tab == 3 ? "No finished custom runs" : "No times yet"); return; }
     static const SDL_Color MEDALS[3] = {{0xF2, 0xC1, 0x4E, 255}, {0xC7, 0xD0, 0xDE, 255}, {0xC9, 0x8A, 0x55, 255}};
     float row_h = 14;

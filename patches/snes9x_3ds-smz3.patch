@@ -2222,10 +2222,10 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..6d751f8
+index 0000000..270892c
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,2046 @@
+@@ -0,0 +1,2091 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
@@ -2750,6 +2750,36 @@ index 0000000..6d751f8
 +    return r;
 +}
 +
++// ---- who finished
++
++static char gFin[12288];
++static int gFinState, gFinMode;   // as gGoalsState and gGoalsMode
++
++static void finishersThread(void *arg)
++{
++    static char buf[sizeof gFin];
++    char path[64];
++    tMode = gFinMode = (int)(intptr_t)arg;
++    snprintf(path, sizeof path, "/api/finishers?app=1%s", gameQuery('&'));
++    int ok = httpRequest("GET", path, NULL, buf, sizeof buf) == 200;
++    LightLock_Lock(&gLock);
++    if (ok) memcpy(gFin, buf, sizeof buf);
++    gFinState = ok ? 2 : 3;
++    LightLock_Unlock(&gLock);
++}
++
++int smzOnlineTakeFinishers(char *out, size_t cap)
++{
++    lockInit();
++    LightLock_Lock(&gLock);
++    int r = 0;
++    if (gFinState >= 2 && gFinMode != smzRunMode) gFinState = 0;
++    if (gFinState == 2) { snprintf(out, cap, "%s", gFin); r = 1; gFinState = 0; }
++    else if (gFinState == 3) { r = 2; gFinState = 0; }
++    LightLock_Unlock(&gLock);
++    return r;
++}
++
 +// ---- newest release
 +
 +static char gVersion[512];
@@ -2838,7 +2868,10 @@ index 0000000..6d751f8
 +        if (eq && eq < end && *p != '_') n += snprintf(body + n, cap - (size_t)n, "%s\"%.*s\":%.*s", body[n - 1] == '{' ? "" : ",", (int)(eq - p), p, (int)(end - eq - 1), eq + 1);
 +        p = *end ? end + 1 : end;
 +    }
-+    snprintf(body + n, cap - (size_t)n, "}}");
++    n += snprintf(body + n, cap - (size_t)n, "}");
++    uint32_t ms = smz_counters_time(g->text);   // what Finishers shows for it
++    if (ms) n += snprintf(body + n, cap - (size_t)n, ",\"timeMs\":%u", (unsigned)ms);
++    snprintf(body + n, cap - (size_t)n, "}");
 +}
 +
 +// Reports wait in GOALS_DIR, the latest of each run ("<seconds>\n<body>"), until the server takes or refuses them.
@@ -3155,6 +3188,18 @@ index 0000000..6d751f8
 +    if (!busy) gGoalsState = 1;
 +    LightLock_Unlock(&gLock);
 +    if (!busy && !spawn(goalsThread, (void *)(intptr_t)smzRunMode)) unbusy(&gGoalsState);
++}
++
++bool smzOnlineRequestFinishers(void)
++{
++    lockInit();
++    netUp();
++    LightLock_Lock(&gLock);
++    bool busy = gFinState == 1;
++    if (!busy) gFinState = 1;
++    LightLock_Unlock(&gLock);
++    if (!busy && !spawn(finishersThread, (void *)(intptr_t)smzRunMode)) unbusy(&gFinState);
++    return !busy;
 +}
 +
 +void smzOnlineRequestVersion(void)
@@ -4274,10 +4319,10 @@ index 0000000..6d751f8
 +}
 diff --git a/source/smz3online.h b/source/smz3online.h
 new file mode 100644
-index 0000000..80ef157
+index 0000000..bf701f2
 --- /dev/null
 +++ b/source/smz3online.h
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,171 @@
 +#ifndef SMZ3ONLINE_H
 +#define SMZ3ONLINE_H
 +
@@ -4334,6 +4379,9 @@ index 0000000..80ef157
 +bool smzUpdateRelaunch(void);
 +// Sends a run's goal counters (smz_counters_text) on a thread under runId, or "s<slot>-<created>" for a run older than the sync.
 +// The report waits on the SD card until the server has it; keepNow writes it there before returning (the app is closing).
++// Who finished the current game (/api/finishers), as the goals: Request starts the fetch (false while another is on its way), Take returns 1 with the JSON, 2 when it failed, 0 meanwhile.
++bool smzOnlineRequestFinishers(void);
++int smzOnlineTakeFinishers(char *out, size_t cap);
 +void smzOnlineGoalsReport(int slot, int64_t created, const char *runId, bool online, const char *counters, bool keepNow = false);
 +// A slot of the game *mode whose online finish the server refused (its run is no finished run), or -1 when none is left.
 +int smzOnlineTakeRefused(int *mode);
@@ -4448,10 +4496,10 @@ index 0000000..80ef157
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..27fe205
+index 0000000..57f066c
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7660 @@
+@@ -0,0 +1,7678 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -6238,6 +6286,15 @@ index 0000000..27fe205
 +            bool world = ui_world_showing(&ui) != 0;
 +            if (world && (!worldShown || osGetTime() >= nextWorld || (!ui.world.loaded && osGetTime() >= netRetryAt))) { nextWorld = osGetTime() + 60000; smzOnlineRequestGoals(); }
 +            worldShown = world;
++            static char finJson[12288];
++            static u64 nextFin;
++            static int finMode = -1;
++            int fs = smzOnlineTakeFinishers(finJson, sizeof finJson);
++            if (fs == 2 && ui.fin.loaded != 1) nextFin = osGetTime() + 5000;
++            if (fs) ui_finishers_load_json(&ui, fs == 1 ? finJson : NULL);
++            if (ui_finishers_showing(&ui) && (osGetTime() >= nextFin || finMode != ui.game_mode) && smzRunMode == ui.game_mode && smzOnlineRequestFinishers()) {
++                nextFin = osGetTime() + 60000; finMode = ui.game_mode;
++            }
 +            static SmzDailyInfo daily;
 +            int ds = smzDailyTakeInfo(&daily);
 +            if (ds == 1) {
@@ -11101,6 +11158,7 @@ index 0000000..27fe205
 +        if (have) r1 = runCache;
 +        if (have && fin && !finishedBefore && !finGoals) {   // the finish goes to the world goals at once, with this run counted
 +            finGoals = 1;
++            goalc.ms = (uint32_t)(trk.base_ms + trk.pending_ms);
 +            smz_counters_tick(&goalc, 3, Memory.RAM, 0x20000, Memory.SRAM, 0x20000, (int)(trk.zelda_cleared + trk.metroid_cleared));
 +        }
 +        if (have) smz_counters_text(&goalc, r1.goals, sizeof r1.goals);
@@ -11508,9 +11566,17 @@ index 0000000..27fe205
 +    static const char *const NAMES[3] = {"ORIGINAL LADDER", "MONTHLY LADDER", "WEEKLY LADDER"};
 +    static const int MEDALS[3] = {0xF2C14E, 0xC7D0DE, 0xC98A55};
 +    idleBox(l, t, w, h);
-+    text(l, t + 3, ID_ACCENT, NAMES[tab], HALIGN_CENTER, l + w);
-+    fill(l + 6, t + 19, l + w - 6, t + 20, ID_BORDER);
 +    const auto &lad = u->ladder[tab];
++    bool last = tab == 0 && lad.loaded == 1 && lad.n == 0 && u->fin.n;   // no times on the ladder: who finished last
++    text(l, t + 3, ID_ACCENT, last ? "LAST TO FINISH" : NAMES[tab], HALIGN_CENTER, l + w);
++    fill(l + 6, t + 19, l + w - 6, t + 20, ID_BORDER);
++    for (int i = 0; last && i < u->fin.n && i < (h - 26) / 15; i++) {
++        char when[24];
++        ui_finisher_text(u, i, when, sizeof when);
++        textFit(l + 8, t + 24 + i * 15, w - 20 - textW(when), ID_TEXT, u->fin.row[i].name);
++        text(l + w - 6, t + 24 + i * 15, ID_DIM, when, HALIGN_RIGHT);
++    }
++    if (last) return;
 +    if (lad.loaded != 1 || lad.n == 0) {
 +        text(l, t + h / 2 - 7, ID_DIM, lad.loaded == 0 ? "Loading ..." : lad.loaded < 0 ? "Offline" : "No times yet", HALIGN_CENTER, l + w);
 +        return;
@@ -11542,8 +11608,8 @@ index 0000000..27fe205
 +    int kind = have ? smzOnlineRunMode(slot) : 0, tab = kind >= 1 && kind <= 3 ? kind - 1 : 0;
 +    bool online = u->ladder[0].loaded == 1 || u->ladder[1].loaded == 1 || u->ladder[2].loaded == 1;
 +    char key[160];
-+    snprintf(key, sizeof key, "%d|%d|%d|%d|%d|%s|%lld|%d", slot, have, tab, u->ladder[tab].loaded, u->ladder[tab].n, have ? r.name : "",
-+             have ? (long long)r.play_ms : 0LL, online);
++    snprintf(key, sizeof key, "%d|%d|%d|%d|%d|%s|%lld|%d|%d|%lld", slot, have, tab, u->ladder[tab].loaded, u->ladder[tab].n, have ? r.name : "",
++             have ? (long long)r.play_ms : 0LL, online, u->fin.n, (long long)(u->fin.n ? u->fin.row[0].at : 0));
 +    if (!strcmp(key, idleKey)) return;
 +    snprintf(idleKey, sizeof idleKey, "%s", key);
 +
