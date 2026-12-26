@@ -27,13 +27,16 @@ mkdir -p vendor/Lemuroid/lemuroid-app/src/main/assets/smz3
 python3 tools/prepare_assets.py >/dev/null
 PATH="$(echo "$PATH" | tr ':' '\n' | grep -v cargo | paste -sd:)" tools/maprando/fetch.sh >/dev/null   # its cargo build is the Mac's job
 
-rsync -a --delete "$WORK/src/" "$HOST:smz3-arm64-build/"
+# Outside the home folder: compilers write source paths into the binary, and the home folder carries a person's name
+MAC=/Users/Shared/smz3-arm64
+ssh "$HOST" "mkdir -p $MAC/build $MAC/tmp"
+rsync -a --delete "$WORK/src/" "$HOST:$MAC/build/"
 ssh "$HOST" "bash -lc 'set -e
 export MACOSX_DEPLOYMENT_TARGET=11.0 SMZ3_VERSION=$TAG
 [ -x ~/.cargo/bin/cargo ] || curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal >/dev/null
 export PATH=\$HOME/.cargo/bin:\$PATH
 python3 -c \"import PIL\" 2>/dev/null || python3 -m pip install -q --user pillow
-T=\$HOME/smz3-arm64-tmp; mkdir -p \$T
+T=$MAC/tmp
 if [ ! -f \$T/sdl2/lib/libSDL2.a ] || [ \"\$(cat \$T/sdl2/target 2>/dev/null)\" != \"$SDL 11.0\" ]; then
     rm -rf \$T/sdl2 \$T/SDL2-$SDL
     curl -sL https://github.com/libsdl-org/SDL/releases/download/release-$SDL/SDL2-$SDL.tar.gz | tar xz -C \$T
@@ -41,7 +44,7 @@ if [ ! -f \$T/sdl2/lib/libSDL2.a ] || [ \"\$(cat \$T/sdl2/target 2>/dev/null)\" 
     echo \"$SDL 11.0\" > \$T/sdl2/target
 fi
 export PATH=\$T/sdl2/bin:\$PATH
-cd ~/smz3-arm64-build
+cd $MAC/build
 ./build-pc.sh > build.log 2>&1 || { tail -30 build.log; exit 1; }
 if grep -q \"built for newer\" build.log; then echo \"objects built for a newer macOS than 11.0\"; exit 1; fi
 file build/pc/smz3 | grep -q arm64
@@ -50,8 +53,9 @@ otool -l build/pc/smz3 | grep -A3 LC_BUILD_VERSION | grep -q \"minos 11.0\"
 strings build/pc/smz3 | grep -q \"$TAG\"
 rm -rf build/pc/sprites build/pc/maprando-data build/pc/maprando-pool
 cp -r assets/sprites build/pc/sprites && cp -r build/maprando-data build/pc/maprando-data && cp -r assets/maprando build/pc/maprando-pool
-tar czf ~/$ASSET -C build/pc smz3 sprites maprando-data maprando-pool'"
-scp -q "$HOST:$ASSET" "$WORK/"
+if grep -rqaiF -e \"\$HOME\" -e \"\$(id -un)\" build/pc/smz3 build/pc/sprites build/pc/maprando-data build/pc/maprando-pool; then echo \"the build carries the home folder or the user name\"; exit 1; fi
+COPYFILE_DISABLE=1 tar czf $MAC/$ASSET --uid 0 --gid 0 --uname root --gname wheel -C build/pc smz3 sprites maprando-data maprando-pool'"
+scp -q "$HOST:$MAC/$ASSET" "$WORK/"
 cd "$WORK"
 sha256sum "$ASSET" > "$ASSET.sha256"
 gh release upload "$TAG" -R "$REPO" --clobber "$ASSET" "$ASSET.sha256"
