@@ -4,13 +4,14 @@
 //   node admin.js remove <id>
 //   node admin.js remove-install <id>            every entry of that installation in the same file
 //   pm2 restart smz3-ladder
-// Ids: L<n> for ladder.json's runs, R<table>:<n> for races.json's ladder tables, D<window>:<n> for daily.json's results.
+// Ids: L<n> for ladder.json's runs, R<table>:<n> for races.json's ladder tables, D<window>:<n> for daily.json's results,
+// F<game>:<run> for goals.json's finished runs (the site's Finishers list).
 // A held daily finish keeps its window's rank prizes back (daily.js REVIEW_MS) until it is approved or removed.
 const fs = require('fs');
 const path = require('path');
 const { PRIZE } = require('./daily');
 const DIR = process.env.LADDER_DIR || path.join(__dirname, 'data');
-const files = { L: 'ladder.json', R: 'races.json', D: 'daily.json' };
+const files = { L: 'ladder.json', R: 'races.json', D: 'daily.json', F: 'goals.json' };
 const dbs = {};
 const load = k => dbs[k] || (dbs[k] = (() => { try { return JSON.parse(fs.readFileSync(path.join(DIR, files[k]), 'utf8')); } catch (e) { return null; } })());
 const write = k => fs.writeFileSync(path.join(DIR, files[k]), JSON.stringify(dbs[k]));
@@ -25,6 +26,9 @@ function entries() {
     what: (r.game || 'smz3') + '/' + r.kind + (r.preset ? '/' + r.preset : '') + ' ' + (r.month || r.period || '-') }));
   if (races) for (const [t, list] of Object.entries(races.ladder || {})) list.forEach((r, i) => out.push({ id: 'R' + t + ':' + i, k: 'R', r, what: 'race/' + t }));
   if (daily) for (const [w, list] of Object.entries(daily.results || {})) list.forEach((r, i) => out.push({ id: 'D' + w + ':' + i, k: 'D', r, what: 'daily/' + w + (r.late ? ' late' : '') }));
+  const goals = load('F');
+  if (goals) for (const [g, by] of Object.entries(goals.done || {})) for (const [install, runs] of Object.entries(by)) for (const [run, r] of Object.entries(runs))
+    out.push({ id: 'F' + g + ':' + run, k: 'F', g, run, r: Object.assign({ install }, r), what: 'finished/' + g });
   return out;
 }
 
@@ -37,7 +41,7 @@ function find(id) {
 
 if (cmd === 'list') {
   for (const e of entries()) if (arg !== 'held' || e.r.hold)
-    console.log(e.id, e.what, fmt(e.r.timeMs), e.r.country || '--', e.r.player, String(e.r.install).slice(0, 8), e.r.hold ? 'HELD: ' + e.r.hold : '');
+    console.log(e.id, e.what, e.r.timeMs ? fmt(e.r.timeMs) : '-', e.r.country || '--', e.r.player, String(e.r.install).slice(0, 8), e.r.hold ? 'HELD: ' + e.r.hold : '');
 } else if (cmd === 'approve') {
   const e = find(arg);
   if (!e.r.hold) { console.error('not held'); process.exit(1); }
@@ -54,6 +58,7 @@ if (cmd === 'list') {
   const drop = cmd === 'remove' ? x => x === e.r : x => x.install === e.r.install;
   if (e.k === 'L') dbs.L.runs = dbs.L.runs.filter(x => !drop(x));
   else if (e.k === 'R') for (const t of Object.keys(dbs.R.ladder)) dbs.R.ladder[t] = dbs.R.ladder[t].filter(x => !drop(x));
+  else if (e.k === 'F') { const by = dbs.F.done[e.g]; if (cmd === 'remove') delete by[e.r.install][e.run]; else for (const g of Object.values(dbs.F.done)) delete g[e.r.install]; }
   else for (const w of Object.keys(dbs.D.results)) dbs.D.results[w] = dbs.D.results[w].filter(x => !drop(x));
   write(e.k);
   console.log('done, restart the service');

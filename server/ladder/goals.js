@@ -5,7 +5,10 @@
 // shared, Super Metroid from metroid and shared. A goal's targets.<game> is that game's starting target in place of target.
 //   GET  /api/goals?install=&game=                   -> {month, game, endsAt, onlineOnly, goals, counted, gemsIfMet, last?, prev?}
 // Each goal: {key, title, sprite, target, total, min, perRun, mine}; perRun is what one run can add (none: no cap).
-//   POST /api/goals/report {install, run, online, counts, player?, country?} -> {ok}
+//   POST /api/goals/report {install, run, online, counts, player?, country?, timeMs?} -> {ok}
+//   GET  /api/finishers?game=                        -> {now, game, full, daily, recent}: who finished a run, newest first
+// full (runs that report "runs") and daily: [{player, country, runs, timeMs?, at}], one per install, timeMs its best;
+// recent: the last daily finishes [{player, country, timeMs, window, at}]. A full run's time is the app's word: never ranked.
 // prev is the month before: its goals, each with the install's share and rank and its top 10 ("name|CC|count;..." in top).
 // A report's game is its run id's first letter (z ALttP, m Super Metroid, else SMZ3). It carries a run's totals so far (not what changed): the server keeps the latest one per run, so a save state
 // loaded on the device takes back what it undid. Each counter is capped per run, and an install reports so many runs a month.
@@ -27,6 +30,7 @@ module.exports = function goals(ctx) {
   // months[key] = {goals: [{key, target}], settled, paid: {install: gems}}; runs[key][install][run] = {counts, online, at}
   let db = { months: {}, runs: {}, players: {} };   // players[install] = {player, country}: the name the top 10 shows
   try { db = Object.assign(db, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch (e) {}
+  if (!db.done) db.done = null;   // done[game][install][run] = {at, player, country, timeMs?}: every finished run, never pruned
   const GAMES = ['smz3', 'z3', 'sm'];
   const GROUPS = { smz3: ['zelda', 'metroid', 'shared'], z3: ['zelda', 'shared'], sm: ['metroid', 'shared'] };
   const keyOf = (game, ym) => game === 'smz3' ? ym : game + ':' + ym;
@@ -48,6 +52,20 @@ module.exports = function goals(ctx) {
   }
   // Saved every few seconds when something changed, and on the way out.
   let dirty = false;
+  const DONE_PER_INSTALL = 300, TIME_MIN = 5 * 60000, TIME_MAX = 1000 * 3600000;
+  function finished(install, run, at, timeMs) {
+    const g = gameOfRun(run), by = (db.done[g] = db.done[g] || {}), mine = (by[install] = by[install] || {});
+    if (!mine[run] && Object.keys(mine).length >= DONE_PER_INSTALL) return;
+    const w = db.players[install] || daily.nameOf(install) || { player: 'Player', country: '' };
+    mine[run] = Object.assign(mine[run] || { at }, { player: w.player, country: w.country });
+    if (Number.isInteger(timeMs) && timeMs >= TIME_MIN && timeMs <= TIME_MAX) mine[run].timeMs = timeMs;
+  }
+  if (!db.done) {   // the first start with this list: from the months still kept
+    db.done = {};
+    for (const byInst of Object.values(db.runs)) for (const [i, runs] of Object.entries(byInst))
+      for (const [run, r] of Object.entries(runs)) if (r.counts && r.counts.runs) finished(i, run, r.at);
+    dirty = true;
+  }
   const save = () => { dirty = true; };
   function flush() {
     if (!dirty) return;
@@ -180,8 +198,37 @@ module.exports = function goals(ctx) {
     }
   }
 
+  // A daily challenge also reports its run: the one that ended with a daily finish of that install is not listed twice.
+  const SAME_RUN_MS = 15 * 60000, LISTED = 100;
+  function finishers(game) {
+    const days = daily.finishes(game), full = [], byDay = new Map();
+    for (const [i, runs] of Object.entries(db.done[game] || {})) {
+      const mine = Object.values(runs).filter(r => !days.some(d => d.install === i && Math.abs(d.finishedAt - r.at) < SAME_RUN_MS)).sort((a, b) => b.at - a.at);
+      const times = mine.map(r => r.timeMs).filter(Boolean);
+      if (mine.length) full.push({ player: mine[0].player, country: mine[0].country, runs: mine.length, timeMs: times.length ? Math.min(...times) : undefined, at: mine[0].at });
+    }
+    const shown = days.filter(d => d.ok).sort((a, b) => b.finishedAt - a.finishedAt);
+    for (const d of shown) {
+      const e = byDay.get(d.install);
+      if (e) { e.runs++; e.timeMs = Math.min(e.timeMs, d.timeMs); }
+      else byDay.set(d.install, { player: d.player, country: d.country, runs: 1, timeMs: d.timeMs, at: d.finishedAt });
+    }
+    return { full: full.sort((a, b) => b.at - a.at).slice(0, LISTED), daily: [...byDay.values()].slice(0, LISTED),
+      recent: shown.slice(0, 10).map(d => ({ player: d.player, country: d.country, timeMs: d.timeMs, window: d.window, at: d.finishedAt })) };
+  }
+  const listed = new Map();   // game -> {at, body}: many screens ask for the same list
+
   return function handle(req, res, url, ip) {
     const now = clock(), cat = readCatalog();
+    if (req.method === 'GET' && url.pathname === '/api/finishers') {
+      if (limited('gf', ip, 1200)) return send(res, 429, { error: 'slow down' }), true;
+      const game = url.searchParams.get('game') || 'smz3';
+      if (!GAMES.includes(game)) return send(res, 400, { error: 'unknown game' }), true;
+      let l = listed.get(game);
+      if (!l || now - l.at > 30000) listed.set(game, l = { at: now, body: finishers(game) });
+      send(res, 200, { now, game, ...l.body });
+      return true;
+    }
     settle(now, cat);
     if (req.method === 'GET' && url.pathname === '/api/goals') {
       if (limited('gg', ip, 1200)) return send(res, 429, { error: 'slow down' }), true;
@@ -201,7 +248,7 @@ module.exports = function goals(ctx) {
     if (req.method === 'POST' && url.pathname === '/api/goals/report') {
       if (limited('goals', ip, REPORTS_PER_HOUR)) return send(res, 429, { error: 'slow down' }), true;
       readJson(req, res, b => {
-        if (!onlyKeys(b, ['install', 'run', 'online', 'counts', 'player', 'country']) || !daily.validInstall(b.install) || !/^(?!(?:__proto__|constructor|prototype)$)[A-Za-z0-9_-]{1,64}$/.test(String(b.run || '')) ||
+        if (!onlyKeys(b, ['install', 'run', 'online', 'counts', 'player', 'country', 'timeMs']) || !daily.validInstall(b.install) || !/^(?!(?:__proto__|constructor|prototype)$)[A-Za-z0-9_-]{1,64}$/.test(String(b.run || '')) ||
             !b.counts || typeof b.counts !== 'object' || Array.isArray(b.counts)) return send(res, 400, { error: 'invalid' });
         const m = keyOf(gameOfRun(b.run), monthOf(now));
         const known = db.players[b.install] || Object.values(db.runs).some(by => by[b.install]);
@@ -222,6 +269,8 @@ module.exports = function goals(ctx) {
         const zero = (db.runs[m] || {})[ZERO_INSTALL];   // the run reported before under the shared Windows id moves here
         if (zero && zero[b.run]) delete zero[b.run];
         if (b.player !== undefined) db.players[b.install] = { player: clean(b.player, 24) || 'Player', country: /^[A-Z]{2}$/.test(b.country) ? b.country : '' };
+        if (Number(b.counts.runs) >= 1) finished(b.install, b.run, now, b.timeMs);
+        else { const by = db.done[gameOfRun(b.run)]; if (by && by[b.install]) delete by[b.install][b.run]; }   // a refused finish reports the run again without it
         save();
         send(res, 200, { ok: true });
       });

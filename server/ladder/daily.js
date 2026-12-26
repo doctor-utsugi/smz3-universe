@@ -343,6 +343,12 @@ module.exports = function daily(ctx) {
     for (const [id, list] of Object.entries(db.results)) if (gameOfWindow(id) === game && dayOfWindow(id).startsWith(month)) for (const r of list) if (finishedOk(r)) n[r.install] = (n[r.install] || 0) + 1;
     return n;
   };
+  handle.finishes = game => {   // every finish of a game's windows; ok: in time and not held
+    const out = [];
+    for (const [id, list] of Object.entries(db.results)) if (gameOfWindow(id) === game) for (const r of list)
+      out.push({ install: r.install, player: r.player, country: r.country, timeMs: r.timeMs, finishedAt: r.finishedAt, window: id, ok: finishedOk(r) });
+    return out;
+  };
   handle.nameOf = install => {   // the latest name and country an install finished a daily challenge with
     let best = null;
     for (const list of Object.values(db.results)) for (const r of list) if (r.install === install && (!best || r.finishedAt > best.finishedAt)) best = r;

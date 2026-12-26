@@ -342,7 +342,7 @@ const server = http.createServer((req, res) => {
     if (HEARD_QUERY.has(url.pathname)) heardIfOk(res, url.searchParams.get('install'));
   }
   if (url.pathname.startsWith('/api/daily') || url.pathname === '/api/tokens') { if (dailyRoutes(req, res, url, ip)) return; }
-  if (url.pathname.startsWith('/api/goals')) { if (goalRoutes(req, res, url, ip)) return; }
+  if (url.pathname.startsWith('/api/goals') || url.pathname === '/api/finishers') { if (goalRoutes(req, res, url, ip)) return; }
   if (req.method === 'POST') { const no = maint.refuse(url.pathname); if (no) return send(res, 503, { error: no }); }
   if (url.pathname.startsWith('/api/race/')) { if (raceRoutes(req, res, url, ip)) return; }
   if (url.pathname.startsWith('/api/coop/')) { if (coopRoutes(req, res, url, ip)) return; }

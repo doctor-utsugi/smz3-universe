@@ -267,11 +267,14 @@
     }).catch(() => { if (asked === todayGame) daily = null; }).then(() => { if (asked === todayGame) renderDaily(); });
   }
 
-  // the home's top 3 of each game's Original ladder, under the daily
+  // the home's top 3 of each game's Original ladder, or who finished last while it is empty, under the daily
+  const latest = d => [].concat(d && d.full || [], d && d.daily || []).sort((a, b) => b.at - a.at)
+    .filter((r, i, all) => all.findIndex(x => x.player === r.player && x.country === r.country) === i).slice(0, 3);
   function loadTops() {
     gamesReady.then(() => Promise.all(GAMES.filter(g => served.games.includes(g.id)).map(g =>
       getJson(gq(g.id, '/api/ladder?kind=original')).then(d => [g, d && Array.isArray(d.runs) ? d.runs.slice(0, 3) : []], () => [g, null])
-    ))).then(rows => $('tops').replaceChildren(...rows.map(([g, runs]) => {
+        .then(([, runs]) => runs && !runs.length ? getJson(gq(g.id, '/api/finishers')).then(d => [g, runs, latest(d)], () => [g, runs, []]) : [g, runs, []])
+    ))).then(rows => $('tops').replaceChildren(...rows.map(([g, runs, last]) => {
       const card = el('section', 'card card-top');
       const head = el('div', 'card-head');
       const name = el('span', 'top-game');
@@ -284,15 +287,17 @@
       head.append(name, more);
       card.append(head);
       if (!runs) { card.append(el('p', 'quiet', 'The ladder is not reachable now.')); return card; }
-      if (!runs.length) { card.append(el('p', 'quiet', 'No finished runs yet.')); return card; }
-      const list = el('ol', 'top-list');
-      runs.forEach((r, i) => {
+      if (!runs.length && !last.length) { card.append(el('p', 'quiet', 'No finished runs yet.')); return card; }
+      if (!runs.length) card.append(el('p', 'quiet top-last', 'Last to finish'));
+      const list = el(runs.length ? 'ol' : 'ul', 'top-list');
+      (runs.length ? runs : last).forEach((r, i) => {
         const li = el('li', 'top-row');
         const who = el('span', 'top-who');
         const f = flag(r.country);
         if (f) who.append(el('span', 'flag', f), document.createTextNode(' '));
         who.append(document.createTextNode(r.player || 'Player'));
-        li.append(el('span', 'medal medal-' + (i + 1), i + 1), who, el('span', 'top-time', hmsc(Number(r.timeMs) || 0)));
+        if (runs.length) li.append(el('span', 'medal medal-' + (i + 1), i + 1));
+        li.append(who, el('span', runs.length ? 'top-time' : 'top-time quiet', runs.length ? hmsc(Number(r.timeMs) || 0) : day(r.at)));
         list.append(li);
       });
       card.append(list);
@@ -440,7 +445,8 @@
     const wrap = el('div', 'table-wrap');
     const t = el('table', 'board');
     const head = el('tr');
-    head.append(el('th', 'col-rank', opts && opts.noRank ? '' : '#'), el('th', '', 'Player'), el('th', 'col-time', 'Time'));
+    if (!(opts && opts.noRank)) head.append(el('th', 'col-rank', '#'));
+    head.append(el('th', '', 'Player'), el('th', 'col-time', 'Time'));
     head.querySelectorAll('th').forEach(th => th.setAttribute('scope', 'col'));
     const thead = el('thead');
     thead.append(head);
@@ -448,7 +454,7 @@
     runs.forEach((r, i) => {
       const tr = el('tr');
       const rank = el('td', 'rank');
-      if (!(opts && opts.noRank)) rank.append(i < 3 ? el('span', 'medal medal-' + (i + 1), i + 1) : document.createTextNode(String(i + 1)));
+      rank.append(i < 3 ? el('span', 'medal medal-' + (i + 1), i + 1) : document.createTextNode(String(i + 1)));
       const who = el('td', 'player');
       const name = el('div', 'who');
       const f = flag(r.country);
@@ -459,12 +465,43 @@
       if (r.finishedAt) sub.push(day(r.finishedAt));
       if (Array.isArray(r.diff)) sub.push(...r.diff.map(String));
       if (sub.length) who.append(el('div', 'who-meta', sub.join(' · ')));
-      tr.append(rank, who, el('td', 'time', hmsc(Number(r.timeMs) || 0)));
+      if (!(opts && opts.noRank)) tr.append(rank);
+      tr.append(who, el('td', 'time', hmsc(Number(r.timeMs) || 0)));
       tb.append(tr);
     });
     t.append(thead, tb);
     wrap.append(t);
     return wrap;
+  }
+  // Who finished, without ranks: player with flag, runs and last day, and the time when there is one.
+  function finishersTable(list) {
+    const wrap = el('div', 'table-wrap'), t = el('table', 'board board-fin'), head = el('tr'), thead = el('thead'), tb = el('tbody');
+    const timed = list.some(r => r.timeMs);
+    head.append(el('th', '', 'Player'), el('th', timed ? 'col-runs' : 'col-runs col-time', 'Finished'));
+    if (timed) head.append(el('th', 'col-time', 'Best time'));
+    head.querySelectorAll('th').forEach(th => th.setAttribute('scope', 'col'));
+    thead.append(head);
+    for (const r of list) {
+      const tr = el('tr'), who = el('td', 'player'), name = el('div', 'who'), f = flag(r.country), n = Number(r.runs) || 1;
+      if (f) name.append(el('span', 'flag', f), document.createTextNode(' '));
+      name.append(document.createTextNode(r.player || 'Player'));
+      who.append(name, el('div', 'who-meta', day(r.at)));
+      tr.append(who, el('td', timed ? 'col-runs' : 'col-runs col-time', n === 1 ? 'once' : n + ' times'));
+      if (timed) tr.append(r.timeMs ? el('td', 'time', hmsc(Number(r.timeMs))) : el('td', 'time time-none', '-'));
+      tb.append(tr);
+    }
+    t.append(thead, tb);
+    wrap.append(t);
+    return wrap;
+  }
+  async function loadFinishers(token, game) {
+    const d = await getJson(gq(game, '/api/finishers'));
+    if (stale(token)) return;
+    const full = Array.isArray(d.full) ? d.full : [], recent = Array.isArray(d.recent) ? d.recent : [], box = $('l-daily-recent');
+    $('l-fin').hidden = !full.length;
+    $('l-fin-table').replaceChildren(finishersTable(full));
+    box.replaceChildren();
+    if (recent.length) box.append(el('h4', 'late-title', 'Latest finishes, any window'), runsTable(recent.map(r => Object.assign({ finishedAt: r.at }, r)), { noRank: true }));
   }
   function setOptions(sel, values, current, label) {
     sel.replaceChildren(...values.map(v => { const o = el('option', '', label ? label(v) : v); o.value = v; return o; }));
@@ -617,12 +654,14 @@
     const fail = id => () => { if (!stale(token)) $(id).replaceChildren(el('p', 'quiet', UNAVAILABLE)); };
     loadPeriods(token, game).catch(() => ['l-orig-table', 'l-week-table', 'l-month-table'].forEach(id => fail(id)()));
     loadLadderDaily(token, game).catch(fail('l-daily-table'));
+    loadFinishers(token, game).catch(() => { if (!stale(token)) { $('l-fin').hidden = true; $('l-daily-recent').replaceChildren(); } });
     clearTimeout(ladderTimer);
     ladderTimer = setTimeout(function again() {
       if (route.panel !== 'ladder') return;
       const t = ladderToken;
       loadPeriods(t, route.game).catch(() => {});
       loadLadderDaily(t, route.game).catch(() => {});
+      loadFinishers(t, route.game).catch(() => {});
       ladderTimer = setTimeout(again, 60000);
     }, 60000);
   }

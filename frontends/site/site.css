@@ -265,6 +265,7 @@ a.pill { display: inline-flex; align-items: center; text-decoration: none; }
 .board td { padding: 10px 8px; border-top: 1px solid var(--row); }
 .board .col-rank { width: 48px; }
 .board .col-time { text-align: right; }
+.board .col-runs { color: var(--dim); white-space: nowrap; }
 .board td.rank { font-weight: 700; color: var(--dim); }
 .board tr:nth-child(1) td.rank { color: var(--gold); }
 .board tr:nth-child(2) td.rank { color: var(--silver); }
@@ -272,6 +273,7 @@ a.pill { display: inline-flex; align-items: center; text-decoration: none; }
 .board td.player { font-weight: 600; overflow-wrap: anywhere; }
 .board td.country { color: var(--dim); }
 .board td.time { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--green); white-space: nowrap; }
+.board td.time-none { color: var(--dim); }
 
 /* Footer */
 .foot { position: sticky; bottom: 0; z-index: 5; border-top: 1px solid var(--border); background: rgba(15, 22, 32, 0.94); backdrop-filter: blur(6px); }
