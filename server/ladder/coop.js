@@ -7,7 +7,8 @@
 //   POST /api/coop/reopen {install, player, country, version, game, code, seed, keys, made?, share?}   -> {token, id, code}
 //                                                   a room that expired, made again from the run a device kept: its code, seed,
 //                                                   small key counts and the app version it was made with. The rest of its
-//                                                   progress comes with the device's first polls. A room still there is joined
+//                                                   progress comes with the device's first polls. A room still there is joined,
+//                                                   so a device that holds the run always comes back this way
 //   POST /api/coop/start  {token, rupees?, ammo?, share?}   creator: makes the seed; rupees 'shared' (default) or 'own',
 //                                                   ammo (bombs, arrows) 'own' (default) or 'shared', share 'all' (default)
 //                                                   or 'none' (race mode: the players see each other, nothing is shared)
@@ -211,6 +212,7 @@ module.exports = function coop(ctx) {
       const seat = freeSeat(room);
       if (seat < 0) return fail(res, 409, 'full');
       const me = newPlayer(b, seat);
+      if (b.seed && room.state === 'running') me.ready = true;   // reopen: they hold this run already
       const gone = room.players.filter(q => q.left);
       if (gone.length >= SEATS) room.players.splice(room.players.indexOf(gone[0]), 1);   // join and leave cannot grow the room
       room.players.push(me);
@@ -321,11 +323,11 @@ module.exports = function coop(ctx) {
           const count = k => Number.isInteger(k) && k >= 0 && k <= 99;
           if (code.length !== 5 || [...code].some(c => !CODE_CHARS.includes(c)) || !/^[1-9]\d{8}$/.test(String(b.seed))
             || !Array.isArray(b.keys) || b.keys.length !== KEY_DUNGEONS || !b.keys.every(count)) return fail(res, 400, 'invalid');
-          if (limited('cc', ip, 30)) return fail(res, 429, 'slow down');
         }
         return locked('code:' + code, () => r.cmd('GET', K('code:' + code)).then(async id => {
           if (id && id !== 'x' && await load(id)) return enter(res, b, id, game);
-          return again ? reopen(res, b, code, game) : fail(res, 404, 'no such room');
+          if (!again) return fail(res, 404, 'no such room');
+          return limited('cc', ip, 30) ? fail(res, 429, 'slow down') : reopen(res, b, code, game);
         })).catch(() => fail(res, 503, 'co-op server unavailable'));
       }
       if (!onlyKeys(b, ['token', 'since', 'esince', 'events', 'where', 'me', 'rupees', 'ammo', 'share', 'link', 'tunic', 'ready'])) return fail(res, 400, 'invalid');
