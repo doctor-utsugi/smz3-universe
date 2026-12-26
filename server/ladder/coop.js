@@ -273,9 +273,10 @@ module.exports = function coop(ctx) {
           return locked(id, async () => {
             const room = await load(id);
             if (!room) return fail(res, 404, 'no such room');
-            if (room.version !== String(b.version || '') || !okVersion(b.version)) return fail(res, 409, 'version', { need: room.version });
-            if (room.game !== game) return fail(res, 409, 'other game', { game: room.game });
             const again = room.players.find(q => q.install === b.install && !q.left);
+            // back in a run under way: the device kept its ROM and save, so an app updated since is fine
+            if (!(again && room.state === 'running') && (room.version !== String(b.version || '') || !okVersion(b.version))) return fail(res, 409, 'version', { need: room.version });
+            if (room.game !== game) return fail(res, 409, 'other game', { game: room.game });
             if (again) return send(res, 200, { token: tokenOf(id, again.pid), id, code: room.code });   // the same device back in, at any time
             const seat = freeSeat(room);
             if (seat < 0) return fail(res, 409, 'full');
