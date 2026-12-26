@@ -184,6 +184,22 @@ void coop_end(void)
     unlock();
 }
 
+int coop_room_json(char *out, size_t cap)
+{
+    lock();
+    int n = smz_coop_room_json(&co, out, cap);
+    unlock();
+    return n;
+}
+
+int coop_state_ok(const uint8_t *wram, size_t len)
+{
+    lock();
+    int ok = smz_coop_state_ok(&co, wram, len);
+    unlock();
+    return ok;
+}
+
 void coop_ping(int x, int y)
 {
     static Uint32 last;

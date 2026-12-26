@@ -1875,7 +1875,7 @@ static pthread_mutex_t g_co_lock = PTHREAD_MUTEX_INITIALIZER;
 static SmzCoop g_co;
 static SmzTracker g_co_trk;   /* only started and cleared, read every CO_TRACK_FRAMES */
 static uint8_t *g_co_rom;
-static int g_co_where[5], g_co_shown, g_co_sent;
+static int g_co_where[5], g_co_shown, g_co_sent, g_co_state_ok;
 static unsigned g_co_frames;
 static char g_co_room[8], g_co_host[128], g_co_token[100];   /* the room's token, from the poll: the fast channel's seat */
 static int g_co_port = 80;
@@ -1907,6 +1907,7 @@ static void coop_hook(uint8_t *wram, size_t wl, uint8_t *sram, size_t sl)
         if (sram && g_co_frames++ % CO_TRACK_FRAMES == 0) co_track(wram, wl, sram, sl);
         smz_coop_frame(&g_co, wram, wl, &g_co_trk);
         smz_coop_where(wram, wl, g_co_where);
+        g_co_state_ok = smz_coop_state_ok(&g_co, wram, wl);
         if (smz3_z3_alone()) {   /* ALttP alone only: SMZ3's ROM has no co-op code, and $7F is SM's while it runs */
             int n = smz_pose_mine(wram, wl, g_pose_mine);
             if (n) g_pose_len = n;
@@ -2000,6 +2001,7 @@ JNIEXPORT jboolean JNICALL NATIVE(coopBegin)(JNIEnv *env, jclass cls, jbyteArray
     free(g_co_rom);
     g_co_rom = malloc((size_t)n);
     if (g_co_rom) (*env)->GetByteArrayRegion(env, rom, 0, n, (jbyte *)g_co_rom);
+    g_co_state_ok = 0;
     smz_coop_reset(&g_co, -1, 1, g_co_rom, g_co_rom ? (size_t)n : 0);   /* the seat and the room's rupee rule come with the first poll */
     g_co_rom_len = g_co_rom ? (size_t)n : 0;
     g_co.my_tunic = g_look_tunic; g_co.my_label = g_look_label;
@@ -2019,6 +2021,23 @@ JNIEXPORT jboolean JNICALL NATIVE(coopBegin)(JNIEnv *env, jclass cls, jbyteArray
     }
     (*env)->ReleaseStringUTFChars(env, room, r);
     (*env)->ReleaseStringUTFChars(env, server, s);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL NATIVE(coopRoomJson)(JNIEnv *env, jclass cls)
+{
+    char out[256] = "";
+    pthread_mutex_lock(&g_co_lock);
+    if (!smz_coop_room_json(&g_co, out, sizeof out)) out[0] = 0;
+    pthread_mutex_unlock(&g_co_lock);
+    return (*env)->NewStringUTF(env, out);
+}
+
+JNIEXPORT jboolean JNICALL NATIVE(coopStateOk)(JNIEnv *env, jclass cls)
+{
+    pthread_mutex_lock(&g_co_lock);
+    int ok = g_co.on && g_co_state_ok;
+    pthread_mutex_unlock(&g_co_lock);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 

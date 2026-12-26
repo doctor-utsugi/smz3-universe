@@ -22,6 +22,7 @@
 #define LIVE_DOORS 0x17784
 #define LIVE_NEXT 0x17786  /* 1: a neighbour's doors changed */
 #define LIVE_UNDONE 0x17788 /* door bits of this room the ROM has no way to open */
+#define HEARTS 0xF36D      /* the life left: a state taken at 0 would start the run dying */
 #define OW_STEP 0x1778A    /* an area event drawn live: 1 overlay asked, 2 done, 3 cells listed (live_open.asm) */
 #define OW_AREA 0x1778B
 #define OW_COUNT 0x1778C
@@ -619,6 +620,23 @@ int smz_coop_me_json(const SmzCoop *c, char *out, size_t cap)
     return snprintf(out, cap, ",\"me\":{\"tunic\":%d,\"label\":%s}", c->my_tunic & 0xFFFF, c->my_label ? "true" : "false");
 }
 
+int smz_coop_room_json(const SmzCoop *c, char *out, size_t cap)
+{
+    if (!c->on || !c->seed[0] || !c->since) return 0;
+    int k = snprintf(out, cap, "\"seed\":\"%s\",\"made\":\"%s\",\"share\":\"%s\",\"keys\":[", c->seed, c->made, c->share_none ? "none" : "all");
+    for (int i = 0; i < SMZ_COOP_KEYS && k < (int)cap; i++) {
+        int n = c->key_room[i];
+        k += snprintf(out + k, cap - k, "%s%d", i ? "," : "", n < 0 ? 0 : n > 99 ? 99 : n);
+    }
+    if (k < (int)cap) k += snprintf(out + k, cap - k, "]");
+    return k < (int)cap ? k : 0;
+}
+
+int smz_coop_state_ok(const SmzCoop *c, const uint8_t *w, size_t len)
+{
+    return c->on && !c->sm && !c->smz3 && len >= 0x18000 && c->since && c->settle >= SETTLE_FRAMES && !c->ngive && !w[GIVE_ASK] && !w[OW_STEP] && w[HEARTS];
+}
+
 void smz_coop_take_json(SmzCoop *c, const char *answer)
 {
     mode_of_run(c);   /* an answer can come before the first frame */
@@ -627,6 +645,8 @@ void smz_coop_take_json(SmzCoop *c, const char *answer)
     if (seat_now >= 0) c->seat = (int)seat_now;
     const char *share = sj_get(sj_get(sj_get(answer, "room"), "options"), "share");
     if (share) c->share_none = !strncmp(share, "\"none\"", 6);
+    sj_str(sj_get(sj_get(answer, "room"), "seed"), c->seed, sizeof c->seed);
+    sj_str(sj_get(sj_get(answer, "room"), "made"), c->made, sizeof c->made);
     const char *players = sj_get(sj_get(answer, "room"), "players");
     if (players) { memset(c->where_on, 0, sizeof c->where_on); memset(c->in_room, 0, sizeof c->in_room); }
     for (const char *p = sj_first(players); p; p = sj_next(p)) {
@@ -662,7 +682,7 @@ void smz_coop_take_json(SmzCoop *c, const char *answer)
             if (v) c->sm_room[o] |= (uint8_t)sj_int(v, 0);
         }
         int i = 0;
-        for (const char *e = sj_first(sj_get(state, "keys")); e && i < SMZ_COOP_KEYS; e = sj_next(e), i++) {
+        for (const char *e = c->share_none ? NULL : sj_first(sj_get(state, "keys")); e && i < SMZ_COOP_KEYS; e = sj_next(e), i++) {   /* a room that shares nothing counts no keys */
             c->key_room[i] = (int)sj_int(e, 0);
             c->key_new[i] = 1;
         }

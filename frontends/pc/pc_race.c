@@ -30,6 +30,7 @@ static int progress, slow;
 static int64_t offline_since;   /* ms (monotonic) of the first failed poll in a row; 0 while the server answers */
 static char events[8][48], chats[3][84];
 static int ne, nc;
+static char reopen[256];
 static int coop_api, coop_sent;   /* the room is a co-op one (/api/coop/); the events the poll under way carries */
 
 static void answer(int kind, const char *json)
@@ -76,8 +77,20 @@ static int request(const char *what, const char *fields, int with_token, int fin
         char tok[100];
         smz_race_quote(token, tok, sizeof tok);
         pthread_mutex_unlock(&mu);
+        int back = 0;
+        if (coop_api && !strcmp(what, "join")) {   /* this device holds the room's run: its seat, or the room made again; an older server says 400 */
+            char more[sizeof reopen];
+            pthread_mutex_lock(&mu);
+            snprintf(more, sizeof more, "%s", reopen);
+            pthread_mutex_unlock(&mu);
+            if (more[0]) {
+                snprintf(body, ANS_CAP, "{%s,%s}", fields, more);
+                code = online_http("POST", "/api/coop/reopen", body, buf, ANS_CAP);
+                back = code != 400 && code != 404;
+            }
+        }
         snprintf(body, ANS_CAP, "{%s%s%s%s}", with_token ? "\"token\":" : "", with_token ? tok : "", with_token && fields[0] ? "," : "", fields);
-        for (int t = 0; ; t++) {   /* a leave lost to the rate limit or the network would keep this player in the room */
+        for (int t = 0; !back; t++) {   /* a leave lost to the rate limit or the network would keep this player in the room */
             code = online_http("POST", path, body, buf, ANS_CAP);
             if (strcmp(what, "leave") || t == 3 || (code > 0 && code != 429 && code < 500)) break;
             nap(2000);
@@ -232,6 +245,7 @@ void race_resume(const char *t)
 void race_set_since(int64_t s) { pthread_mutex_lock(&mu); since = s; pthread_mutex_unlock(&mu); }
 void race_set_progress(int p) { pthread_mutex_lock(&mu); progress = p < 0 ? 0 : p > 100 ? 100 : p; pthread_mutex_unlock(&mu); }
 void race_set_slow(int s) { slow = s; }
+void race_set_reopen(const char *fields) { pthread_mutex_lock(&mu); snprintf(reopen, sizeof reopen, "%s", fields); pthread_mutex_unlock(&mu); }
 void race_set_api(int coop) { pthread_mutex_lock(&mu); coop_api = coop; pthread_mutex_unlock(&mu); }
 
 void race_event(const char *text)

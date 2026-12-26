@@ -31,5 +31,7 @@ int race_chat(const char *text);   /* 0: three lines already wait to go, -1: ove
 void race_set_slow(int slow);
 /* The requests go to /api/coop/ instead (a co-op room, pc_coop.h); set before the create or join. */
 void race_set_api(int coop);
+/* What this device kept of the co-op room joined next, to get back in or make it again (/api/coop/reopen); "" for none. */
+void race_set_reopen(const char *fields);
 
 #endif

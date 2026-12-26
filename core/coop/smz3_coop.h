@@ -60,6 +60,7 @@ typedef struct {
     char sprite[4][20];                      /* each seat's Link block hash ("" for original Link): GET /api/coop/sprite when it changes */
     int share_none;                          /* the room shares nothing (race mode): players only see each other */
     int my_tunic, my_label;                  /* this player's, sent with every poll (smz_coop_me_json) */
+    char seed[16], made[16];                 /* the room's seed and the app version it was made with, from the poll */
     int my_ow[3];                            /* indoors, where this player went in from the overworld: x, y, dark + 1 (0: unknown) */
 } SmzCoop;
 
@@ -87,6 +88,12 @@ int smz_coop_events_json(const SmzCoop *c, char *out, size_t cap, int *count);
 void smz_coop_sent(SmzCoop *c, int count);
 /* Takes a poll answer: the others' events, or the room's state after a reconnect, its seq for the next esince, and the seat. */
 void smz_coop_take_json(SmzCoop *c, const char *answer);
+/* What the server needs to make this room again once it expired (/api/coop/reopen), as JSON fields without braces, for the
+ * host to keep beside the run; returns their length, 0 while the room is not known yet. */
+int smz_coop_room_json(const SmzCoop *c, char *out, size_t cap);
+/* 1 when an emulator state taken after this frame can start the run again later (ALttP alone): alive, no item half given. What
+ * the partners find after it comes with the room's state. */
+int smz_coop_state_ok(const SmzCoop *c, const uint8_t *wram, size_t wram_len);
 /* The poll's "me" field for this player's tunic and label, with a comma in front; returns its length. */
 int smz_coop_me_json(const SmzCoop *c, char *out, size_t cap);
 /* Marks a spot of the tracker map (half-size map pixels) for the room; it shows as this seat's ping here too. */

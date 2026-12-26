@@ -9,6 +9,8 @@ int cmd_coop_ping(int argc, char **argv);
 #include "smz3_tracker.h"
 void coop_begin(const uint8_t *rom, size_t len, const char *room);   /* the run's ROM, copied (a partner's item is read from it), and the room code for the fast channel */
 void coop_end(void);
+int coop_room_json(char *out, size_t cap);   /* smz_coop_room_json */
+int coop_state_ok(const uint8_t *wram, size_t len);   /* smz_coop_state_ok */
 void coop_set_sram(uint8_t *sram, size_t len);   /* the run's save RAM, before each coop_frame */
 int coop_on(void);
 void coop_frame(uint8_t *wram, size_t len, const SmzTracker *t);   /* after every emulated frame */

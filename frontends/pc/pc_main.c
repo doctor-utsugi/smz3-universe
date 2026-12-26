@@ -2435,6 +2435,48 @@ static int g_quit_ask;    /* Quit picked in the menu, waiting for A (quit) or B 
 static char g_err_box[200];   /* a run that could not be made: shown until A or B */
 static int g_race_to_runs;    /* a race left through "Save and go to the run list": the run list, not the start menu */
 
+/* Where a co-op run goes on: its last state at a moment nothing was half given (smz_coop_state_ok), behind a mark of the ROM
+ * it belongs to (an update may change the ROM's co-op code; then the run starts from the game's own save). */
+#define COSTATE_HEAD 8
+#ifdef __EMSCRIPTEN__
+#define COSTATE_TURNS 2   /* of 5 s */
+#else
+#define COSTATE_TURNS 6
+#endif
+static uint8_t *g_costate;
+static size_t g_costate_n;
+static int g_costate_new;
+static uint32_t g_costate_rom;
+
+static void costate_keep(void)
+{
+    size_t wl, n = emu_state_size();
+    const uint8_t *w = (const uint8_t *)emu_wram(&wl);
+    if (!w || !coop_state_ok(w, wl)) return;
+    uint8_t *b = malloc(COSTATE_HEAD + n);
+    if (!b || emu_state_save(b + COSTATE_HEAD, n)) { free(b); return; }
+    memcpy(b, "SMZC", 4);
+    memcpy(b + 4, &g_costate_rom, 4);
+    free(g_costate);
+    g_costate = b; g_costate_n = COSTATE_HEAD + n; g_costate_new = 1;
+}
+
+/* The state, and what makes the room again once it expired, beside the run */
+static void costate_write(void)
+{
+    char room[256];
+    if (coop_room_json(room, sizeof room) > 0) store_write(store_path("runs/slot%d.room", COOP_SLOT), room, strlen(room));
+    if (g_costate_new && store_write(store_path("runs/slot%d.costate", COOP_SLOT), g_costate, g_costate_n) == 0) g_costate_new = 0;
+}
+
+static void costate_load(void)
+{
+    size_t n;
+    uint8_t *b = store_read(store_path("runs/slot%d.costate", COOP_SLOT), &n);
+    if (b && n == COSTATE_HEAD + emu_state_size() && !memcmp(b, "SMZC", 4) && !memcmp(b + 4, &g_costate_rom, 4)) emu_state_load(b + COSTATE_HEAD, n - COSTATE_HEAD);
+    free(b);
+}
+
 static void play(int slot, int game_save_only)
 {
     SmzRun run;
@@ -2462,7 +2504,11 @@ static void play(int slot, int game_save_only)
     int ok = emu_open(rom, rl, romp) == 0;
     map_game_rom(rom, rl);
     smz3_set_mode(run.mode | smz3_mode_flags(run.settings));   /* the tracker reads the memory of this run's game; co-op reads it too */
-    if (slot + 1 == COOP_SLOT) coop_begin(rom, rl, ui.race.room.code);
+    if (slot + 1 == COOP_SLOT) {
+        coop_begin(rom, rl, ui.race.room.code);
+        g_costate_rom = 2166136261u;
+        for (size_t i = 0; i < rl; i++) g_costate_rom = (g_costate_rom ^ rom[i]) * 16777619u;
+    }
     free(rom);
     if (!ok) { note("the emulator could not load the ROM"); return; }
 
@@ -2485,6 +2531,7 @@ static void play(int slot, int game_save_only)
         uint8_t *st = store_read(store_path("runs/slot%d.state", slot + 1), &n);
         if (st) { emu_state_load(st, n); free(st); }
     }
+    if (coop_run) costate_load();
 
     SDL_AudioSpec want = {0}, have;
     want.freq = emu_sample_rate(); want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;
@@ -2627,6 +2674,7 @@ static void play(int slot, int game_save_only)
     dungeon_view_init(&dv);
     if (getenv("SMZ3_DUNGEON")) { int dd = atoi(getenv("SMZ3_DUNGEON")); dungeon_step(&dv, NULL, dd - dv.d); }   /* test hook: open a dungeon picture */
     Uint64 freq = SDL_GetPerformanceFrequency(), next = SDL_GetPerformanceCounter(), last_tick = next, last_save = next;
+    int costate_turn = 0;
     int was_hold = 0, sram_dirty = 0, daily_dirty = 0;   /* daily_dirty: dr changed in play (the start, new hints), written with the run */
     g_flush = 0;
 #ifdef __EMSCRIPTEN__
@@ -3195,6 +3243,15 @@ static void play(int slot, int game_save_only)
         }
         if ((now - last_save) * 1000 / freq >= 5000) {   /* in memory only: the files are written below, with the game still */
             last_save = now;
+            if (coop_run) {   /* on the disk at the start and every few turns: a closed tab or a power cut gives no time to write */
+                costate_keep();
+                if (g_costate_new && costate_turn++ % COSTATE_TURNS == 0) {
+                    costate_write();
+#ifdef __EMSCRIPTEN__
+                    web_store_save();
+#endif
+                }
+            }
             snapshot_run(&run, &trk, finished);
             smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
             if (SDL_GetTicks() >= next_goals) { next_goals = SDL_GetTicks() + 300000; goals_report(slot + 1, &run, slot_kind); }
@@ -3214,6 +3271,7 @@ static void play(int slot, int game_save_only)
             uint8_t *fs = sram_dirty ? emu_sram(&fl) : NULL;
             if (fs && store_write(store_path("runs/slot%d.srm", slot + 1), fs, fl) == 0) sync_own(slot, SMZ_SYNC_SRM, fs, fl);
             sram_dirty = 0;
+            if (coop_run) costate_write();
             if (proof_dirty) { save_proof(slot + 1, &proof); proof_dirty = 0; }
             if (daily_dirty) { online_daily_save(&dr); daily_dirty = 0; }
             if (disc.dirty) {
@@ -3464,6 +3522,7 @@ static void play(int slot, int game_save_only)
     emu_wram(&wl);
     sram = emu_sram(&sl);
     if (sram && store_write(store_path("runs/slot%d.srm", slot + 1), sram, sl) == 0) sync_own(slot, SMZ_SYNC_SRM, sram, sl);
+    if (coop_run) { costate_keep(); costate_write(); free(g_costate); g_costate = NULL; g_costate_new = 0; }
     if (states) {
         size_t n = emu_state_size();
         uint8_t *buf = malloc(n);
@@ -3649,8 +3708,8 @@ static int race_build(char *err, size_t cap, int coop)
     else {
         if (!coop) smz_race_mark_settings(j.run.settings, sizeof j.run.settings, ui.race.room.settings);   /* checked above to fit */
         if (!coop && smz_race_apply_start(j.rom, ui.race.room.settings)) { snprintf(err, cap, "the Draft's start does not fit this ROM"); goto done; }
-        static const char *const OLD[] = {"srm", "proof", "discovery", "state"};
-        for (int i = 0; i < 4; i++) remove(store_path("runs/slot%d.%s", dest, OLD[i]));
+        static const char *const OLD[] = {"srm", "proof", "discovery", "state", "costate", "room"};
+        for (int i = 0; i < 6; i++) remove(store_path("runs/slot%d.%s", dest, OLD[i]));
         rom_file(&j.run, j.run.rom_path, sizeof j.run.rom_path);
         j.run.created = j.run.last_played = (int64_t)time(NULL) * 1000;
         if (store_write(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) || store_run_save(dest, &j.run)) snprintf(err, cap, "cannot write the run files");
@@ -3976,6 +4035,7 @@ static void window_main(int start_slot)
 #endif
         int naming = ui.screen == UI_NAME && !settings_active() && !welcome_active() && !padwiz_active();   /* the name and room code screens take typing */
         if (naming && !SDL_IsTextInputActive()) SDL_StartTextInput();
+        static int menu_key;   /* the key that opened the screen: its text comes after it and is not typed */
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             int pcode = pad_event_code(&e);
@@ -3985,8 +4045,10 @@ static void window_main(int start_slot)
             if (padwiz_event(&e)) continue;
             if (settings_raw(&e, pcode)) continue;
             naming = ui.screen == UI_NAME && !settings_active() && !welcome_active() && !padwiz_active();
+            if (e.type == SDL_KEYUP) menu_key = 0;
+            else if (e.type == SDL_KEYDOWN && !e.key.repeat) menu_key = !naming;
             if (e.type == SDL_QUIT) running = 0;
-            else if (naming && e.type == SDL_TEXTINPUT) name_typed(e.text.text);
+            else if (naming && e.type == SDL_TEXTINPUT) { if (!menu_key) name_typed(e.text.text); }
             else if (naming && e.type == SDL_KEYDOWN && name_key(e.key.keysym.sym)) {}
             else if (e.type == SDL_KEYDOWN) {
                 int ok;
@@ -4097,6 +4159,14 @@ static void window_main(int start_slot)
                     snprintf(f, sizeof f, "%s,\"public\":%s%s", who, ui.race.is_public ? "true" : "false", ui.race.share_none ? ",\"share\":\"none\"" : "");
                 race_forget();
                 race_set_api(ui.race.coop);
+                {   /* the run kept here can make its room again if the server has it no more */
+                    size_t n, cn;
+                    char *made = (char *)store_read(store_path("runs/slot%d.room", COOP_SLOT), &n), *code = (char *)store_read(store_path("runs/slot%d.coop", COOP_SLOT), &cn);
+                    int mine = ui.race.coop && act == ACT_RACE_JOIN && made && code && n < 256 && cn == strlen(ui.race.code) && !strncasecmp(code, ui.race.code, cn);
+                    if (mine) made[n] = 0;
+                    race_set_reopen(mine ? made : "");
+                    free(made); free(code);
+                }
                 race_send(act == ACT_RACE_CREATE ? "create" : "join", f, 0);
             }
             else if (act == ACT_RACE_FIND) { race_set_api(ui.race.coop); race_find(ui.game_mode == SMZ_MODE_SMZ3 ? "" : smz_mode_id(ui.game_mode)); }
