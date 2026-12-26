@@ -10,7 +10,8 @@ Only with the owner's yes for that version (CLAUDE.md). The steps, in order:
    the build if the map tables are missing or short.
 3. macOS on Apple silicon. CI cannot build it: `tools/release-mac-arm64.sh <tag>` builds
    `SMZ3-macos-arm64.tar.gz` on a Mac and uploads it with its `.sha256`. Check the release has it.
-4. Server. If anything under `core/gen`, `core/smgen`, `core/z3gen` or `server/ladder/smz3daily*.c` changed since
+4. Server. If the release makes an older app build another game from the same settings, or changes the co-op messages,
+   add its tag to `server/ladder/versions.js`; otherwise older apps keep playing with it. If anything under `core/gen`, `core/smgen`, `core/z3gen` or `server/ladder/smz3daily*.c` changed since
    the last release, rebuild `smz3daily` (also installed as `smz3draft`) from the tag with
    `server/ladder/build-daily.sh` on the server, and check it gives the same daily and Draft seeds as the old one for
    a few windows before installing it. If the proof rules changed, rebuild `smz3check` with

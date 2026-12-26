@@ -21,6 +21,7 @@ const fs = require('fs');
 const limits = require('./limits');
 const path = require('path');
 const crypto = require('crypto');
+const versions = require('./versions');
 
 const FORMATS = {   // the Championship lengths: the run's rules, and the countdown after the first finish in a multi race
   full: { rules: {}, countdownMin: 60 },
@@ -78,7 +79,6 @@ module.exports = function race(ctx) {
   const r = require('./redis')({ host: process.env.SMZ3_REDIS_HOST || '127.0.0.1', port: Number(process.env.SMZ3_REDIS_PORT || 6379), db: Number(process.env.SMZ3_REDIS_DB || 5) });
   const K = s => 'smz3:' + s;
   const FILE = path.join(DIR, 'races.json');
-  const VERSION = process.env.SMZ3_APP_VERSION || '';   // when set, rooms only take this app version
   const DRAFT_BIN = process.env.SMZ3DRAFT || path.join(__dirname, 'smz3draft');   // smz3daily built with the app version that plays the Drafts
 
   // The Draft reserve of each game: each one new (a random id), never handed out twice.
@@ -304,7 +304,6 @@ module.exports = function race(ctx) {
   }
 
   const fail = (res, code, error, more) => send(res, code, Object.assign({ error }, more));
-  const okVersion = v => !VERSION || v === VERSION;
   const validInstall = i => /^[0-9a-f-]{16,40}$/.test(String(i)) && !/^[0-]+$/.test(String(i));   // all zeros: see daily.js
 
   // A request on a room the token names: loads it, runs fn under the room's lock, stores it if fn says so.
@@ -390,7 +389,7 @@ module.exports = function race(ctx) {
       if (what === 'create') {
         const game = gameOf(b.game);
         if (!onlyKeys(b, ['install', 'player', 'country', 'version', 'format', 'size', 'public', 'game']) || !validInstall(b.install) || !FORMATS[b.format] || !game || !GAMES[game].formats.includes(b.format)) return fail(res, 400, 'invalid');
-        if (!okVersion(b.version)) return fail(res, 409, 'version', { need: VERSION });
+        if (versions.blocked(b.version)) return fail(res, 409, 'version');
         if (limited('rc', ip, 30)) return fail(res, 429, 'slow down');
         const size = 8;   // one kind of race: 1 vs 1 or multi is settled by who is in when it starts (duel)
         const mine = K('by:' + hmac('net:' + limits.net(ip)).slice(0, 16));
@@ -416,9 +415,10 @@ module.exports = function race(ctx) {
           return locked(id, async () => {
             const room = await load(id);
             if (!room) return fail(res, 404, 'no such room');
-            if (room.version !== String(b.version || '') || !okVersion(b.version)) return fail(res, 409, 'version', { need: room.version });
-            if ((room.game || 'smz3') !== game) return fail(res, 409, 'other game', { game: room.game || 'smz3' });
             const again = room.players.find(q => q.install === b.install && !q.left);
+            const no = again ? versions.blocked(b.version) && 'version' : versions.refusal(b.version, room.version, versions.RACE);
+            if (no) return fail(res, 409, no, { need: room.version });
+            if ((room.game || 'smz3') !== game) return fail(res, 409, 'other game', { game: room.game || 'smz3' });
             if (again) return send(res, 200, { token: tokenOf(id, again.pid), id, code: room.code });   // the same device back in
             const back = room.state === 'closed' && (room.gone || []).includes(b.install);   // left the ready room: may come back before the start
             if (room.state !== 'open' && !back) return fail(res, 409, 'closed');

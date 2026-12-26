@@ -29,6 +29,7 @@
 // dungeon i. A poll gets the system lines after since in log (shaped like a race's, for the room screens) and the others
 // after esince in events; an esince of 0 or older than the log gets state {locs, flags, keys} to start from instead.
 const crypto = require('crypto');
+const versions = require('./versions');
 
 const SEATS = 4;
 const ROOM_S = 14 * 24 * 3600;      // a co-op run of 2+ players can go on for days; renewed by every stored poll
@@ -55,7 +56,6 @@ module.exports = function coop(ctx) {
   const clock = ctx.now || Date.now;
   const r = require('./redis')({ host: process.env.SMZ3_REDIS_HOST || '127.0.0.1', port: Number(process.env.SMZ3_REDIS_PORT || 6379), db: Number(process.env.SMZ3_REDIS_DB || 5) });
   const K = s => 'smz3:coop:' + s;
-  const VERSION = process.env.SMZ3_APP_VERSION || '';
 
   const locks = new Map();
   function locked(id, fn) {
@@ -167,7 +167,6 @@ module.exports = function coop(ctx) {
   }
 
   const fail = (res, code, error, more) => send(res, code, Object.assign({ error }, more));
-  const okVersion = v => !VERSION || v === VERSION;
   const validInstall = i => /^[0-9a-f-]{16,40}$/.test(String(i)) && !/^[0-]+$/.test(String(i));
   const gameOf = v => GAMES[v] ? v : null;
 
@@ -252,7 +251,7 @@ module.exports = function coop(ctx) {
       if (what === 'create') {
         const game = gameOf(b.game);
         if (!onlyKeys(b, ['install', 'player', 'country', 'version', 'game', 'public', 'share']) || !validInstall(b.install) || !game) return fail(res, 400, 'invalid');
-        if (!okVersion(b.version)) return fail(res, 409, 'version', { need: VERSION });
+        if (versions.blocked(b.version)) return fail(res, 409, 'version');
         if (limited('cc', ip, 30)) return fail(res, 429, 'slow down');
         return roomsFull().then(full => full ? fail(res, 503, 'busy') : newCode().then(code => {
           const id = crypto.randomBytes(8).toString('hex'), me = newPlayer(b, 0);
@@ -274,8 +273,9 @@ module.exports = function coop(ctx) {
             const room = await load(id);
             if (!room) return fail(res, 404, 'no such room');
             const again = room.players.find(q => q.install === b.install && !q.left);
-            // back in a run under way: the device kept its ROM and save, so an app updated since is fine
-            if (!(again && room.state === 'running') && (room.version !== String(b.version || '') || !okVersion(b.version))) return fail(res, 409, 'version', { need: room.version });
+            // back in: the device kept the run's ROM and save, so an app updated since is fine
+            const no = again ? versions.blocked(b.version) && 'version' : versions.refusal(b.version, room.version, versions.COOP);
+            if (no) return fail(res, 409, no, { need: room.version });
             if (room.game !== game) return fail(res, 409, 'other game', { game: room.game });
             if (again) return send(res, 200, { token: tokenOf(id, again.pid), id, code: room.code });   // the same device back in, at any time
             const seat = freeSeat(room);

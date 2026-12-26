@@ -41,7 +41,7 @@ the partner.
 ### 1. Rooms
 
 A co-op room works like a race room (`server/ladder/race.js`, `docs/RACES.md`): create, share a code, join, everyone on
-the same app version, the host picks the seed settings, a shared start. New room kind `coop`, 2 players at first. The
+any app version `server/ladder/versions.js` does not keep apart, the host picks the seed settings, a shared start. New room kind `coop`, 2 players at first. The
 room also holds the merged progress (below), so a player who reconnects or restarts gets everything back.
 
 ### 2. Progress sharing (ALttP)
@@ -257,7 +257,7 @@ Items travel as **location checks**, the way multiworld does it, not as copied i
 - Over HTTP like the race poll (one request a second): `POST /api/coop/poll {token, since, esince, events, where}`
   returns the room's system lines after `since` in `log` (shaped like a race's, so the race screens read the room) and
   the others' events after `esince` in `events`. Rooms (`server/ladder/coop.js`): create, join by code, up to 4 seats, the host's seed
-  settings, everyone on the same app version; the room keeps the merged state so a player who comes back gets it all.
+  settings, app versions as `server/ladder/versions.js` allows; the room keeps the merged state so a player who comes back gets it all.
 - The client side is one shared C module (`core/coop/`), used by PC, web and 3DS directly and by Android through JNI.
 - PC and web (first host): the start menu shows a Co-op row in A Link to the Past (`race.coop_ok`, set by the host), with
   Create a room (private, or public and listed), Join with a code and Find a room (`GET /api/coop/open`: public rooms

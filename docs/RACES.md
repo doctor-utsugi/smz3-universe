@@ -80,7 +80,7 @@ When no seed fits the kind, the Draft counts enemies. `race.js` keeps a pool of 
 | Daily challenge | Stays in the run list, under Start/Load game. |
 | Moving servers | Before the races, between two daily windows, with a short outage. Only the address's target changes. |
 | Creator leaves | The room passes to whoever has been in it longest, with the same code. |
-| App version | Everyone in a room needs the same version, and it must match the server's, which holds one checker and one Draft pool. A mismatch can't create or join and gets a message saying to update, because a different generator would build a different seed. A paused race keeps the version it started with. |
+| App version | Any app version can make and join rooms (`server/ladder/versions.js`). Two versions are kept apart only when a release listed there lies between them, because the older app would build another game from the same settings; the same device always gets back into its race. A version can be blocked there on purpose, and only then is told to update. |
 | Abandon | On two screens it lives in CONFIG, by touch, except on the 3DS, which has no CONFIG and uses its game menu. On one screen it's in the existing exit menu. It always asks for confirmation. |
 | Standings on RUN | At most four rows, the top three and you. All the players appear in the final table. |
 | Finish time | Race time is the server's arrival time minus `startAt`. A client's stated time counts only for a finish queued while the server was down, capped at its arrival. A finish that arrives after a result was shown doesn't change that result. |
