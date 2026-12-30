@@ -53,7 +53,7 @@ void smz_live_reset(SmzLive *v, const uint8_t *rom, size_t rom_len)
     smz_live_end(v);
     memset(v, 0, sizeof *v);
     v->rom = rom; v->rom_len = rom ? rom_len : 0;
-    v->place = -1;
+    v->place = v->pots_room = -1;
     if (rom && !smz3_z3_alone()) v->skin = skin_hash(v);
 }
 
@@ -145,6 +145,58 @@ static void z3_dead(SmzLive *v, const SmzCoop *c, uint8_t *w, uint32_t now)
             break;
         }
     }
+}
+
+/* ---- pots and other things lifted or hammered indoors ---- */
+#define POT_KIND 0x500
+#define POT_POS 0x540
+#define POT_ASK 0x17AF2     /* $7F7AF2 the room, $7F7AF4 the mask: LivePots (live_open.asm) */
+#define POT_SECRETS 0xDB67  /* $01:DB67: a pointer a room to (position, content) triplets, FFFF at the end */
+
+static int pot_kind(const uint8_t *w, int i)
+{
+    int k = rd16(w, POT_KIND + 2 * i) & 0xF0F0;
+    return k == 0x1010 || k == 0x2020 || k == 0x4040 ? k : 0;   /* a pot or a bush's size, a quarter of a big one, a peg */
+}
+
+/* The room's pots that hide a key, a switch or a hole */
+static uint16_t pots_kept(const SmzLive *v, const uint8_t *w, int room)
+{
+    size_t bank = v->rom_len > 0x500000 ? 0x410000 : 0;   /* so that bank + a is $01:a */
+    uint16_t kept = 0;
+    if (room >= 320 || bank + 0x10000 > v->rom_len) return 0xFFFF;
+    const uint8_t *b = v->rom + bank;
+    for (int a = rd16(b, POT_SECRETS + 2 * room); a >= 0x8000 && a < 0xFFFD && rd16(b, a) != 0xFFFF; a += 3) {
+        if (b[a + 2] != 0x08 && b[a + 2] < 0x80) continue;
+        for (int i = 0; i < 16; i++) {
+            if ((rd16(w, POT_POS + 2 * i) & 0x3FFF) != (rd16(b, a) & 0x3FFF) || !pot_kind(w, i)) continue;
+            kept |= (uint16_t)((pot_kind(w, i) == 0x2020 ? 0xF : 1) << i);
+        }
+    }
+    return kept;
+}
+
+static void z3_pots(SmzLive *v, const SmzCoop *c, uint8_t *w, uint32_t now)
+{
+    if (!z3_playing(w)) return;
+    int room = w[0x1B] ? rd16(w, 0xA0) : -1, n = rd16(w, 0x478) / 2;
+    uint16_t here = 0, want = 0;
+    for (int i = 0; room >= 0 && i < 16 && i < n; i++)
+        if (pot_kind(w, i) && w[0x12000 + (rd16(w, POT_POS + 2 * i) & 0x3FFF) / 2] == (0x70 | i)) here |= (uint16_t)(1 << i);
+    if (room != v->pots_room) {
+        v->pots_room = room; v->pots_gone = 0; v->pots_new = 0; v->pots_here = here;
+        v->pots_kept = room < 0 ? 0 : pots_kept(v, w, room);
+        wr16(w, POT_ASK + 2, 0);
+    }
+    if (room < 0) return;
+    uint16_t gone = (uint16_t)((v->pots_gone | (v->pots_here & ~here)) & ~here & ~v->pots_kept);
+    if (gone != v->pots_gone) { v->pots_gone = gone; v->pots_new = 1; }
+    v->pots_here = here;
+    for (int s = 0; s < 4; s++)
+        if (s != c->seat && v->in_pots_at[s] && now - v->in_pots_at[s] < SMZ_DEAD_STALE_MS && rd16(v->in_pots[s], SMZ_POTS_ROOM) == room)
+            want |= (uint16_t)rd16(v->in_pots[s], SMZ_POTS_MASK);
+    want &= here & ~v->pots_kept;
+    if (want) { wr16(w, POT_ASK, room); wr16(w, POT_ASK + 2, want); }
 }
 
 #define EN(s) (0xF78 + 0x40 * (s))
@@ -306,10 +358,10 @@ void smz_live_frame(SmzLive *v, const SmzCoop *c, uint8_t *w, const uint8_t *see
     if (!v->rom || wl < 0x20000) return;
     smz3_game g = smz3_current_game(s, sl);
     int game = g == SMZ3_GAME_ZELDA ? 1 : g == SMZ3_GAME_METROID ? 2 : 0;
-    if (game != v->game) { v->game = game; v->place = -1; v->ndead = 0; v->have_cam = 0; v->nqueue = 0; }
-    if (!in_file(w, game)) { v->place = -1; v->ndead = 0; }   /* a death or a load brings the enemies back */
+    if (game != v->game) { v->game = game; v->place = v->pots_room = -1; v->ndead = 0; v->have_cam = 0; v->nqueue = 0; }
+    if (!in_file(w, game)) { v->place = v->pots_room = -1; v->ndead = 0; }   /* a death or a load brings the enemies back */
     if (game == 1) {
-        if (!c->share_none) z3_dead(v, c, w, now);
+        if (!c->share_none) { z3_dead(v, c, w, now); z3_pots(v, c, w, now); }
         if (!smz_coop_z3_live(c)) v->link_len = smz_pose_mine(seen, wl, v->link);
     } else if (game == 2) {
         memcpy(v->cam[1], v->cam[0], sizeof v->cam[0]);
@@ -349,6 +401,11 @@ static int next_out(SmzLive *v, const SmzCoop *c, uint8_t *out, uint32_t now)
         out[SMZ_DEAD_COUNT] = (uint8_t)v->ndead;
         for (int i = 0; i < v->ndead; i++) wr16(out, SMZ_DEAD_IDS + 2 * i, v->dead[i]);
         return SMZ_DEAD_IDS + 2 * v->ndead;
+    }
+    if (v->pots_room >= 0 && v->pots_gone && !c->share_none && now - v->pots_sent >= (v->pots_new ? SMZ_POSE_MS : SMZ_DEAD_MS)) {
+        v->pots_sent = now; v->pots_new = 0;
+        out[0] = SMZ_FAST_POTS; wr16(out, SMZ_POTS_ROOM, v->pots_room); wr16(out, SMZ_POTS_MASK, v->pots_gone);
+        return SMZ_POTS_LEN;
     }
     if (now - v->sent >= SMZ_POSE_MS) { v->sent = now; v->step = STEP_BODY | STEP_SHOTS | STEP_COLOURS | STEP_FX; }
     if (v->step & STEP_BODY) {
@@ -419,13 +476,16 @@ static int samus_in(SmzLive *v, int s, const uint8_t *m, int n, uint32_t now)
 
 int smz_live_in(SmzLive *v, const SmzCoop *c, const uint8_t *in, int len, uint32_t now)
 {
-    if (len < 3 || len > SMZ_FAST_MAX + 1 || in[0] >= 4 || in[1] < SMZ_FAST_DEAD || in[1] > SMZ_FAST_FX) return 0;
+    if (len < 3 || len > SMZ_FAST_MAX + 1 || in[0] >= 4 || in[1] < SMZ_FAST_DEAD || in[1] > SMZ_FAST_POTS) return 0;
     int s = in[0], n = len - 1;
     const uint8_t *m = in + 1;
-    if (!v->rom || (m[0] >= SMZ_FAST_WANT && !v->skin)) return 1;   /* A Link to the Past alone has no Samus to send */
+    if (!v->rom || (m[0] >= SMZ_FAST_WANT && m[0] <= SMZ_FAST_FX && !v->skin)) return 1;   /* A Link to the Past alone has no Samus to send */
     switch (m[0]) {
     case SMZ_FAST_DEAD:
         if (n >= SMZ_DEAD_IDS && m[SMZ_DEAD_COUNT] <= SMZ_DEAD_N && n >= SMZ_DEAD_IDS + 2 * m[SMZ_DEAD_COUNT]) { memcpy(v->in_dead[s], m, (size_t)n); v->in_dead_at[s] = now ? now : 1; }
+        break;
+    case SMZ_FAST_POTS:
+        if (n >= SMZ_POTS_LEN) { memcpy(v->in_pots[s], m, SMZ_POTS_LEN); v->in_pots_at[s] = now ? now : 1; }
         break;
     case SMZ_FAST_SAMUS: return samus_in(v, s, m, n, now);
     case SMZ_FAST_COLOURS:

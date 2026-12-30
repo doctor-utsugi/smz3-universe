@@ -16,6 +16,7 @@
 ; the cells it changed that are on screen at $7F7800 (words, byte positions; $7F778C how many) and writes 3; LiveOverworld
 ; draws them, a few a frame ($7F778E the next one), and writes 0. $7F778B is the area the steps are for. Step 4 is
 ; step 3 for a partner's changed cells (smz_cells_play): the same drawing without the secret's sound.
+; $7F7AF4 (word) asks for the pots of room $7F7AF2 a partner lifted, a bit per index (smz3_coop_live.c): LivePots.
 ; Scratch: $7F7790-$7F77B7 and $7F77C0-$7F77EF (what the neighbour check overwrites, kept and put back).
 
 LiveOpen:
@@ -35,6 +36,7 @@ LiveOpen:
     LDA.l $7F7786 : AND.w #$00FF : BEQ +
         JSR LiveNeighbours : BCS .out
     +
+    JSR LivePots : BCS .out
     JSR LiveChests : BCS .out
     LDA.l $7F7780 : CMP.b $A0 : BNE .out
     LDA.l $7F7784 : AND.w #$F000 : STA.b $00
@@ -46,6 +48,30 @@ LiveOpen:
     PLY : PLX : PLA
     PLP
     RTL
+
+; The lowest pot asked for, gone as if lifted (RoomDraw_16x16Single, $01:D826, Y its index * 2: the floor kept for it,
+; tiles and attributes), nothing thrown or found: carry set when this frame did something
+LivePots:
+    LDA.l $7F7AF4 : BEQ .none
+    STA.b $00
+    LDA.l $7F7AF2 : CMP.b $A0 : BEQ +
+    LDA.w #$0000 : STA.l $7F7AF4   ; the player left that room
+    BRA .none
++   LDA.w $1000 : CMP.w #$0080 : BCS .none   ; the tile upload list is full this frame
+    LDY.w #$0000 : LDA.w #$0001
+-   BIT.b $00 : BNE + : ASL : INY : INY : BRA - : +
+    EOR.b $00 : STA.l $7F7AF4
+    LDA.w $0540,Y : AND.w #$3FFF : LSR : TAX
+    LDA.l $7F2000,X : AND.w #$00FF : STA.b $00
+    TYA : LSR : ORA.w #$0070 : CMP.b $00 : BNE +   ; not there any more
+    JSL .draw
+    REP #$30
++   SEC : RTS
+.none
+    CLC : RTS
+.draw
+    PEA.w $D50C
+    JML $01D826|!HI
 
 ; The lowest chest to open, drawn opened: carry set when this frame did something
 LiveChests:

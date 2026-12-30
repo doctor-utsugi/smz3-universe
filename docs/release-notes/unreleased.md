@@ -7,5 +7,7 @@ Changes on main since v0.21.0, for the next release's notes. Not built or tested
   player gets their own drop.
 - Super Metroid and SMZ3 co-op: joining late gives you what the room has found with one line, without a message box per
   item.
+- A Link to the Past and SMZ3 co-op: a pot, rock or peg one player lifts or hammers indoors goes away for the partners in
+  the room, except the ones over a key or a switch.
 - Co-op with Share progress off no longer shares cut bushes and lit torches.
 - Super Metroid and SMZ3 co-op rooms need the server of this version.

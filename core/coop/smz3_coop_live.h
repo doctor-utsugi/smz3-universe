@@ -11,7 +11,7 @@
 #include "smz3_coop_draw.h"
 
 /* Message kinds after smz3_coop_pose.h's 1-5; an app without this code ignores them. */
-enum { SMZ_FAST_DEAD = 6, SMZ_FAST_SAMUS = 7, SMZ_FAST_COLOURS = 8, SMZ_FAST_SHOTS = 9, SMZ_FAST_WANT = 10, SMZ_FAST_TILES = 11, SMZ_FAST_FX = 12 };
+enum { SMZ_FAST_DEAD = 6, SMZ_FAST_SAMUS = 7, SMZ_FAST_COLOURS = 8, SMZ_FAST_SHOTS = 9, SMZ_FAST_WANT = 10, SMZ_FAST_TILES = 11, SMZ_FAST_FX = 12, SMZ_FAST_POTS = 13 };
 
 /* Dead enemies (kind 6): game (1 ALttP, 2 Super Metroid), place, which enemy list, how many, then each one's word. */
 enum { SMZ_DEAD_GAME = 1, SMZ_DEAD_PLACE = 2, SMZ_DEAD_LIST = 4, SMZ_DEAD_COUNT = 6, SMZ_DEAD_IDS = 7, SMZ_DEAD_N = 56,
@@ -29,6 +29,9 @@ enum { SMZ_FX_ROOM = 1, SMZ_FX_ON = 3, SMZ_FX_BEAM = 4, SMZ_FX_TIP = 12, SMZ_FX_
        SMZ_FX_RADIUS = 24, SMZ_FX_COLOUR = 25, SMZ_FX_LEN = 27 };
 /* Tiles wanted (kind 10): seat, how many, 3 byte sources. Tiles (kind 11): how many, then source and 32 bytes each. */
 enum { SMZ_WANT_N = 39, SMZ_TILES_N = 3, SMZ_TILE_SLOTS = 4096, SMZ_TILE_QUEUE = 128, SMZ_TILES_HZ = 100 };
+
+/* Pots gone (kind 13, ALttP indoors): room, a bit for each of the room's liftable things ($0500 + 2i) that is not there. */
+enum { SMZ_POTS_ROOM = 1, SMZ_POTS_MASK = 3, SMZ_POTS_LEN = 5 };
 
 typedef struct { uint32_t src; uint8_t px[32]; } SmzTile;   /* src 0: empty */
 typedef struct { int x, y, rx, ry; uint32_t rgb; } SmzBlast;   /* a power bomb's blast: an ellipse on the SNES screen, its colour added to the picture */
@@ -49,6 +52,11 @@ typedef struct {
     uint8_t asked[16];                            /* ALttP: frames before a slot's death is asked for again */
     uint8_t in_dead[4][SMZ_FAST_MAX];
     uint32_t in_dead_at[4], dead_sent;
+    /* pots */
+    int pots_room, pots_new;                      /* the room of the masks below, -1 for none */
+    uint16_t pots_kept, pots_here, pots_gone;     /* over a key, a switch or a hole: each player's own; there now; lifted */
+    uint8_t in_pots[4][SMZ_POTS_LEN];
+    uint32_t in_pots_at[4], pots_sent;
     /* Samus */
     uint8_t samus[SMZ_SAMUS_MAX], shots[SMZ_FAST_MAX], colours[33], link[SMZ_POSE_MAX];
     int samus_len, shots_len, link_len, shots_had, colours_new, fx_had;

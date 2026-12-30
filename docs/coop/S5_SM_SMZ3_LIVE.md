@@ -45,6 +45,15 @@ every 500 ms while there are any. A lost message or a partner who walks in later
 while anyone stays in the room. The death is asked for again until the slot empties.
 The list is dropped at a death, a load or the title, where the player's own enemies come back.
 
+## Pots
+
+Indoors a partner's lifted pots, rocks and hammered pegs go away too, in ALttP alone and in SMZ3. The room numbers up to 16
+of them: kind at `$0500+2i`, place at `$0540+2i`, tile attribute `$70+i` while it stands. The sender sends the ones gone;
+the receiver's ROM (`LivePots`) runs the game's own `RoomDraw_16x16Single` (`$01:D826`), which puts back the floor kept for
+each one. They stay gone while anyone stays in the room, as enemies do. A pot over a key, a switch or a hole (49 of the 643
+in the ROM's table at `$01:DB67`) is each player's own, so nobody loses the switch under it. What a pot drops goes to who
+lifts it, and the pot over a partner's head is not drawn.
+
 ## Samus
 
 What the emulator shows at the end of a frame (measured in both ROMs, standing, running, spinning, in the air):
@@ -77,6 +86,7 @@ Names that would overlap stack upwards, or downwards from the HUD when there is 
 | 10 tiles wanted | seat, up to 39 sources | at most every 100 ms while some are missing |
 | 11 tiles | up to 3 of source + 32 bytes | answering kind 10, while the sender's last second leaves room |
 | 12 effects | grapple beam and power bomb blast | every 50 ms while any, one empty after |
+| 13 pots gone | ALttP room, a bit per pot | on change, and every 500 ms while not empty |
 
 All fit the relay's 124 bytes. The relay drops what passes 120 messages a second, so every message out is counted and the
 tiles only go while the count is low (`SMZ_TILES_HZ`). ALttP alone answers no kind 10. Apps without this code ignore kinds above 5, so ALttP rooms with older apps go on as today and
@@ -88,8 +98,7 @@ bytes at `0x408000 + bank * 0x10000`.
 
 SMZ3's ALttP half shares what ALttP alone does: what partners throw, their sounds, cut bushes, torches, opened doors and
 walls, chests, and heads on the game's world map. The hooks are the same sources (`tools/coop/*.asm`) built a second time
-for bank `$4C`, which sees no low RAM through its data bank; `core/gen/smz3_puppet_data.h` holds the result. Pots are not
-shared in any of the games.
+for bank `$4C`, which sees no low RAM through its data bank; `core/gen/smz3_puppet_data.h` holds the result.
 
 ## Progress
 
