@@ -57,4 +57,11 @@ int smz_draw_wanted(const SmzDraw *d, const SmzCoop *c);
 /* This player's Link block from the running ALttP ROM, in base64 (SMZ_LINK_B64 + 1 bytes of room). Returns its length. */
 int smz_draw_my_block_b64(const uint8_t *rom, size_t rom_len, char *out, size_t cap);
 
+/* For the partners' Samus (smz3_coop_live.c): a BGR555 colour as 0xFFRRGGBB, one 4 bits a pixel 8x8 tile into the piece at
+ * (ox, oy), and a name centred on cx, returning the pieces it took. */
+extern const uint32_t SMZ_SEAT_RGB[4];
+uint32_t smz_draw_argb(int bgr);
+void smz_draw_tile(SmzPiece *pc, int ox, int oy, const uint8_t *t, const uint16_t pal[16], int hf, int vf, int size);
+int smz_draw_label(SmzPiece *out, int max, int cx, int y, const char *name, uint32_t rgb);
+
 #endif

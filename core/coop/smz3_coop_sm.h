@@ -19,6 +19,9 @@ void smz_coop_sm_apply_flags(SmzCoop *c, uint8_t *w);
 /* Location id's item PLM is alive in this room: touching it would give the item again (S4 §0.5) */
 int smz_coop_sm_plm_live(const uint8_t *w, int id);
 int smz_coop_sm_safe(const uint8_t *w);
+/* Every frame: 1 on a new file's first frame of play. Super Metroid alone: its receive queue goes back to the start for
+ * it (SMZ3's ROM clears its own). running: the memory is Super Metroid's (SMZ3) */
+int smz_coop_sm_new_file(SmzCoop *c, const uint8_t *w, int running);
 void smz_coop_sm_where(const uint8_t *w, int out[5]);
 
 #endif

@@ -1272,9 +1272,7 @@ static void panel_left(const SmzTracker *t, const SmzRun *r, float x, float w, f
             if (cr[i].me) gfx_rect(cx - 2 * u, y - 2 * u, cw + 4 * u, ch + 4 * u, C(0xE9, 0xA2, 0x3B));
             gfx_rect(cx, y, cw, ch, C(0x1D, 0x24, 0x30));
             char key[64], line[64], fit[72];
-            const char *link = ui_coop_link(&ui, cr[i].name, cr[i].me);
-            if (cr[i].tunic) snprintf(key, sizeof key, "link/%s#%04x", link, cr[i].tunic);
-            else snprintf(key, sizeof key, "link/%s", link);
+            ui_coop_pic(&ui, cr[i].name, cr[i].me, cr[i].tunic, key, sizeof key);
             gfx_preview(key, cx + 5 * u, y + 4 * u, 30 * u, ch - 8 * u);
             float nx = cx + 42 * u;
             if (cr[i].tunic) {
@@ -1367,9 +1365,7 @@ static float coop_rows_draw(float x0, float y, float w, float u)
         int dim = r[i].away;
         if (r[i].me) gfx_rect(x0 - 2 * u, y - 2 * u, w + 4 * u, h + 4 * u, C(0xE9, 0xA2, 0x3B));
         gfx_rect(x0, y, w, h, C(0x1D, 0x24, 0x30));
-        const char *link = ui_coop_link(&ui, r[i].name, r[i].me);
-        if (r[i].tunic) snprintf(key, sizeof key, "link/%s#%04x", link, r[i].tunic);
-        else snprintf(key, sizeof key, "link/%s", link);
+        ui_coop_pic(&ui, r[i].name, r[i].me, r[i].tunic, key, sizeof key);
         gfx_preview(key, x0 + 6 * u, y + 3 * u, 28 * u, h - 6 * u);
         float x = x0 + 42 * u;
         if (r[i].tunic) {
@@ -2506,6 +2502,8 @@ static void play(int slot, int game_save_only)
     if (run.mode == SMZ_MODE_SMZ3 && !redux_z3_flute_cancel_fix(rom, rl, 0)) smz_rom_checksum(rom);   /* the Agahnim 2 softlock */
     else if (run.mode == SMZ_MODE_Z3 && !redux_z3_flute_cancel_fix(rom, rl, 1)) z3_rom_update_checksum(rom);
     if (slot + 1 == COOP_SLOT) {   /* ALttP: the give hook and the puppet; Super Metroid and SMZ3: the receive queue */
+        g_costate_rom = 2166136261u;
+        for (size_t i = 0; i < rl && run.mode != SMZ_MODE_Z3; i++) g_costate_rom = (g_costate_rom ^ rom[i]) * 16777619u;   /* before the names: who is in changes */
         const char *names[4] = {0};
         for (int i = 0; i < ui.race.room.n && i < 4; i++) names[i] = ui.race.room.p[i].name;
         int sm_ok = run.mode == SMZ_MODE_SM && !(smz3_mode_flags(run.settings) & SMZ3_MAPRANDO);
@@ -2519,8 +2517,7 @@ static void play(int slot, int game_save_only)
     smz3_set_mode(run.mode | smz3_mode_flags(run.settings));   /* the tracker reads the memory of this run's game; co-op reads it too */
     if (slot + 1 == COOP_SLOT) {
         coop_begin(rom, rl, ui.race.room.code);
-        g_costate_rom = 2166136261u;
-        for (size_t i = 0; i < rl; i++) g_costate_rom = (g_costate_rom ^ rom[i]) * 16777619u;
+        for (size_t i = 0; i < rl && run.mode == SMZ_MODE_Z3; i++) g_costate_rom = (g_costate_rom ^ rom[i]) * 16777619u;
     }
     free(rom);
     if (!ok) { note("the emulator could not load the ROM"); return; }
@@ -4193,7 +4190,7 @@ static void window_main(int start_slot)
             else if (act == ACT_COOP_LOOK) {   /* the look picked in the co-op room: kept as the co-op tunic, and the room hears it */
                 char f[160], l[72];
                 settings_set_co_tunic(ui.race.tunic);
-                smz_race_quote(ui.sprites[0][ui.value[UIO_LINK]], l, sizeof l);
+                smz_race_quote(ui_coop_look(&ui), l, sizeof l);
                 snprintf(f, sizeof f, "\"link\":%s,\"tunic\":%d,\"ready\":%s", l, smz_tunic_value(ui.race.tunic), ui.race.want_ready ? "true" : "false");
                 race_send("look", f, 1);
             }

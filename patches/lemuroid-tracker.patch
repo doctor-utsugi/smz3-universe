@@ -1670,9 +1670,9 @@ index 0000000..e4673db
 +    }.getOrNull()
 +}
 +
-+/** A co-op player's Link for the tracker's RUN tab, in their tunic colour (0: the sprite's own); null when missing. */
-+fun coopLinkBitmap(context: Context, link: String, tunic: Int): android.graphics.Bitmap? =
-+    preview(if (tunic != 0) "link/$link#%04x".format(tunic) else "link/$link", context)?.asAndroidBitmap()
++/** A co-op player's look for the tracker's RUN tab: the preview key [CoopRow.link] carries; null when missing. */
++fun coopLinkBitmap(context: Context, pic: String): android.graphics.Bitmap? =
++    preview(pic, context)?.asAndroidBitmap()
 +
 +private val plandoDir = File("/sdcard/SMZ3/plando")
 +
@@ -4952,8 +4952,8 @@ index 0000000..ecfa08b
 +    }
 +}
 +
-+/** A player of the co-op room on the RUN tab: [tunic] as smz_tunic_value has it (0: the sprite's own), [link] the sprite's
-+ * name, [zone] where they are and [x], [y] their spot on the map (NaN when unknown). */
++/** A player of the co-op room on the RUN tab: [tunic] as smz_tunic_value has it (0: the sprite's own), [link] its preview
++ * key, [zone] where they are and [x], [y] their spot on the map (NaN when unknown). */
 +class CoopRow(val seat: Int, val me: Boolean, val away: Boolean, val tunic: Int, val name: String, val link: String, val zone: String?, val x: Float, val y: Float) {
 +    companion object {
 +        fun read(discovery: Smz3Discovery): List<CoopRow> = Smz3Native.coopRows()?.mapNotNull { line ->
@@ -5352,7 +5352,7 @@ new file mode 100644
 index 0000000..65bd5b8
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Discovery.kt
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,247 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.content.Context
@@ -5542,6 +5542,9 @@ index 0000000..65bd5b8
 +
 +    /** Where a co-op partner stands, from smz_coop_where's g, w, a, x, y at [at] in [p], as smz_disc_place has it. */
 +    fun place(p: IntArray, at: Int): MapPosition? {
++        if (p[at] == 2) return smRooms[p[at + 2]]?.let { r ->
++            SM_ORIGINS.getOrNull(r.area)?.let { o -> MapPosition((o.first - 16 + 32 * (r.col + p[at + 3] / 256f)) / 2f, (o.second - 16 + 32 * (r.my + p[at + 4] / 256f)) / 2f) }
++        }
 +        if (p[at] != 1) return null
 +        val w = p[at + 1]
 +        val area = p[at + 2]
@@ -6052,7 +6055,7 @@ index 0000000..e6987d7
 +        }
 +
 +        // co-op partners on this floor, in their seat's colour with its number
-+        val p = if (Smz3Tracker.z3Alone) Smz3Native.coopPartners() else IntArray(0)
++        val p = Smz3Native.coopPartners()
 +        for (k in 0 until p.size / 7) {
 +            val pl = maps.placeWhere(p, k * 7 + 2) ?: continue
 +            if (pl.d != dn || pl.idx != idx) continue
@@ -7876,15 +7879,15 @@ index 0000000..6aae7c3
 +            return true
 +        }
 +
-+        // a long press marks the spot for the co-op partners (ALttP alone)
++        // a long press marks the spot for the co-op partners
 +        override fun onLongPress(e: MotionEvent) {
-+            if (!Smz3Tracker.z3Alone || gameShown() || panel.showsDungeon() || ((follow || following) && cave != null)) return
++            if (gameShown() || panel.showsDungeon() || ((follow || following) && cave != null)) return
 +            val inv = Matrix()
 +            if (!matrix.invert(inv)) return
 +            val p = floatArrayOf(e.x, e.y)
 +            inv.mapPoints(p)
 +            if (p[0] < 0 || p[1] < 0 || p[0] >= MAP_W || p[1] >= MAP_H) return
-+            Smz3Native.coopPing(p[0].toInt(), p[1].toInt())
++            if (!Smz3Native.coopPing(p[0].toInt(), p[1].toInt())) return
 +            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
 +            invalidate()
 +        }
@@ -8407,7 +8410,7 @@ index 0000000..6aae7c3
 +            canvas.drawCircle(pts[0], pts[1], pr, partnerFill)
 +            canvas.drawText(p.letter.toString(), pts[0], pts[1] + pr * 0.5f, partnerText)
 +        }
-+        val pings = if (Smz3Tracker.z3Alone) Smz3Native.coopPings() else IntArray(0)
++        val pings = Smz3Native.coopPings()
 +        for (k in 0 until pings.size / 4) {   // co-op marks: a pin in the seat's colour that sends out rings, fading at the end
 +            pts[0] = pings[k * 4 + 1].toFloat(); pts[1] = pings[k * 4 + 2].toFloat()
 +            matrix.mapPoints(pts)
@@ -8783,10 +8786,10 @@ index 0000000..cbd65f6
 +    @JvmStatic external fun coopPollDone(answer: String)
 +    /** The newest "Name found X" not shown yet, null when none; a found item's picture (smz3/items, with spaces) and a tab first. */
 +    @JvmStatic external fun coopNotice(): String?
-+    /** The co-op partners in the game (ALttP alone): seat, its number's character, then smz_coop_where's five, for each. */
++    /** The co-op partners in the game: seat, its number's character, then smz_coop_where's five, for each. */
 +    @JvmStatic external fun coopPartners(): IntArray
 +    /** Co-op marks on the tracker map: send one (half-size map pixels), and the ones to show (seat, x, y, age ms each). */
-+    @JvmStatic external fun coopPing(x: Int, y: Int)
++    @JvmStatic external fun coopPing(x: Int, y: Int): Boolean
 +    @JvmStatic external fun coopPings(): IntArray
 +    /** ALttP caves on the map (core/ui/smz3_cave.h): the room Link is in, drawn from the work and video RAM, then his cave. */
 +    @JvmStatic external fun caveCapture(wram: ByteArray, vram: ByteArray)
@@ -9377,7 +9380,7 @@ index 0000000..0e7cd5e
 +            }
 +            row.addView(ImageView(context).apply {
 +                scaleType = ImageView.ScaleType.FIT_CENTER
-+                val bmp = com.swordfish.lemuroid.app.mobile.feature.runs.coopLinkBitmap(context, r.link, r.tunic)
++                val bmp = com.swordfish.lemuroid.app.mobile.feature.runs.coopLinkBitmap(context, r.link)
 +                setImageDrawable(bmp?.let { android.graphics.drawable.BitmapDrawable(context.resources, it).apply { setFilterBitmap(false) } })
 +            }, LinearLayout.LayoutParams(dp(22), dp(28)))
 +            if (r.tunic != 0) {
@@ -10133,7 +10136,7 @@ index 0000000..0e7cd5e
 +        spinRow("Show my name to partners", { if (look.flag(context, "label")) "On" else "Off" }) { look.setFlag(context, "label", !look.flag(context, "label")) }
 +        spinRow("Partner names", { if (look.flag(context, "names")) "Shown" else "Hidden" }) { look.setFlag(context, "names", !look.flag(context, "names")) }
 +        spinRow("Partner sounds", { if (look.flag(context, "sounds")) "On" else "Off" }) { look.setFlag(context, "sounds", !look.flag(context, "sounds")) }
-+        column.addView(label(12f, Role.DIM).apply { text = "Your tunic as your partners see it in a co-op run of A Link to the Past."; setPadding(0, dp(6), 0, 0) })
++        column.addView(label(12f, Role.DIM).apply { text = "Your Link's tunic as your partners see it in a co-op run."; setPadding(0, dp(6), 0, 0) })
 +        column.addView(label(13f, Role.DIM).apply { text = "DAILY CHALLENGE  (the strip over the tabs)"; setPadding(0, dp(18), 0, 0) })
 +        val daily = com.swordfish.lemuroid.app.mobile.feature.runs.DailyChallenge
 +        daily.SHOW_TITLES.forEachIndexed { i, title ->

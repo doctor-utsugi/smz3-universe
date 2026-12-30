@@ -263,7 +263,7 @@ void map_legend(SDL_Renderer *r, float x, float y, float h, int dungeon, int log
 static SmzCave cave;
 static int cave_ready;
 
-int map_can_ping(void) { return coop_on() && smz3_z3_alone() && !map_game_on(); }
+int map_can_ping(void) { return coop_on() && !map_game_on(); }
 void map_ping(const MapView *v) { if (map_can_ping()) coop_ping((int)v->cx, (int)v->cy); }
 
 void map_cave_tick(void)
@@ -320,7 +320,7 @@ static int cave_draw(SDL_Renderer *r, SDL_Rect area, const uint8_t *wram, size_t
     SDL_Color black = {0, 0, 0, 255}, white = {255, 255, 255, 255};
     int pseat[3], pwhere[3][5];
     char pletter[3];
-    for (int k = 0, np = smz3_z3_alone() ? coop_partners(pseat, pletter, pwhere) : 0; k < np; k++) {
+    for (int k = 0, np = coop_partners(pseat, pletter, pwhere); k < np; k++) {
         static const SDL_Color SEAT[4] = {{0x4F, 0x9D, 0xE0, 255}, {0x5C, 0xC2, 0x6B, 255}, {0xB0, 0x7C, 0xE8, 255}, {0xE8, 0x6A, 0x5A, 255}};
         int px, py, pr_room = smz_cave_where(pwhere[k], &px, &py), in = 0;
         for (int j = 0; j < n; j++) in |= cave.r[slot[j]].room == pr_room;
@@ -442,7 +442,7 @@ void map_draw(SDL_Renderer *r, MapView *v, SDL_Rect area, const SmzTracker *t, c
     }
     int pseat[3], pwhere[3][5];
     char pletter[3];
-    for (int k = 0, n = smz3_z3_alone() ? coop_partners(pseat, pletter, pwhere) : 0; k < n; k++) {   /* co-op partners: a disc with the seat's number */
+    for (int k = 0, n = coop_partners(pseat, pletter, pwhere); k < n; k++) {   /* co-op partners: a disc with the seat's number */
         static const SDL_Color SEAT[4] = {{0x4F, 0x9D, 0xE0, 255}, {0x5C, 0xC2, 0x6B, 255}, {0xB0, 0x7C, 0xE8, 255}, {0xE8, 0x6A, 0x5A, 255}};
         float x, y;
         if (!smz_disc_place(d, pwhere[k], &x, &y) || x < hx || x > he) continue;
@@ -453,7 +453,7 @@ void map_draw(SDL_Renderer *r, MapView *v, SDL_Rect area, const SmzTracker *t, c
         gfx_text(px, py - pr * 0.8f, pr * 1.6f, white, 1, s);
     }
     int gseat[4], gx[4], gy[4], gage[4];
-    for (int k = 0, n = smz3_z3_alone() ? coop_pings(gseat, gx, gy, gage) : 0; k < n; k++) {   /* co-op marks: a pin that sends out rings */
+    for (int k = 0, n = coop_pings(gseat, gx, gy, gage); k < n; k++) {   /* co-op marks: a pin that sends out rings */
         static const SDL_Color SEAT[4] = {{0x4F, 0x9D, 0xE0, 255}, {0x5C, 0xC2, 0x6B, 255}, {0xB0, 0x7C, 0xE8, 255}, {0xE8, 0x6A, 0x5A, 255}};
         float px = ox + gx[k] * z, py = oy + gy[k] * z, p = (ticks % 900) / 900.0f, pr = fminf(10, fmaxf(5, 4 + 2 * z));
         SDL_Color c = SEAT[gseat[k] & 3], ring = c;

@@ -98,15 +98,28 @@ static int queued(const SmzCoop *c, int id, int wptr)
     return 0;
 }
 
-static void push(SmzCoop *c, int kind, int a, int b)
+static int push(SmzCoop *c, int kind, int a, int b)
 {
-    if (c->nout < SMZ_COOP_OUT) c->out[c->nout++] = (SmzCoopEvent){kind, a, b, ""};
+    if (c->nout >= SMZ_COOP_OUT) return 0;
+    c->out[c->nout++] = (SmzCoopEvent){kind, a, b, ""};
+    return 1;
+}
+
+int smz_coop_sm_new_file(SmzCoop *c, const uint8_t *w, int running)
+{
+    int mode = rd16(w, 0x0998);
+    if (!running || mode != 8) { if (!running || mode < 8 || mode > 0x1A) c->fresh = 1; return 0; }
+    int was = c->fresh;
+    c->fresh = 0;
+    if (!was || rd16(w, 0x09DC) > 1 || rd16(w, 0x09DE) || rd16(w, 0x09E0)) return 0;   /* the play time of a new file: 0 */
+    if (c->sm && queue_ready(c)) { wr16(c->sram, Q_READ, 0); wr16(c->sram, Q_READ + 4, 0); }    /* the queue outlives the file: from its start */
+    return 1;
 }
 
 void smz_coop_sm_scan(SmzCoop *c, const uint8_t *w, const SmzTracker *t)
 {
     for (unsigned j = 0; j < smz3_location_count && j < SMZ_TRK_MAX_LOCS; j++)
-        if (t->cleared[j] && !c->known[j] && (smz3_locations[j].game == SMZ3_GAME_METROID || c->smz3)) { c->known[j] = 1; push(c, SMZ_COOP_LOC, (int)j, 0); }
+        if (t->cleared[j] && !c->known[j] && (smz3_locations[j].game == SMZ3_GAME_METROID || c->smz3)) c->known[j] = (uint8_t)push(c, SMZ_COOP_LOC, (int)j, 0);
     for (int o = 0; o < SMZ_COOP_SM_BLOCK && c->nout < SMZ_COOP_OUT - 16; o++) {
         int m = smz_coop_sm_or_mask(o);
         if (!m) continue;
@@ -166,6 +179,8 @@ void smz_coop_sm_apply(SmzCoop *c, uint8_t *w)
 
 void smz_coop_sm_where(const uint8_t *w, int out[5])
 {
+    int mode = rd16(w, 0x0998);
+    if (mode < 7 || mode > 0x1A) return;   /* title, file select, intro, credits: nowhere yet */
     out[0] = 2;
     out[1] = w[0x079F];
     out[2] = rd16(w, 0x079B);

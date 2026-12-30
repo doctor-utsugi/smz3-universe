@@ -1,0 +1,114 @@
+# S5: co-op in Super Metroid and SMZ3, with partners on screen and shared enemy deaths
+
+Follows [PLAN_COOP.md](../PLAN_COOP.md), [S4_SM_SHARING.md](S4_SM_SHARING.md) (progress sharing, built and switched off)
+and [PLAN_COOP_OVERLAY.md](../PLAN_COOP_OVERLAY.md) (partners drawn by the app, A Link to the Past alone).
+
+## What changes
+
+1. Co-op rooms are offered in Super Metroid and SMZ3 too, with the plain settings of each game. Not in Map Rando.
+2. In Super Metroid the partners' Samus shows in the same room: body, suit colours, shots, name.
+3. In SMZ3 a partner shows when both are in the same game and place: Link in ALttP, Samus in Super Metroid.
+4. An enemy a player kills dies in the games of the partners in the same room or area, in the three modes.
+
+One shared module does 2-4: `core/coop/smz3_coop_live.c`. The hosts call it after each frame, hand it the messages that
+come in, send the ones it has ready, and draw the pieces it returns with the code they already have. No ROM code.
+
+## Can an enemy killed by one player die for the others?
+
+Yes, in both games, and without imitating the death: the game is asked to run its own.
+
+Both games load a room's enemies from a list in the ROM, so an enemy has the same identity in every player's game:
+
+| | Identity | Killed when |
+|---|---|---|
+| ALttP indoors | room `$A0` + list index `$0BC0+k` | bit in `$7FDF80 + 2 * room`, or the state change below |
+| ALttP outdoors | area `$8A` + block word `$0BC0+2k`, and which of the 3 lists `$7EF3C5` picks | state `$0DD0+k` goes from 8-11 to 1, 2, 3, 5, 6 or 7 (an enemy that scrolls away goes to 0) |
+| Super Metroid | room `$079B`, enemy list `$07CF`, slot | the slot's id `$0F78+s` goes to 0 and the kill count `$0E50` rises |
+
+Asking the game for the death (tried in the emulator on 2026-12-30, indoors, outdoors and in the Parlor, one enemy off
+screen):
+
+- ALttP: `$0CE2+k = $FA` (pending damage) and `$0EF0+k = $18`. The game's own damage routine kills it two or three frames
+  later: poof, prize, key, special deaths, kill-room doors.
+- Super Metroid: `$0F8A+s = 0`, `$0FA0+s = 0`, `$0F9C+s = 1`, `$0F88+s |= 1`, and `$0F86+s |= $0800` in case it is off
+  screen. The next frame runs `$A0:A3AF`: explosion, sound, drop, and the kill count grey doors read.
+
+Each player gets the drop of the death in their own game.
+
+Not shared: bosses and their parts, NPCs, objects, traps, enemies made of several slots, and Super Metroid's respawning
+enemies (property `$4000`), elevators, Rippers and Firefleas (their death darkens the room). ALttP goes by a list of enemy types allowed; Super Metroid by a list of ids refused, plus the
+header's part count (`+$14` above 1). Rooms with Share progress off (race mode) do not share deaths.
+
+The message carries the state, not the event: the list of dead enemies of the sender's room, sent when it changes and
+every 500 ms while there are any. A lost message or a partner who walks in later needs nothing more. An enemy stays dead
+while anyone stays in the room. The death is asked for again until the slot empties.
+The list is dropped at a death, a load or the title, where the player's own enemies come back.
+
+## Samus
+
+What the emulator shows at the end of a frame (measured in both ROMs, standing, running, spinning, in the air):
+
+- Her pieces are the OAM entries (`$0370`, high bits `$0570`) with tile below `$20`, first name table and palette 4.
+- Her tiles come from the two DMA entries `$92:($071F)` and `$92:($0721)`: source (3 bytes) and two sizes, for VRAM
+  `$6000`/`$6100` and `$6080`/`$6180`. Rebuilding them from the ROM gives VRAM's bytes exactly.
+- Her colours are `$7EC180`, 16 words: suit, charge and damage flashes included.
+- Shots: `$0C18+2i` type, `$0B64+2i`/`$0B78+2i` position, `$0CB8+2i` spritemap in bank `$93`; tiles are in VRAM.
+
+So a pose is position, room, two sources and at most 25 entries. Sprite packs change pixels and never addresses, in both
+ROMs. Skins: the pose carries a hash of the sender's Samus tiles. When it is the receiver's own, tiles come from the
+receiver's ROM. If not, the receiver asks for the tiles it lacks and keeps them. A pose is drawn whole or not at all: while
+one lacks tiles, her last whole pose shows, and before the first one, the receiver's own Samus in her own colours.
+
+Left out: the open arm cannon's tip, grapple beam, power bomb blast.
+
+## Messages (after kinds 1-5 of smz3_coop_pose.h)
+
+| Kind | Content | When |
+|---|---|---|
+| 6 dead enemies | game, place, list, count, up to 56 words | on change, and every 500 ms while not empty |
+| 7 Samus | x, y, room, shown, skin hash, the two sources with their sizes, entries of 4 bytes | every 50 ms |
+| 8 colours | 16 words | on change (at most every 50 ms) and every second |
+| 9 shots | room, count, up to 10 of x, y, spritemap | every 50 ms while any, one empty after |
+| 10 tiles wanted | seat, up to 39 sources | at most every 100 ms while some are missing |
+| 11 tiles | up to 3 of source + 32 bytes | answering kind 10, while the sender's last second leaves room |
+
+All fit the relay's 124 bytes. The relay drops what passes 120 messages a second, so every message out is counted and the
+tiles only go while the count is low (`SMZ_TILES_HZ`). ALttP alone answers no kind 10. Apps without this code ignore kinds above 5, so ALttP rooms with older apps go on as today and
+`versions.js` does not change.
+
+In SMZ3 the Link pose (kind 1) goes out while ALttP runs and the Samus one while Super Metroid runs; each side draws only
+the partners in the game it is running. The Link block upload works in SMZ3 as in ALttP: the combo ROM holds the same
+bytes at `0x408000 + bank * 0x10000`.
+
+Not in SMZ3's ALttP half: what partners throw, their sounds, cut bushes and torches, heads on the game's world map. Those
+need the ALttP-alone ROM hooks.
+
+## Progress
+
+S4's sharing, now switched on, with two additions:
+
+- A run closed and opened again goes on from its saved state in the three games.
+- A new file started in the same room gets everything found so far again (`smz_coop_new_file`), and does not take the
+  room's small keys away. It is told by the title or file select, then a play time of 0.
+
+The room shows Your Link, Your Samus and Tunic, those the game has. Partners and pings show on the tracker's map in the
+three games.
+
+## Hosts
+
+PC and browser (`pc_coop.c`), Android (`smz3_jni.c`), 3DS (`source/smz3coop.cpp` in the patch): four calls each. The 3DS
+reads Samus from its copy of the work RAM at V-blank, as it does Link. Menu: the Co-op row in the three games; the room
+shows the game's own sprite, and the tunic row only where there is a Link. Server: `GAMES` takes the three.
+
+## Checks
+
+Two clients through a real server: progress in both new modes, partner on screen, enemy killed by the partner, late
+arrival, several places (Crateria, Brinstar, Norfair, Maridia; dungeon, overworld, dark world), a room with grey doors, a
+sprite pack, changing game in SMZ3, race mode, and ALttP alone as before. Then the apps themselves: two PC windows in each
+game, and one SMZ3 room with PC, Android and 3DS (both emulated).
+
+## Known gaps
+
+- A player who joins late dismisses one message box per item already found, in Super Metroid.
+- In SMZ3, caves show as "Inside" in the partners' rows.
+- Killing the enemy a partner hangs from with the grapple beam is not checked.

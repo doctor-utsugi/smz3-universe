@@ -6,7 +6,7 @@
 
 static int rd16(const uint8_t *w, int a) { return w[a] | w[a + 1] << 8; }
 
-static const uint32_t SEAT_RGB[4] = {0x4F9DE0, 0x5CC26B, 0xB07CE8, 0xE86A5A};   /* the tracker map's seat colours */
+const uint32_t SMZ_SEAT_RGB[4] = {0x4F9DE0, 0x5CC26B, 0xB07CE8, 0xE86A5A};   /* the tracker map's seat colours */
 
 #define LINK_SHEET 0x80000   /* ALttP alone (LoROM): Link's sheet, palettes and gloves (core/ui/smz3_z3.c) */
 #define LINK_PAL 0xDD308
@@ -14,6 +14,12 @@ static const uint32_t SEAT_RGB[4] = {0x4F9DE0, 0x5CC26B, 0xB07CE8, 0xE86A5A};   
 #define SWORD_PAL 0xDD630    /* kPalette_Sword ($1B:D630): 3 colours a sword; kPalette_Shield ($1B:D648): 4 a shield */
 #define SHIELD_PAL 0xDD648
 #define SHEET_PTRS 0x4FF3    /* the sprite sheets' long addresses: bank bytes, high bytes 0xDF later, low bytes 0x1BE later */
+
+/* Where an ALttP alone (LoROM) offset is in this ROM: SMZ3 keeps ALttP's banks at 0x400000, each in its upper half. */
+static size_t z3_at(size_t rom_len, size_t pc)
+{
+    return rom_len > 0x500000 ? 0x408000 + ((pc >> 15) << 16) + (pc & 0x7FFF) : pc;
+}
 
 void smz_draw_reset(SmzDraw *d)
 {
@@ -37,9 +43,9 @@ int smz_draw_my_block_b64(const uint8_t *rom, size_t rom_len, char *out, size_t 
 {
     if (rom_len < 0x100000 || cap < SMZ_LINK_B64 + 1) return 0;
     static uint8_t b[SMZ_LINK_BLOCK];
-    memcpy(b, rom + LINK_SHEET, 0x7000);
-    memcpy(b + 0x7000, rom + LINK_PAL, 120);
-    memcpy(b + 0x7000 + 120, rom + LINK_GLOVES, 4);
+    memcpy(b, rom + z3_at(rom_len, LINK_SHEET), 0x7000);
+    memcpy(b + 0x7000, rom + z3_at(rom_len, LINK_PAL), 120);
+    memcpy(b + 0x7000 + 120, rom + z3_at(rom_len, LINK_GLOVES), 4);
     int n = 0;
     for (int i = 0; i < SMZ_LINK_BLOCK; i += 3) {
         uint32_t v = (uint32_t)b[i] << 16 | (i + 1 < SMZ_LINK_BLOCK ? b[i + 1] << 8 : 0) | (i + 2 < SMZ_LINK_BLOCK ? b[i + 2] : 0);
@@ -105,10 +111,14 @@ static void expand_3to4_high(uint8_t *dst, const uint8_t *buf, int src, int num)
 
 static int sheet(const uint8_t *rom, size_t len, int n, uint8_t *out)
 {
-    size_t t = SHEET_PTRS + (rom[0x7FD9] == 0 ? 0x40 : 0) + (size_t)n;   /* 0x7FD9 (region) is 0 on the Japanese ROM */
+    size_t t = z3_at(len, SHEET_PTRS) + (rom[z3_at(len, 0x7FD9)] == 0 ? 0x40 : 0) + (size_t)n;   /* 0x7FD9 (region) is 0 on the Japanese ROM */
     if (t + 0x1BE >= len) return 0;
     int ea = rom[t] << 16 | rom[t + 0xDF] << 8 | rom[t + 0x1BE];
     memset(out, 0, 0x600);
+    if (len > 0x500000) {   /* SMZ3: the decompressor reads LoROM addresses, so it gets the bank as if it were the first */
+        size_t bank = 0x408000 + ((size_t)(ea >> 16 & 0x3F) << 16);
+        return bank + 0x8000 <= len && smz_z3_decompress(rom + bank, 0x8000, ea & 0xFFFF, out, 0x600) > 0;
+    }
     return smz_z3_decompress(rom, len, ea, out, 0x600) > 0;
 }
 
@@ -157,7 +167,7 @@ static const uint8_t *tile_of(const SmzDraw *d, int s, const uint8_t *p, int ch,
     return vram ? vram_tile(vram, nt, ch) : NULL;
 }
 
-static uint32_t argb(int bgr)
+uint32_t smz_draw_argb(int bgr)
 {
     int r = bgr & 31, g = bgr >> 5 & 31, b = bgr >> 10 & 31;
     return 0xFF000000u | (uint32_t)(r << 3 | r >> 2) << 16 | (uint32_t)(g << 3 | g >> 2) << 8 | (uint32_t)(b << 3 | b >> 2);
@@ -180,7 +190,7 @@ static void link_palette(const SmzDraw *d, int s, const uint8_t *p, int tunic, u
 void smz_tunic_wram(SmzDraw *d, uint8_t *wram, size_t len, const uint8_t *rom, size_t rom_len, int tunic)
 {
     if (len < 0xF360 || rom_len < LINK_PAL + 120 || wram[0x56]) return;   /* not as the bunny: its own palette */
-    const uint8_t *pal = rom + LINK_PAL;
+    const uint8_t *pal = rom + z3_at(rom_len, LINK_PAL);
     int mail = wram[0xF35B] > 2 ? 0 : wram[0xF35B];
     uint16_t orig[16], want[16], was[16];
     for (int i = 0; i < 15; i++) orig[i + 1] = (uint16_t)rd16(pal, mail * 30 + i * 2);
@@ -211,12 +221,12 @@ static void gear_palette(const uint8_t *rom, size_t len, const uint8_t *p, const
     sw = sw && sw != 255 && sw <= 4 ? sw - 1 : 0;
     sh = sh && sh <= 3 ? sh - 1 : 0;
     if (len < 0xDD660) return;
-    for (int i = 0; i < 3; i++) out[9 + i] = (uint16_t)rd16(rom, SWORD_PAL + sw * 6 + i * 2);
-    for (int i = 0; i < 4; i++) out[12 + i] = (uint16_t)rd16(rom, SHIELD_PAL + sh * 8 + i * 2);
+    for (int i = 0; i < 3; i++) out[9 + i] = (uint16_t)rd16(rom, (int)z3_at(len, SWORD_PAL) + sw * 6 + i * 2);
+    for (int i = 0; i < 4; i++) out[12 + i] = (uint16_t)rd16(rom, (int)z3_at(len, SHIELD_PAL) + sh * 8 + i * 2);
 }
 
 /* Decodes one 8x8 tile into the piece at (ox, oy), flipped as asked. */
-static void put_tile(SmzPiece *pc, int ox, int oy, const uint8_t *t, const uint16_t pal[16], int hf, int vf, int size)
+void smz_draw_tile(SmzPiece *pc, int ox, int oy, const uint8_t *t, const uint16_t pal[16], int hf, int vf, int size)
 {
     if (!t) return;
     for (int y = 0; y < 8; y++)
@@ -226,12 +236,12 @@ static void put_tile(SmzPiece *pc, int ox, int oy, const uint8_t *t, const uint1
             int px = ox + x, py = oy + y;
             if (hf) px = size - 1 - px;
             if (vf) py = size - 1 - py;
-            pc->px[py * 16 + px] = argb(pal[v]);
+            pc->px[py * 16 + px] = smz_draw_argb(pal[v]);
         }
 }
 
 /* ---- names ---- */
-static int label(SmzPiece *out, int max, int cx, int y, const char *name, uint32_t rgb)
+int smz_draw_label(SmzPiece *out, int max, int cx, int y, const char *name, uint32_t rgb)
 {
     int len = 0;
     char txt[24];
@@ -319,7 +329,7 @@ static int map_names(const SmzCoop *c, const uint8_t *w, const uint8_t *rom, int
         for (int i = 0; i < placed; i++)
             if (mx - half < box[i][1] && mx + half > box[i][0] && y < box[i][2] + h && y + h > box[i][2]) { y = box[i][2] - h; i = -1; }
         box[placed][0] = mx - half; box[placed][1] = mx + half; box[placed++][2] = y;
-        made += label(out + made, max - made, mx, y, c->names[s], SEAT_RGB[s]);
+        made += smz_draw_label(out + made, max - made, mx, y, c->names[s], SMZ_SEAT_RGB[s]);
     }
     return made;
 }
@@ -329,7 +339,8 @@ int smz_draw_partners(SmzDraw *d, const SmzCoop *c, const SmzPoses *ps, const ui
                       int show_names, uint32_t now, SmzPiece *out, int max)
 {
     if (wl < 0x18000 || !rom || rom_len < 0xE0000) return 0;
-    if (w[0x10] == 0x0E && w[0x11] == 0x07 && w[0x200] == 5) return map_names(c, w, rom, show_names, out, max);
+    if (w[0x10] == 0x0E && w[0x11] == 0x07 && w[0x200] == 5)
+        return rom_len > 0x500000 ? 0 : map_names(c, w, rom, show_names, out, max);   /* SMZ3's ROM draws no partners' heads there */
     if (!d->have_cam) return 0;
     const int *cam = d->cam[back ? 1 : 0];
     int order[4], n = 0, made = 0, placed = 0, lab[4][3];   /* the names drawn: x, y, width */
@@ -363,7 +374,7 @@ int smz_draw_partners(SmzDraw *d, const SmzCoop *c, const SmzPoses *ps, const ui
             int hf = attr & 0x40, vf = attr & 0x80, nt = attr & 1;
             for (int ty = 0; ty < size / 8; ty++)
                 for (int tx = 0; tx < size / 8; tx++)
-                    put_tile(pc, tx * 8, ty * 8, tile_of(d, s, p, (ch + tx + ty * 16) & 0xFF, nt, w, vram), use, hf, vf, size);
+                    smz_draw_tile(pc, tx * 8, ty * 8, tile_of(d, s, p, (ch + tx + ty * 16) & 0xFF, nt, w, vram), use, hf, vf, size);
             if (ey < top) top = ey;
         }
         const uint8_t *ob = ps->objs[s];   /* the partner's objects, from this player's own sheets and colours */
@@ -384,7 +395,7 @@ int smz_draw_partners(SmzDraw *d, const SmzCoop *c, const SmzPoses *ps, const ui
                 int nt = attr & 1;
                 for (int ty = 0; ty < size / 8; ty++)
                     for (int tx = 0; tx < size / 8; tx++)
-                        put_tile(pc, tx * 8, ty * 8, vram_tile(vram, nt, (ch + tx + ty * 16) & 0xFF), opal, attr & 0x40, attr & 0x80, size);
+                        smz_draw_tile(pc, tx * 8, ty * 8, vram_tile(vram, nt, (ch + tx + ty * 16) & 0xFF), opal, attr & 0x40, attr & 0x80, size);
             }
         }
         if (show_names && c->label[s] && c->names[s][0] && top < 999 && made < max) {
@@ -393,7 +404,7 @@ int smz_draw_partners(SmzDraw *d, const SmzCoop *c, const SmzPoses *ps, const ui
             for (int i = 0; i < placed; i++)   /* partners side by side: the later name goes over the one it would cover */
                 if (lx < lab[i][0] + lab[i][2] && lab[i][0] < lx + lw && ly < lab[i][1] + lh && lab[i][1] < ly + lh) { ly = lab[i][1] - lh - 1; i = -1; }
             lab[placed][0] = lx; lab[placed][1] = ly; lab[placed++][2] = lw;
-            made += label(out + made, max - made, sx + 8, ly, c->names[s], SEAT_RGB[s]);
+            made += smz_draw_label(out + made, max - made, sx + 8, ly, c->names[s], SMZ_SEAT_RGB[s]);
         }
     }
     return made;

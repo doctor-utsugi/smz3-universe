@@ -1886,6 +1886,7 @@ JNIEXPORT jstring JNICALL NATIVE(routeRooms)(JNIEnv *env, jclass cls)
 #include "smz3_coop.h"
 #include "smz3_coop_pose.h"
 #include "smz3_coop_draw.h"
+#include "smz3_coop_live.h"
 #include "smz3_ws.h"
 #include "sm_patch.h"
 
@@ -1901,6 +1902,7 @@ static uint8_t g_pose_mine[SMZ_POSE_MAX], g_objs_mine[SMZ_FAST_MAX], g_sfx_mine[
 static int g_pose_len, g_objs_len, g_sfx_len, g_cells_len, g_torch_len;   /* sounds, cells and torches wait for the channel's next send */
 static SmzPoses g_poses;
 static SmzDraw g_draw;                      /* the partners drawn over the picture (smz3_coop_draw.h) */
+static SmzLive g_live;                      /* Super Metroid, SMZ3 and the shared enemies (smz3_coop_live.h) */
 static SmzPiece g_pieces[SMZ_PIECES];
 static size_t g_co_rom_len;
 static int g_show_names = 1, g_look_tunic, g_look_label = 1, g_look_sounds = 1;
@@ -1926,6 +1928,11 @@ static void coop_hook(uint8_t *wram, size_t wl, uint8_t *sram, size_t sl)
         smz_coop_frame(&g_co, wram, wl, &g_co_trk);
         smz_coop_where(wram, wl, g_co_where);
         g_co_state_ok = smz_coop_state_ok(&g_co, wram, wl);
+        smz_live_frame(&g_live, &g_co, wram, wram, wl, sram, sl, smz3_ws_ms());
+        if (!smz3_z3_alone() && g_live.game == 1) {   /* SMZ3 in ALttP: Link alone, its ROM has no co-op code */
+            smz_draw_frame_end(&g_draw, wram, wl);
+            smz_tunic_wram(&g_draw, wram, wl, g_co_rom, g_co_rom_len, g_look_tunic);
+        }
         if (smz3_z3_alone()) {   /* ALttP alone only: SMZ3's ROM has no co-op code, and $7F is SM's while it runs */
             int n = smz_pose_mine(wram, wl, g_pose_mine);
             if (n) g_pose_len = n;
@@ -1987,8 +1994,15 @@ static void *fast_loop(void *arg)
             int n;
             while ((n = smz3_ws_poll(ws, in, sizeof in)) > 0) {
                 pthread_mutex_lock(&g_co_lock);
-                smz_fast_in(&g_poses, in, n, now);
+                if (!smz_live_in(&g_live, &g_co, in, n, now)) smz_fast_in(&g_poses, in, n, now);
                 pthread_mutex_unlock(&g_co_lock);
+            }
+            uint8_t lm[SMZ_FAST_MAX];
+            for (int ln = 1; n >= 0 && ln > 0;) {
+                pthread_mutex_lock(&g_co_lock);
+                ln = smz_live_out(&g_live, &g_co, lm, now);
+                pthread_mutex_unlock(&g_co_lock);
+                if (ln > 0 && smz3_ws_send(ws, lm, (size_t)ln) < 0) n = -1;
             }
             int due = mlen > 0 && now - sent >= SMZ_POSE_MS, some = olen > SMZ_OBJS_ENTRIES;
             int send_objs = due && olen > 0 && (some || objs_had);
@@ -2022,13 +2036,14 @@ JNIEXPORT jboolean JNICALL NATIVE(coopBegin)(JNIEnv *env, jclass cls, jbyteArray
     g_co_state_ok = 0;
     smz_coop_reset(&g_co, -1, 1, g_co_rom, g_co_rom ? (size_t)n : 0);   /* the seat and the room's rupee rule come with the first poll */
     g_co_rom_len = g_co_rom ? (size_t)n : 0;
+    smz_live_reset(&g_live, g_co_rom, g_co_rom_len);
     g_co.my_tunic = g_look_tunic; g_co.my_label = g_look_label;
     g_co.on = g_co_rom != NULL;
     memset(&g_co_trk, 0, sizeof g_co_trk);
     smz_pose_reset(&g_poses);
     g_poses.sfx_off = !g_look_sounds;
     smz_draw_reset(&g_draw);
-    g_pose_len = 0;
+    g_pose_len = g_objs_len = g_sfx_len = g_cells_len = g_torch_len = 0;
     g_co_shown = 0;
     memset(g_co_where, 0, sizeof g_co_where);
     int ok = g_co.on;
@@ -2065,6 +2080,7 @@ JNIEXPORT void JNICALL NATIVE(coopEnd)(JNIEnv *env, jclass cls)
     g_co.on = 0;
     g_co.rom = NULL;
     g_co_token[0] = 0;
+    smz_live_end(&g_live);
     free(g_co_rom);
     g_co_rom = NULL;
     g_co_rom_len = 0;
@@ -2084,9 +2100,9 @@ static const void *coop_video(const void *data, unsigned w, unsigned h, size_t p
     static size_t copy_cap;
     if (!data || !wram || w < 256 || h < 224 || (fmt != 1 && fmt != 2)) return data;   /* RETRO_PIXEL_FORMAT_XRGB8888, RGB565 */
     pthread_mutex_lock(&g_co_lock);
-    int n = g_co.on && g_co_rom && smz3_z3_alone()
-            ? smz_draw_partners(&g_draw, &g_co, &g_poses, wram, wl, vl >= 0x10000 ? vram : NULL, cgram, g_co_rom, g_co_rom_len, 0,
-                                g_show_names, smz3_ws_ms(), g_pieces, SMZ_PIECES)
+    int n = g_co.on && g_co_rom
+            ? smz_live_partners(&g_live, &g_draw, &g_co, &g_poses, wram, wl, vl >= 0x10000 ? vram : NULL, cgram, 0, g_show_names,
+                                smz3_ws_ms(), g_pieces, SMZ_PIECES)
             : 0;
     pthread_mutex_unlock(&g_co_lock);
     if (!n) return data;
@@ -2152,7 +2168,7 @@ JNIEXPORT jstring JNICALL NATIVE(coopSpriteMine)(JNIEnv *env, jclass cls)
     if (!b64 && !(b64 = malloc(SMZ_LINK_B64 + 1))) return NULL;
     uint32_t now = smz3_ws_ms();
     pthread_mutex_lock(&g_co_lock);
-    int up = g_co.on && g_co.seat >= 0 && g_co_rom && smz3_z3_alone() && !g_co.sprite[g_co.seat][0] && (!at || now - at > 10000)
+    int up = g_co.on && g_co.seat >= 0 && g_co_rom && !smz3_sm_alone() && !g_co.sprite[g_co.seat][0] && (!at || now - at > 10000)
              && smz_draw_my_block_b64(g_co_rom, g_co_rom_len, b64, SMZ_LINK_B64 + 1);
     pthread_mutex_unlock(&g_co_lock);
     if (!up) return NULL;
@@ -2166,7 +2182,7 @@ JNIEXPORT jint JNICALL NATIVE(coopSpritesWanted)(JNIEnv *env, jclass cls)
     static uint32_t at[4];
     uint32_t now = smz3_ws_ms();
     pthread_mutex_lock(&g_co_lock);
-    int want = g_co.on && smz3_z3_alone() ? smz_draw_wanted(&g_draw, &g_co) : 0;
+    int want = g_co.on && !smz3_sm_alone() ? smz_draw_wanted(&g_draw, &g_co) : 0;
     pthread_mutex_unlock(&g_co_lock);
     for (int s = 0; s < 4; s++)
         if (want >> s & 1) { if (at[s] && now - at[s] < 5000) want &= ~(1 << s); else at[s] = now; }
@@ -2236,18 +2252,18 @@ JNIEXPORT jstring JNICALL NATIVE(coopNotice)(JNIEnv *env, jclass cls)
     return fresh ? (*env)->NewStringUTF(env, t) : NULL;
 }
 
-/* A co-op mark on the tracker map (half-size map pixels), at most one a second */
-JNIEXPORT void JNICALL NATIVE(coopPing)(JNIEnv *env, jclass cls, jint x, jint y)
+/* A co-op mark on the tracker map (half-size map pixels), at most one a second; false when no co-op run is on */
+JNIEXPORT jboolean JNICALL NATIVE(coopPing)(JNIEnv *env, jclass cls, jint x, jint y)
 {
     static long long last;
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     long long now = ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
-    if (last && now - last < 1000) return;
-    last = now;
     pthread_mutex_lock(&g_co_lock);
-    if (g_co.on && smz3_z3_alone()) smz_coop_ping(&g_co, x, y);
+    int on = g_co.on;
+    if (on && (!last || now - last >= 1000)) { last = now; smz_coop_ping(&g_co, x, y); }
     pthread_mutex_unlock(&g_co_lock);
+    return on ? JNI_TRUE : JNI_FALSE;
 }
 
 /* The marks shown now, each seat's last for 10 s after it came: seat, x, y and age in ms, four a mark */
@@ -2273,14 +2289,14 @@ JNIEXPORT jintArray JNICALL NATIVE(coopPings)(JNIEnv *env, jclass cls)
     return a;
 }
 
-/* The partners for the tracker map (ALttP alone): seat, its number's character (as over the partner in the game), then the
+/* The partners for the tracker map: seat, its number's character (as over the partner in the game), then the
  * seat's smz_coop_where, seven a partner */
 JNIEXPORT jintArray JNICALL NATIVE(coopPartners)(JNIEnv *env, jclass cls)
 {
     jint out[21];
     int n = 0;
     pthread_mutex_lock(&g_co_lock);
-    for (int s = 0; g_co.on && smz3_z3_alone() && s < 4 && n < 21; s++) {
+    for (int s = 0; g_co.on && s < 4 && n < 21; s++) {
         if (s == g_co.seat || !g_co.where_on[s]) continue;
         out[n++] = s;
         out[n++] = '1' + s;
@@ -2292,18 +2308,19 @@ JNIEXPORT jintArray JNICALL NATIVE(coopPartners)(JNIEnv *env, jclass cls)
     return a;
 }
 
-/* The RUN tab's co-op rows (smz_coop_rows), one a seat in the room: "seat\tme\taway\ttunic\tname\tlink\tzone\tg\tw\ta\tx\ty",
- * link the sprite's name, then smz_coop_where's five numbers for the map (all 0 when unknown); null when no co-op */
+/* The RUN tab's co-op rows (smz_coop_rows), one a seat in the room: "seat\tme\taway\ttunic\tname\tpic\tzone\tg\tw\ta\tx\ty",
+ * pic the sprite's preview key (ui_coop_pic), then smz_coop_where's five numbers for the map (all 0 when unknown); null when no co-op */
 JNIEXPORT jobjectArray JNICALL NATIVE(coopRows)(JNIEnv *env, jclass cls)
 {
     SmzCoopRow r[4];
-    char rows[4][200];
+    char rows[4][240], pic[64];
     pthread_mutex_lock(&g_co_lock);
     int n = smz_coop_rows(&g_co, g_co_where, &g_poses, r);
     for (int i = 0; i < n; i++) {
         const int *w = r[i].me ? g_co_where : g_co.where_on[r[i].seat] ? g_co.where[r[i].seat] : (const int[5]){0};
+        ui_coop_pic(&g_ui, r[i].name, r[i].me, r[i].tunic, pic, sizeof pic);
         snprintf(rows[i], sizeof rows[i], "%d\t%d\t%d\t%d\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d", r[i].seat, r[i].me, r[i].away, r[i].tunic,
-                 r[i].name, ui_coop_link(&g_ui, r[i].name, r[i].me), r[i].zone, w[0], w[1], w[2], w[3], w[4]);
+                 r[i].name, pic, r[i].zone, w[0], w[1], w[2], w[3], w[4]);
     }
     pthread_mutex_unlock(&g_co_lock);
     if (!n) return NULL;
@@ -2372,7 +2389,7 @@ JNIEXPORT void JNICALL NATIVE(uiCoopTunic)(JNIEnv *env, jclass cls, jint tunic) 
 JNIEXPORT jstring JNICALL NATIVE(uiCoopLook)(JNIEnv *env, jclass cls)
 {
     char l[72], out[200];
-    smz_race_quote(g_ui.sprites[0][g_ui.value[UIO_LINK]], l, sizeof l);
+    smz_race_quote(ui_coop_look(&g_ui), l, sizeof l);
     snprintf(out, sizeof out, "{\"link\":%s,\"tunic\":%d,\"ready\":%s,\"index\":%d}", l, smz_tunic_value(g_ui.race.tunic),
              g_ui.race.want_ready ? "true" : "false", g_ui.race.tunic);
     return (*env)->NewStringUTF(env, out);

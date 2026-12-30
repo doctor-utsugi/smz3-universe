@@ -27,6 +27,8 @@ typedef struct {
     int smz3;                                /* SMZ3: items of both games through the combo's queue (S4 §1.2) */
     uint8_t *sram;                           /* the run's save RAM (the receive queues live there) */
     size_t sram_len;
+    int fresh;                               /* a file is being made or loaded: the next frame of play tells if it is a new one */
+    int restate;                             /* a new file was started: only the room's whole state will do */
     uint8_t sm_room[SMZ_COOP_SM_BLOCK], sm_base[SMZ_COOP_SM_BLOCK];
     uint8_t sm_locs[0x40];                   /* SMZ3: Super Metroid location bits to set ($7ED870), written while SM runs */
     const uint8_t *rom;                      /* the running ROM: the item at a partner's location is read from it */
@@ -68,8 +70,8 @@ void smz_coop_reset(SmzCoop *c, int seat, int rupees_shared, const uint8_t *rom,
 /* The room's players for the tracker's RUN tab: their online names by seat, with "you", "away" and, in A Link to the
  * Past, the tunic colour after them ("Ana (you, Red), Bob, Cid (away, Teal)"); returns how many. */
 int smz_coop_players(const SmzCoop *c, char *out, size_t cap);
-/* A player of the room as the RUN tab's co-op rows show them: tunic as smz_tunic_value has it (0 outside A Link to the
- * Past alone), zone where they are ("Kakariko", "Eastern Palace", "Link's House (inside)", "Maridia"; "" when unknown). */
+/* A player of the room as the RUN tab's co-op rows show them: tunic as smz_tunic_value has it (0 in Super Metroid
+ * alone), zone where they are ("Kakariko", "Eastern Palace", "Link's House (inside)", "Maridia"; "" when unknown). */
 typedef struct { int seat, me, away, tunic; char name[24], zone[48]; } SmzCoopRow;
 /* The room's players in seat order, this one included; my_where is this player's smz_coop_where, poses the partners'
  * latest poses (smz3_coop_pose.h: where an indoor partner went in), or NULL. Returns how many. */
@@ -86,12 +88,14 @@ void smz_coop_frame(SmzCoop *c, uint8_t *wram, size_t wram_len, const SmzTracker
  * fit. Once the poll carrying them got an answer, smz_coop_sent drops them; a failed poll sends them again. */
 int smz_coop_events_json(const SmzCoop *c, char *out, size_t cap, int *count);
 void smz_coop_sent(SmzCoop *c, int count);
+/* The player started a new file: forgets what this one had, and the next poll asks for the room's whole state. */
+void smz_coop_new_file(SmzCoop *c);
 /* Takes a poll answer: the others' events, or the room's state after a reconnect, its seq for the next esince, and the seat. */
 void smz_coop_take_json(SmzCoop *c, const char *answer);
 /* What the server needs to make this room again once it expired (/api/coop/reopen), as JSON fields without braces, for the
  * host to keep beside the run; returns their length, 0 while the room is not known yet. */
 int smz_coop_room_json(const SmzCoop *c, char *out, size_t cap);
-/* 1 when an emulator state taken after this frame can start the run again later (ALttP alone): alive, no item half given. What
+/* 1 when an emulator state taken after this frame can start the run again later: in play, alive, no item half given. What
  * the partners find after it comes with the room's state. */
 int smz_coop_state_ok(const SmzCoop *c, const uint8_t *wram, size_t wram_len);
 /* The poll's "me" field for this player's tunic and label, with a comma in front; returns its length. */

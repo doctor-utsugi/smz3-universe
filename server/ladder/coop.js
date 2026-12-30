@@ -16,7 +16,7 @@
 //                                                   is too old, {.., state} instead of events; at most EVENTS_OUT events,
 //                                                   seq then the last one's so the next poll goes on from it
 //   POST /api/coop/leave  {token}
-//   POST /api/coop/look   {token, link, tunic, ready}   the look picked in the room (link: the Link sprite's name) and whether
+//   POST /api/coop/look   {token, link, tunic, ready}   the look picked in the room (link: the sprite's name, Samus's in sm) and whether
 //                                                   the player is ready; start makes everyone in the room ready, and one who
 //                                                   joins a running room plays once ready
 //   POST /api/coop/sprite?token=   body: the player's Link block (SPRITE_LEN bytes) in base64, the one its run was built with
@@ -52,7 +52,7 @@ const LOCS = 1024, BLOCK = 0x500, SM_BLOCK = 0x150, KEY_DUNGEONS = 15;
 const AWAY_MS = 15 * 1000;
 const LISTED_MS = 2 * 60 * 1000;   // a public room nobody polled for this long leaves the list
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const GAMES = { z3: true };   // ALttP alone for now; sm and smz3 rooms work too but are not offered
+const GAMES = { z3: true, sm: true, smz3: true };
 const SPRITE_LEN = 0x7000 + 120 + 4;   // Link's sheet, 4 palettes and the gloves (core/gen/smz3_sprite.c)
 const SPRITE_B64 = Math.ceil(SPRITE_LEN / 3) * 4;
 const SHARED = new Set(['loc', 'flag', 'mflag', 'key', 'rup']);   // the events a race-mode room ('share': 'none') refuses
@@ -179,7 +179,7 @@ module.exports = function coop(ctx) {
 
   const fail = (res, code, error, more) => send(res, code, Object.assign({ error }, more));
   const validInstall = i => /^[0-9a-f-]{16,40}$/.test(String(i)) && !/^[0-]+$/.test(String(i));
-  const gameOf = v => GAMES[v] ? v : null;
+  const gameOf = v => v == null ? 'smz3' : Object.hasOwn(GAMES, v) ? v : null;   // none: SMZ3, as the clients send it
 
   function onRoom(res, token, fn) {
     const t = readToken(token);

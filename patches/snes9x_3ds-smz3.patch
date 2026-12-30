@@ -1567,7 +1567,7 @@ new file mode 100644
 index 0000000..c4e7190
 --- /dev/null
 +++ b/source/smz3coop.cpp
-@@ -0,0 +1,425 @@
+@@ -0,0 +1,439 @@
 +#include "smz3coop.h"
 +#include "smz3online.h"
 +
@@ -1581,6 +1581,7 @@ index 0000000..c4e7190
 +#include "smz3_coop.h"
 +#include "smz3_coop_pose.h"
 +#include "smz3_coop_draw.h"
++#include "smz3_coop_live.h"
 +#include "smz3_ws.h"
 +#include "smz3_state.h"
 +}
@@ -1607,6 +1608,7 @@ index 0000000..c4e7190
 +static volatile bool fastRun;
 +
 +static SmzDraw draw;
++static SmzLive live;   // Super Metroid, SMZ3 and the shared enemies (smz3_coop_live.h)
 +static SmzPiece pieces[SMZ_PIECES];
 +static const uint8_t *coRom;
 +static size_t coRomLen;
@@ -1664,7 +1666,12 @@ index 0000000..c4e7190
 +        }
 +        if (ws) {
 +            int n;
-+            while ((n = smz3_ws_poll(ws, in, sizeof in)) > 0) { lock(); smz_fast_in(&poses, in, n, now); unlock(); }
++            while ((n = smz3_ws_poll(ws, in, sizeof in)) > 0) { lock(); if (!smz_live_in(&live, &co, in, n, now)) smz_fast_in(&poses, in, n, now); unlock(); }
++            uint8_t lm[SMZ_FAST_MAX];
++            for (int ln = 1; n >= 0 && ln > 0;) {
++                lock(); ln = smz_live_out(&live, &co, lm, now); unlock();
++                if (ln > 0 && smz3_ws_send(ws, lm, (size_t)ln) < 0) n = -1;
++            }
 +            bool due = now - sent >= SMZ_POSE_MS && mlen > 0, some = olen > SMZ_OBJS_ENTRIES;
 +            bool sendObjs = due && olen > 0 && (some || objsHad);
 +            if (n < 0 || (due && smz3_ws_send(ws, mine, (size_t)mlen) < 0) || (sendObjs && smz3_ws_send(ws, objs, (size_t)olen) < 0) ||
@@ -1689,6 +1696,7 @@ index 0000000..c4e7190
 +    mineLen = objsLen = sfxLen = cellsLen = torchLen = 0;
 +    coRom = rom;
 +    coRomLen = rom ? len : 0;
++    smz_live_reset(&live, coRom, coRomLen);
 +    smzCoopDrawOn = false;
 +    smz_coop_reset(&co, -1, 1, rom, rom ? len : 0);   // the seat and the room's rupee rule come with the first poll
 +    co.my_tunic = lookTunic; co.my_label = lookLabel;
@@ -1710,6 +1718,7 @@ index 0000000..c4e7190
 +    co.on = 0;
 +    vbOn = vbHave = false;
 +    co.rom = NULL;
++    smz_live_end(&live);
 +    coRom = NULL;
 +    coRomLen = 0;
 +    smzCoopDrawOn = false;
@@ -1726,7 +1735,8 @@ index 0000000..c4e7190
 +{
 +    if (!vbOn || !w) return;
 +    if (!vbWram && !(vbWram = (uint8_t *)calloc(1, 0x20000))) return;
-+    memcpy(vbWram, w, 0x1000);                       // Link, the camera, the OAM buffer and its extra bits
++    memcpy(vbWram, w, 0x1000);                       // Link or Samus, the camera, the OAM buffer and its extra bits
++    memcpy(vbWram + 0xC180, w + 0xC180, 0x20);       // Samus's colours
 +    memcpy(vbWram + 0xF300, w + 0xF300, 0x100);      // the gear and the world
 +    memcpy(vbWram + 0x17A00, w + 0x17A00, 0x200);    // the objects hook's marks
 +    vbHave = true;
@@ -1741,10 +1751,14 @@ index 0000000..c4e7190
 +        smz_coop_frame(&co, wram, len, t);
 +        smz_coop_where(wram, len, coWhere);
 +        stateOk = smz_coop_state_ok(&co, wram, len);
-+        smzCoopDrawOn = smz3_z3_alone();   // ALttP alone only: SMZ3's ROM has no co-op code, and $7F is SM's while it runs
-+        vbOn = smzCoopDrawOn;
-+        const uint8_t *vb = vbHave && vbOn ? vbWram : wram;
-+        if (smzCoopDrawOn) {
++        smzCoopDrawOn = vbOn = true;
++        const uint8_t *vb = vbHave ? vbWram : wram;
++        smz_live_frame(&live, &co, wram, vb, len, co.sram, co.sram_len, smz3_ws_ms());
++        if (!smz3_z3_alone() && live.game == 1) {   // SMZ3 in ALttP: Link alone, its ROM has no co-op code
++            smz_draw_frame_end(&draw, vb, len);
++            smz_tunic_wram(&draw, wram, len, coRom, coRomLen, lookTunic);
++        }
++        if (smz3_z3_alone()) {   // ALttP alone only: SMZ3's ROM has no co-op code, and $7F is SM's while it runs
 +            int n = smz_pose_mine(vb, len, poseMine);
 +            if (n) mineLen = n;
 +            u32 now = smz3_ws_ms();
@@ -1831,7 +1845,7 @@ index 0000000..c4e7190
 +    if (last && now - last < 1000) return;
 +    last = now;
 +    lock();
-+    if (co.on && smz3_z3_alone()) smz_coop_ping(&co, x, y);
++    if (co.on) smz_coop_ping(&co, x, y);
 +    unlock();
 +}
 +
@@ -1884,7 +1898,7 @@ index 0000000..c4e7190
 +    smzRaceToken(tok, sizeof tok);
 +    u64 now = osGetTime();
 +    lock();
-+    bool on = co.on && co.seat >= 0 && tok[0] && coRom && smz3_z3_alone();
++    bool on = co.on && co.seat >= 0 && tok[0] && coRom && !smz3_sm_alone();
 +    bool up = on && !co.sprite[co.seat][0] && (!upAt || now - upAt > 10000);
 +    int want = on ? smz_draw_wanted(&draw, &co) : 0;
 +    memcpy(hash, co.sprite, sizeof hash);
@@ -1932,8 +1946,8 @@ index 0000000..c4e7190
 +void smzCoopDrawPartners(void)
 +{
 +    lock();
-+    int n = co.on && coRom && smz3_z3_alone() && Memory.RAM && Memory.VRAM
-+            ? smz_draw_partners(&draw, &co, &poses, Memory.RAM, 0x20000, Memory.VRAM, (const uint16_t *)PPU.CGDATA, coRom, coRomLen, 1,
++    int n = co.on && coRom && Memory.RAM && Memory.VRAM
++            ? smz_live_partners(&live, &draw, &co, &poses, Memory.RAM, 0x20000, Memory.VRAM, (const uint16_t *)PPU.CGDATA, 1,
 +                                showNames, smz3_ws_ms(), pieces, SMZ_PIECES)
 +            : 0;
 +    unlock();
@@ -2049,8 +2063,8 @@ index 0000000..4184fa3
 +// After each co-op poll, on the poll's thread: sends this player's Link block and fetches the partners' (smz3_coop_draw.h).
 +typedef int (*SmzCoopHttp)(const char *method, const char *path, const char *body, char *out, size_t cap);
 +void smzCoopSprites(SmzCoopHttp http);
-+// The partners drawn into the main screen (3dsimpl_gpu.cpp, after the SNES layers): only while a co-op run of
-+// A Link to the Past alone is on.
++// The partners drawn into the main screen (3dsimpl_gpu.cpp, after the SNES layers): only while a co-op run is on, in
++// any of the three games.
 +extern bool smzCoopDrawOn;
 +void smzCoopDrawPartners(void);
 +
@@ -6359,7 +6373,7 @@ index 0000000..57f066c
 +            if (act == ACT_COOP_LOOK) {   // the look picked in the co-op room: kept as the co-op tunic, and the room hears it
 +                char f[160], l[72];
 +                coopLookSet(0, ui.race.tunic);
-+                smz_race_quote(ui.sprites[0][ui.value[UIO_LINK]], l, sizeof l);
++                smz_race_quote(ui_coop_look(&ui), l, sizeof l);
 +                snprintf(f, sizeof f, "\"link\":%s,\"tunic\":%d,\"ready\":%s", l, smz_tunic_value(ui.race.tunic), ui.race.want_ready ? "true" : "false");
 +                smzRaceSend("look", f, true);
 +            }
@@ -7342,7 +7356,7 @@ index 0000000..57f066c
 +        }
 +    }
 +    int pseat[3], pwhere[3][5];
-+    for (int k = 0, np = smz3_z3_alone() ? smzCoopPartners(pseat, pwhere) : 0; k < np; k++) {
++    for (int k = 0, np = smzCoopPartners(pseat, pwhere); k < np; k++) {
 +        int px, py, pr = smz_cave_where(pwhere[k], &px, &py), in = 0;
 +        for (int j = 0; j < n; j++) in |= cave->r[slot[j]].room == pr;
 +        if (pr < 0 || !in) continue;
@@ -8471,7 +8485,7 @@ index 0000000..57f066c
 +        dot(x, y, fmaxf(1.6f, scale * 1.3f), 0xFFFFFF);
 +    }
 +    int pseat[3], pwhere[3][5];
-+    for (int k = 0, n = smz3_z3_alone() ? smzCoopPartners(pseat, pwhere) : 0; k < n; k++) {   // co-op partners on this floor
++    for (int k = 0, n = smzCoopPartners(pseat, pwhere); k < n; k++) {   // co-op partners on this floor
 +        DungeonLive pl;
 +        if (!dungeonPlaceWhere(pwhere[k], &pl) || pl.d != d || pl.idx != idx) continue;
 +        float x = left + ((pl.cell % 5 - x0) * SMZ_DM_ROOM + pl.lx + 0.5f) * scale, y = top + ((pl.cell / 5 - y0) * SMZ_DM_ROOM + pl.ly + 0.5f) * scale;
@@ -8695,9 +8709,9 @@ index 0000000..57f066c
 +    for (int i = 0; i < n; i++, y += 17) {
 +        if (r[i].me) fill(x - 1, y - 1, x + cw + 1, y + 16, theme.accent);
 +        fill(x, y, x + cw, y + 15, theme.panel);
-+        const char *link = gMenuUi ? ui_coop_link(gMenuUi, r[i].name, r[i].me) : "Original";
-+        if (r[i].tunic) snprintf(key, sizeof key, "link/%s#%04x", link, r[i].tunic);
-+        else snprintf(key, sizeof key, "link/%s", link);
++        // their Link in their tunic, Samus in Super Metroid
++        if (gMenuUi) ui_coop_pic(gMenuUi, r[i].name, r[i].me, r[i].tunic, key, sizeof key);
++        else snprintf(key, sizeof key, "%s/Original", smz3_sm_alone() ? "samus" : "link");
 +        trkPreview(key, x + 1, y + 1, 10, 13);
 +        if (r[i].tunic) {
 +            int c = r[i].tunic & 0x7FFF;
@@ -10928,7 +10942,7 @@ index 0000000..57f066c
 +        // holding a filled ALttP slot opens its picker
 +        if (!touchMoved && tab == TAB_RUN && scPick < 0 && osGetTime() - touchAt >= 600 && shortcutTap(touchStartX, touchStartY, true)) { touching = false; dirty = true; }
 +        // holding the big map marks the spot for the co-op partners
-+        if (!touchMoved && tab == TAB_MAP && !dungeonShowing(dv) && smz3_z3_alone() && !gameMapOn() && bigAw > 0 && osGetTime() - touchAt >= 600
++        if (!touchMoved && tab == TAB_MAP && !dungeonShowing(dv) && smzCoopDrawOn && !gameMapOn() && bigAw > 0 && osGetTime() - touchAt >= 600
 +            && touchStartX >= bigAx && touchStartX < bigAx + bigAw && touchStartY >= bigAy && touchStartY < bigAy + bigAh) {
 +            smzCoopPing((int)(bigMap.cx + (touchStartX - (bigAx + bigAw / 2.0f)) / bigMap.zoom), (int)(bigMap.cy + (touchStartY - (bigAy + bigAh / 2.0f)) / bigMap.zoom));
 +            touching = false; dirty = true;
@@ -11824,7 +11838,7 @@ index 0000000..57f066c
 +    case PM_CONFIRM: return "SAVE and LOAD from the bar or a button ask first.";
 +    case PM_OVERLAY: return "The rivals' news and the chat over the game. The strip and the CHAT tab keep them.";
 +    case PM_WGOALS: return "A notice over the game when this run adds to a world goal of the month.";
-+    case PM_CO_TUNIC: return "Your tunic as your partners see it in a co-op run of A Link to the Past.";
++    case PM_CO_TUNIC: return "Your Link's tunic as your partners see it in a co-op run.";
 +    case PM_BUTTONS: return "What ZL, ZR and the C-stick do in a run. A bound one no longer reaches the game.";
 +    case PM_BTN: return "A bound button no longer reaches the game.";
 +    default: return "";

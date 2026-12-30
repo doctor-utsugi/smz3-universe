@@ -267,7 +267,7 @@ static void picture(SDL_Renderer *r, int d, int idx, float left, float top, floa
     /* co-op partners on this floor, in their seat's colour with its number */
     int pseat[3], pwhere[3][5];
     char pletter[3];
-    for (int k = 0, n = smz3_z3_alone() ? coop_partners(pseat, pletter, pwhere) : 0; k < n; k++) {
+    for (int k = 0, n = coop_partners(pseat, pletter, pwhere); k < n; k++) {
         static const SDL_Color SEAT[4] = {{0x4F, 0x9D, 0xE0, 255}, {0x5C, 0xC2, 0x6B, 255}, {0xB0, 0x7C, 0xE8, 255}, {0xE8, 0x6A, 0x5A, 255}};
         DungeonLive pl;
         if (!place_where(pwhere[k], &pl) || pl.d != d || pl.idx != idx) continue;

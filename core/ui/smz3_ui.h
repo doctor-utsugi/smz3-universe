@@ -142,7 +142,7 @@ typedef struct {
     struct { int on, cursor, size, format, is_public, rooms_loaded, room_count, getting_ready, started, find_ms;   /* find_ms: since the list was last asked for */
              int ask_leave, ask, net_notice;   /* "Leave this room?" is up, its row (1 No); the notice came from the server */
              int share_none;                   /* a new co-op room in race mode: the players see each other, nothing is shared */
-             int coop, coop_ok;               /* the rooms are co-op ones (Championship's Co-op row, ALttP only): no ready room / the host plays co-op */
+             int coop, coop_ok;               /* the rooms are co-op ones (the Co-op row): no ready room / the host plays co-op */
              int tunic, want_ready, look_sent, ask_start;   /* co-op room: this player's tunic (SMZ_TUNIC_NAMES), Ready asked,
                                                                the look sent once, "Not everyone is ready" up (its row in ask) */
              SmzRaceRoom left;                /* the ready room this player left (code "" none): Find a race offers it again */
@@ -349,8 +349,8 @@ int ui_update_load_json(SmzUi *u, const char *json, const char *mine, int can_in
 #define RACE_DRAFT 3   /* race.format of Online draft */
 /* Co-op (race.coop) uses the same screens and actions: ACT_RACE_CREATE / ACT_RACE_JOIN for a co-op room, ACT_RACE_CLOSE
  * to start it (one player or more), ACT_RACE_START once it runs and this player is ready. In the room each player picks
- * a look: ACT_COOP_LOOK asks the host to keep race.tunic as its co-op tunic and send /api/coop/look with the Link sprite
- * (value[UIO_LINK]), the tunic and race.want_ready. The host sets race.tunic from its own setting. */
+ * a look: ACT_COOP_LOOK asks the host to keep race.tunic as its co-op tunic and send /api/coop/look with the sprite
+ * (ui_coop_look), the tunic and race.want_ready. The host sets race.tunic from its own setting. */
 void ui_race_enable(SmzUi *u, int on);
 /* A paused race this device keeps: Championship shows it first, and choosing it is ACT_RACE_RESUME. Code "" when none.
  * resume_at -1: a race the app closed in while it ran (a crash, a force stop): the row is "Back to the race". */
@@ -383,8 +383,12 @@ void ui_draw(SmzUi *u);
  * for A Link to the Past alone "game":"z3" with alttpr's in "z3" (z3_option_set keys and values). */
 int ui_settings_json(const SmzUi *u, int32_t seed_if_random, char *out, size_t cap);
 
-/* A co-op player's Link sprite name for the RUN tab's rows, by their name in the room ("Original" when unknown); for this
+/* The sprite this player shows in the co-op room, sent as "link": Samus's in Super Metroid, else Link's. */
+const char *ui_coop_look(const SmzUi *u);
+/* A co-op player's sprite name for the RUN tab's rows, by their name in the room ("Original" when unknown); for this
  * player (me), the one picked in the menus. */
 const char *ui_coop_link(const SmzUi *u, const char *name, int me);
+/* The same as a preview key: "link/<name>", with "#<tunic>" when tunic is not 0, or "samus/<name>". */
+void ui_coop_pic(const SmzUi *u, const char *name, int me, int tunic, char *key, size_t cap);
 
 #endif

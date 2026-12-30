@@ -182,6 +182,13 @@ static void update_zelda(SmzDiscovery *d, const uint8_t *w)
 
 int smz_disc_place(const SmzDiscovery *d, const int where[5], float *x, float *y)
 {
+    if (where[0] == 2) {
+        const SmzSmRoom *r = find_room(d, where[2]);
+        if (!r || r->area < 0 || r->area >= SM_AREAS) return 0;
+        *x = (SM_ORIGINS[r->area][0] - 16 + 32 * (room_col(r) + where[3] / 256.0f)) / 2.0f;
+        *y = (SM_ORIGINS[r->area][1] - 16 + 32 * (r->my + where[4] / 256.0f)) / 2.0f;
+        return 1;
+    }
     if (where[0] != 1) return 0;
     int dark = where[1] & 1, indoors = where[1] >> 1 & 1, dungeon = dungeon_of((where[1] >> 2) - 1), a = where[2];
     if (indoors && dungeon >= 0) {
