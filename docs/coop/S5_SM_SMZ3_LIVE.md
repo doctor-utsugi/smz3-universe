@@ -72,13 +72,13 @@ hit routine writes:
 | Ridley | health 0 |
 | Draygon | `$A5:9618`: the two lists, function `$9185`; once in the room. While it holds Samus, health 0 alone, and it lets her go |
 | Kraid | function `$C360`, health untouched (with 0 he grows first and gets stuck) |
-| Bomb and Golden Torizo | `$AA:C99C`, `$AA:D6B2`: list `$B1C8`; not while asleep |
+| Bomb and Golden Torizo | `$AA:C99C`, `$AA:D6B2`: list `$B1C8`; Bomb Torizo not while asleep |
 | Botwoon | `$B3:A036` |
 | Phantoon | `$A7:DDB9`, `$A7:D421`; with the eye open |
+| Crocomire | no health: X goes up 2 a frame until the bridge gives way (`$0600`-`$0630`) and `$0FA8` leaves 0. His bit comes later, when Samus walks back left and the skeleton falls |
 | Spore Spawn | `$A5:EDFB`: list `$E77D`, and the PLM `$B78F` that opens the ceiling |
 
-Each player still beats their own Agahnim, Ganon and Mother Brain (they take the player away or end the game) and Crocomire
-(no health: it is pushed into the acid).
+Each player still beats their own Agahnim, Ganon and Mother Brain: they take the player away or end the game.
 
 ## Pots
 

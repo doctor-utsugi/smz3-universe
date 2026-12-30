@@ -282,9 +282,9 @@ static void add_back(SmzLive *v, int slot)
 
 /* ---- Super Metroid's bosses ---- */
 /* A boss (always slot 0) dies when its own code sees no health at the next hit: these write what that code writes, so its
- * own death runs whole. Crocomire has no health and Mother Brain ends the game: each player beats their own. */
+ * own death runs whole. Mother Brain ends the game: each player beats their own. */
 enum { KRAID = 0xE2BF, PHANTOON = 0xE4BF, DRAYGON = 0xDE3F, RIDLEY = 0xE17F, SPORE_SPAWN = 0xDF3F, BOTWOON = 0xF293,
-       BOMB_TORIZO = 0xEEFF, GOLDEN_TORIZO = 0xEF7F };
+       BOMB_TORIZO = 0xEEFF, GOLDEN_TORIZO = 0xEF7F, CROCOMIRE = 0xDDBF };
 #define SM_BOSS 0x4000
 #define B_PROPS 0xF86
 #define B_HP 0xF8C
@@ -351,6 +351,10 @@ static int sm_boss_dies(const SmzLive *v, uint8_t *w, int id)
 {
     int hidden = rd16(w, B_PROPS) & 0x0500;
     switch (id) {
+    case CROCOMIRE:   /* no health: he is walked back until the bridge gives way ($0600-$0630) and his fall begins */
+        if (rd16(w, B_AI)) return 1;
+        if (rd16(w, EN(0) + 2) < 0x640) wr16(w, EN(0) + 2, rd16(w, EN(0) + 2) + 2);
+        return 0;
     case RIDLEY: wr16(w, B_HP, 0); return 1;   /* he looks at it every frame */
     case DRAYGON: return draygon_dies(w);
     case KRAID:
@@ -381,14 +385,16 @@ static int sm_boss_dies(const SmzLive *v, uint8_t *w, int id)
 
 static void sm_boss(SmzLive *v, const SmzCoop *c, uint8_t *w, uint32_t now)
 {
-    static const uint16_t T[] = {KRAID, PHANTOON, DRAYGON, RIDLEY, SPORE_SPAWN, BOTWOON, BOMB_TORIZO, GOLDEN_TORIZO};
+    static const uint16_t T[] = {KRAID, PHANTOON, DRAYGON, RIDLEY, SPORE_SPAWN, BOTWOON, BOMB_TORIZO, GOLDEN_TORIZO, CROCOMIRE};
     int id = rd16(w, EN(0)), known = 0;
     for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) known |= T[i] == id;
     if (!known) return;
-    if (!rd16(w, B_HP)) { add_dead(v, SM_BOSS); return; }
+    if (id == CROCOMIRE ? rd16(w, B_AI) != 0 : !rd16(w, B_HP)) { add_dead(v, SM_BOSS); return; }
     for (int s = 0; s < 4 && !v->boss_done; s++) {
         const uint8_t *m = dead_here(v, c, s, now);
-        if (m && listed(m + SMZ_DEAD_IDS, m[SMZ_DEAD_COUNT], SM_BOSS)) v->boss_done = sm_boss_dies(v, w, id);
+        if (!m || !listed(m + SMZ_DEAD_IDS, m[SMZ_DEAD_COUNT], SM_BOSS)) continue;
+        v->boss_done = sm_boss_dies(v, w, id);
+        break;
     }
 }
 

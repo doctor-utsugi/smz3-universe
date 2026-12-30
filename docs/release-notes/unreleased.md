@@ -3,8 +3,8 @@ Changes on main since v0.21.0, for the next release's notes. Not built or tested
 - Co-op in Super Metroid and SMZ3, on PC, browser, Android and 3DS: up to 4 players share items, doors and bosses, and see
   each other in the same room with their own sprite, shots, grapple beam, power bombs and name. In SMZ3 you see the partners who are in the same game
   as you.
-- Co-op, all three games: an enemy one player kills dies for the partners in the same room too, and so do most bosses. Each
-  player gets their own drop. Everyone still beats their own Agahnim, Ganon, Crocomire and Mother Brain.
+- Co-op, all three games: an enemy one player kills dies for the partners in the same room too, and so do the bosses. Each
+  player gets their own drop. Everyone still beats their own Agahnim, Ganon and Mother Brain.
 - Super Metroid and SMZ3 co-op: joining late gives you what the room has found with one line, without a message box per
   item.
 - A Link to the Past and SMZ3 co-op: a pot, rock or peg one player lifts or hammers indoors goes away for the partners in
