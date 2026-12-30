@@ -36,14 +36,49 @@ screen):
 
 Each player gets the drop of the death in their own game.
 
-Not shared: bosses and their parts, NPCs, objects, traps, enemies made of several slots, and Super Metroid's respawning
-enemies (property `$4000`), elevators, Rippers and Firefleas (their death darkens the room). ALttP goes by a list of enemy types allowed; Super Metroid by a list of ids refused, plus the
-header's part count (`+$14` above 1). Rooms with Share progress off (race mode) do not share deaths.
+Not shared: NPCs, objects, traps, enemies made of several slots, and Super Metroid's elevators, Rippers and Firefleas
+(their death darkens the room). ALttP goes by a list of enemy types allowed; Super Metroid by a list of ids refused, plus
+the header's part count (`+$14` above 1; Gamets are let through). Rooms with Share progress off (race mode) do not share
+deaths.
 
 The message carries the state, not the event: the list of dead enemies of the sender's room, sent when it changes and
 every 500 ms while there are any. A lost message or a partner who walks in later needs nothing more. An enemy stays dead
 while anyone stays in the room. The death is asked for again until the slot empties.
 The list is dropped at a death, a load or the title, where the player's own enemies come back.
+
+### Enemies that come back (Super Metroid, property `$4000`)
+
+Zeb, Zebbo, Gamet, Geega, Zoa, Covern and Rinka die and come back in the same slot: at the death the id becomes `$DAFF` and
+the kill count rises. Their entry in the list is `$8000 | deaths << 8 | slot`, and each new count kills the partner's once.
+It is let go when the partner's is still hidden in its pipe (`$0F86` bits `$0500`), when the death is from before the partner
+came in (first 1.5 s in the room), and a death asked for is not counted, so it does not bounce back. The Rinkas of Mother
+Brain's room (`$DD58`) are part of her fight and are left alone.
+
+### Bosses
+
+A boss one player beats dies for the partners in the same room, by its own death: explosions, heart container and prize,
+doors, the boss's bit. Whoever is still in the entrance sees it die as soon as it could be hit.
+
+ALttP: the same damage as any enemy, asked for again only if the health did not change within 60 frames (sooner, Moldorm's
+and Trinexx's explosions start over). Kholdstare waits for its shell and Trinexx for its side heads. Blind is made by the
+game, so it has the identity `$10`; its flying heads have `$0D90` set. Trinexx takes about 20 seconds more, for its second
+half.
+
+Super Metroid: no health is not enough, since most bosses look at it only when hit. `sm_boss_dies` writes what each one's
+hit routine writes:
+
+| Boss | Starts its death |
+|---|---|
+| Ridley | health 0 |
+| Draygon | `$A5:9618`: the two lists, function `$9185`; once in the room. While it holds Samus, health 0 alone, and it lets her go |
+| Kraid | function `$C360`, health untouched (with 0 he grows first and gets stuck) |
+| Bomb and Golden Torizo | `$AA:C99C`, `$AA:D6B2`: list `$B1C8`; not while asleep |
+| Botwoon | `$B3:A036` |
+| Phantoon | `$A7:DDB9`, `$A7:D421`; with the eye open |
+| Spore Spawn | `$A5:EDFB`: list `$E77D`, and the PLM `$B78F` that opens the ceiling |
+
+Each player still beats their own Agahnim, Ganon and Mother Brain (they take the player away or end the game) and Crocomire
+(no health: it is pushed into the acid).
 
 ## Pots
 
@@ -52,7 +87,8 @@ of them: kind at `$0500+2i`, place at `$0540+2i`, tile attribute `$70+i` while i
 the receiver's ROM (`LivePots`) runs the game's own `RoomDraw_16x16Single` (`$01:D826`), which puts back the floor kept for
 each one. They stay gone while anyone stays in the room, as enemies do. A pot over a key, a switch or a hole (49 of the 643
 in the ROM's table at `$01:DB67`) is each player's own, so nobody loses the switch under it. What a pot drops goes to who
-lifts it, and the pot over a partner's head is not drawn.
+lifts it. The pot, bush or rock a partner carries, throws or breaks is drawn too, with the partner's objects (kind 2): the
+OAM entries near a sprite `$EC` in Link's hands or in the air, or near its pieces (garnish `$16`).
 
 ## Samus
 

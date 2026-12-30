@@ -69,7 +69,24 @@ static int z3_enemy(int type)
     return memchr(T, type, sizeof T) != NULL;
 }
 
+enum { ARMOS = 0x53, LANMOLA = 0x54, MOLDORM = 0x09, HELMASAUR = 0x92, ARRGHUS = 0x8C, MOTHULA = 0x88, BLIND = 0xCE,
+       KHOLDSTARE = 0xA2, KHOLDSTARE_SHELL = 0xA3, VITREOUS = 0xBD, TRINEXX = 0xCB, TRINEXX_ICE = 0xCC, TRINEXX_FIRE = 0xCD };
+
+/* The boss a sprite type is or belongs to, 0 for none. Agahnim and Ganon are not here: beating them takes the player away */
+static int z3_boss(int type)
+{
+    static const uint8_t T[] = {ARMOS, LANMOLA, MOLDORM, HELMASAUR, ARRGHUS, MOTHULA, BLIND, KHOLDSTARE, VITREOUS, TRINEXX};
+    if (type == KHOLDSTARE_SHELL) return KHOLDSTARE;
+    if (type == TRINEXX_ICE || type == TRINEXX_FIRE) return TRINEXX;
+    return memchr(T, type, sizeof T) ? type : 0;
+}
+
 #define SPR_STATE 0xDD0
+#define SPR_A 0xD90
+#define SPR_HP 0xE50
+#define BLIND_ID 0x10       /* Blind is made by the game, not by the room's list (0-15) */
+#define BOSS_WAIT 600       /* frames: asked for again sooner, its explosion starts over */
+#define ENEMY_WAIT 60
 #define SPR_TYPE 0xE20
 #define SPR_N 0xBC0
 #define SPR_DAMAGE 0xCE2
@@ -98,9 +115,9 @@ static void add_dead(SmzLive *v, int id)
     if (v->ndead < SMZ_DEAD_N) { v->dead[v->ndead++] = (uint16_t)id; v->dead_new = 1; }
 }
 
-static void go_to(SmzLive *v, int place, int list)
+static int go_to(SmzLive *v, int place, int list)
 {
-    if (v->place == place && v->list == list) return;
+    if (v->place == place && v->list == list) return 0;
     v->place = place; v->list = list;
     v->ndead = v->dead_new = 0;
     memset(v->was_state, 0, sizeof v->was_state);
@@ -108,6 +125,8 @@ static void go_to(SmzLive *v, int place, int list)
     memset(v->asked, 0, sizeof v->asked);
     v->was_kills = 0xFFFF;
     v->killing = 0;
+    v->boss_done = 0;
+    return 1;
 }
 
 /* A partner's fresh list for the place this player is in, NULL for none */
@@ -128,20 +147,29 @@ static void z3_dead(SmzLive *v, const SmzCoop *c, uint8_t *w, uint32_t now)
         for (int i = 0; i < 16; i++) if (mask >> i & 1) add_dead(v, i);
     }
     for (int k = 0; k < 16; k++) {
-        int st = w[SPR_STATE + k], was = v->was_state[k];
-        if (was >= 9 && st && st < 8 && st != 4) add_dead(v, v->was_id[k]);   /* an enemy that scrolls away goes to 0 */
-        int id = st >= 9 && st <= 11 && z3_enemy(w[SPR_TYPE + k]) ? z3_id(w, k) : -1;
-        if (id >= 0 && w[SPR_TYPE + k] == 0x4A && w[0xDB0 + k] >= 2) id = -1;   /* the bomb guard's bomb */
+        int st = w[SPR_STATE + k], was = v->was_state[k], type = w[SPR_TYPE + k], boss = z3_boss(type);
+        if (was >= 9 && st && st < 8 && (st != 4 || boss)) add_dead(v, v->was_id[k]);   /* an enemy that scrolls away goes to 0 */
+        int id = st >= 9 && st <= 11 && (z3_enemy(type) || boss == type) ? z3_id(w, k) : -1;
+        if (type == BLIND) id = in && st == 9 && !w[SPR_A + k] ? BLIND_ID : -1;   /* else a head of his or a laser */
+        if (id >= 0 && type == 0x4A && w[0xDB0 + k] >= 2) id = -1;   /* the bomb guard's bomb */
         v->was_state[k] = (uint8_t)(id >= 0 ? st : 0);
         v->was_id[k] = (uint16_t)id;
+        int parts = 0;   /* a boss's shell and heads go first and it waits for them, or the fight never ends */
+        for (int j = 0; boss && j < 16; j++) {
+            if (w[SPR_STATE + j] != 9 || z3_boss(w[SPR_TYPE + j]) != boss) continue;
+            if (type != boss && w[SPR_TYPE + j] == boss) id = z3_id(w, j);
+            if (type == boss && w[SPR_TYPE + j] != boss) parts = 1;
+        }
         if (v->asked[k]) v->asked[k]--;
-        if (id < 0 || st == 10 || v->asked[k]) continue;   /* 10: in Link's hands */
+        if (boss && v->asked[k] == BOSS_WAIT - ENEMY_WAIT && w[SPR_HP + k] == v->asked_hp[k]) v->asked[k] = 0;   /* it took no notice */
+        if (id < 0 || st < 9 || st == 10 || parts || v->asked[k]) continue;   /* 10: in Link's hands */
         for (int s = 0; s < 4; s++) {
             const uint8_t *m = dead_here(v, c, s, now);
             if (!m || !listed(m + SMZ_DEAD_IDS, m[SMZ_DEAD_COUNT], id)) continue;
             w[SPR_DAMAGE + k] = 0xFA;   /* the game's own damage routine runs when the timer is at $18 and kills it */
             w[SPR_HIT + k] = 0x18;
-            v->asked[k] = 60;
+            v->asked[k] = boss ? BOSS_WAIT : ENEMY_WAIT;
+            v->asked_hp[k] = w[SPR_HP + k];
             break;
         }
     }
@@ -220,10 +248,155 @@ static int sm_enemy(const SmzLive *v, int id)
     return h && rd16(h, 0x14) <= 1;
 }
 
+/* A respawning enemy ($4000) goes in the list as BACK | deaths so far << 8 | slot: each new count is one more death */
+#define BACK 0x8000
+#define BACK_NONE 0xFF
+#define SM_RESPAWNING 0xDAFF   /* what holds the slot until the enemy is back */
+#define SM_MOTHER_BRAIN 0xDD58
+#define SM_RINKA 0xD23F
+#define SM_GAMET 0xF213
+
+static int sm_back(const SmzLive *v, int id)
+{
+    if (id == SM_RINKA) return v->place != SM_MOTHER_BRAIN;   /* there they are part of the fight */
+    return id == SM_GAMET || sm_enemy(v, id);
+}
+
+static int back_count(const uint8_t *m, int slot)
+{
+    for (int i = 0; m && i < m[SMZ_DEAD_COUNT]; i++) {
+        int id = rd16(m + SMZ_DEAD_IDS, 2 * i);
+        if (id & BACK && (id & 0x1F) == slot) return id >> 8 & 0x7F;
+    }
+    return BACK_NONE;
+}
+
+static void add_back(SmzLive *v, int slot)
+{
+    int i = 0, n = v->back_n[slot] = (uint8_t)((v->back_n[slot] + 1) & 0x7F);
+    while (i < v->ndead && !(v->dead[i] & BACK && (v->dead[i] & 0x1F) == slot)) i++;
+    if (i >= SMZ_DEAD_N) return;
+    if (i == v->ndead) v->ndead++;
+    v->dead[i] = (uint16_t)(BACK | n << 8 | slot); v->dead_new = 1;
+}
+
+/* ---- Super Metroid's bosses ---- */
+/* A boss (always slot 0) dies when its own code sees no health at the next hit: these write what that code writes, so its
+ * own death runs whole. Crocomire has no health and Mother Brain ends the game: each player beats their own. */
+enum { KRAID = 0xE2BF, PHANTOON = 0xE4BF, DRAYGON = 0xDE3F, RIDLEY = 0xE17F, SPORE_SPAWN = 0xDF3F, BOTWOON = 0xF293,
+       BOMB_TORIZO = 0xEEFF, GOLDEN_TORIZO = 0xEF7F };
+#define SM_BOSS 0x4000
+#define B_PROPS 0xF86
+#define B_HP 0xF8C
+#define B_LIST 0xF92         /* instruction list, and its timer at +2 */
+#define B_AI 0xFA8
+#define FN_LET_GO 0xC8C5   /* the grapple beam lets go */
+#define KRAID_DYING 0xC360   /* his functions from here on are the death's and the entrance's */
+
+static void or16(uint8_t *w, int a, int v) { wr16(w, a, rd16(w, a) | v); }
+static void run_list(uint8_t *w, int list) { wr16(w, B_LIST, list); wr16(w, B_LIST + 2, 1); }
+
+static void spore_spawn_dies(const SmzLive *v, uint8_t *w)
+{
+    enum { PLM = 0xB78F, PLM_X = 0x07, PLM_Y = 0x1E };   /* opens the ceiling */
+    const uint8_t *plm = sm_at(v, 0x840000u | PLM, 4), *pal = sm_at(v, 0xA5E379, 32);
+    int at = 0x4E;
+    while (at >= 0 && rd16(w, 0x1C37 + at)) at -= 2;
+    if (!plm || !pal || at < 0) return;
+    wr16(w, 0x781C, 0);
+    wr16(w, 0xFA0, 0); wr16(w, 0xF9C, 0); wr16(w, 0xF8A, 0);
+    or16(w, B_PROPS, 0x0400);
+    memset(w + 0x1997, 0, 28);   /* its spores */
+    run_list(w, 0xE77D);
+    or16(w, 0xD828 + (rd16(w, 0x79F) & 7), 2);
+    wr16(w, 0x7E9, 0);
+    wr16(w, 0x1C87 + at, 2 * (PLM_Y * w[0x7A5] + PLM_X));
+    wr16(w, 0x1C37 + at, PLM); wr16(w, 0x1D27 + at, rd16(plm, 2)); wr16(w, 0x1CD7 + at, 0x8469);
+    wr16(w, 0x1DC7 + at, 0); wr16(w, 0x1D77 + at, 0); wr16(w, 0xDF0C + at, 0); wr16(w, 0xDE1C + at, 1);
+    memcpy(w + 0xC120, pal, 32);
+    wr16(w, B_HP, 0);
+}
+
+static void phantoon_dies(uint8_t *w)
+{
+    int f = rd16(w, 0xFB2);
+    wr16(w, 0x1036, 1);
+    or16(w, B_PROPS, 0x0400);
+    wr16(w, 0xFB2, f == 0xD678 || f == 0xD6B9 ? 0xD92E : 0xD948);
+    wr16(w, 0xFEC, 0); wr16(w, 0xFF2, 0);
+    wr16(w, 0xFD2, 0xCCBF); wr16(w, 0xFD4, 1);   /* the eye */
+    for (int i = 0; i < 0x200; i += 2) wr16(w, 0x9100 + i, rd16(w, 0xB5));
+    or16(w, 0x1988, 0x4000);
+    wr16(w, 0x1076, 1);
+    wr16(w, B_HP, 0);
+}
+
+static int draygon_dies(uint8_t *w)
+{
+    int pose = w[0xA1C], right = rd16(w, 0x8000), held = (pose >= 0xBA && pose <= 0xBE) || (pose >= 0xEC && pose <= 0xF0);
+    if (!held) {   /* holding Samus, he looks at his health at the end and lets her go */
+        if (rd16(w, EN(0) + 2) >= 0x200 || rd16(w, EN(0) + 6) >= 0x200) return 0;
+        wr16(w, 0xD32, FN_LET_GO);
+        run_list(w, right ? 0x9C5A : 0x9867);
+        wr16(w, 0xFD2, right ? 0x9D1C : 0x997A); wr16(w, 0xFD4, 1);   /* the eye */
+        wr16(w, 0xFE8, 0x804B);
+        wr16(w, B_AI, 0x9185);
+    }
+    wr16(w, B_HP, 0);
+    return 1;
+}
+
+/* 1 once the boss has been told to die, 0 while it cannot be hit yet (asleep, out of sight, coming in) */
+static int sm_boss_dies(const SmzLive *v, uint8_t *w, int id)
+{
+    int hidden = rd16(w, B_PROPS) & 0x0500;
+    switch (id) {
+    case RIDLEY: wr16(w, B_HP, 0); return 1;   /* he looks at it every frame */
+    case DRAYGON: return draygon_dies(w);
+    case KRAID:
+        if (rd16(w, B_AI) < 0x8000 || rd16(w, B_AI) >= KRAID_DYING) return 0;
+        wr16(w, B_AI, KRAID_DYING);   /* the health stays: with none he would grow first, and never die */
+        wr16(w, 0x780A, 0);
+        for (int k = 0; k < 6; k++) or16(w, B_PROPS + 0x40 * k, 0x0400);
+        return 1;
+    case BOMB_TORIZO: case GOLDEN_TORIZO:
+        if (hidden) return 0;
+        if (id == BOMB_TORIZO) wr16(w, 0xFB0, 0xC6AB);
+        run_list(w, 0xB1C8);
+        or16(w, 0xFB6, 0xC000);
+        or16(w, B_PROPS, 0x0400);
+        wr16(w, B_HP, 0);
+        return 1;
+    case BOTWOON:
+        if (hidden) return 0;
+        wr16(w, 0x801E, 1);
+        or16(w, B_PROPS, 0x0400);
+        wr16(w, B_HP, 0);
+        return 1;
+    case PHANTOON: if (hidden) return 0; phantoon_dies(w); return 1;
+    case SPORE_SPAWN: if (hidden) return 0; spore_spawn_dies(v, w); return 1;
+    }
+    return 0;
+}
+
+static void sm_boss(SmzLive *v, const SmzCoop *c, uint8_t *w, uint32_t now)
+{
+    static const uint16_t T[] = {KRAID, PHANTOON, DRAYGON, RIDLEY, SPORE_SPAWN, BOTWOON, BOMB_TORIZO, GOLDEN_TORIZO};
+    int id = rd16(w, EN(0)), known = 0;
+    for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) known |= T[i] == id;
+    if (!known) return;
+    if (!rd16(w, B_HP)) { add_dead(v, SM_BOSS); return; }
+    for (int s = 0; s < 4 && !v->boss_done; s++) {
+        const uint8_t *m = dead_here(v, c, s, now);
+        if (m && listed(m + SMZ_DEAD_IDS, m[SMZ_DEAD_COUNT], SM_BOSS)) v->boss_done = sm_boss_dies(v, w, id);
+    }
+}
+
 static void sm_dead(SmzLive *v, const SmzCoop *c, uint8_t *w, uint32_t now)
 {
     int list = rd16(w, 0x7CF), kills = rd16(w, 0xE50);
-    go_to(v, rd16(w, 0x79B), list);
+    if (go_to(v, rd16(w, 0x79B), list)) { v->came_in = now; memset(v->back_seen, BACK_NONE, sizeof v->back_seen); }
+    sm_boss(v, c, w, now);
     const uint8_t *room = sm_at(v, 0xA10000u | (uint32_t)list, 32 * 16);   /* the room's enemies, 16 bytes each, in slot order */
     if (!room) return;
     int counted = v->was_kills != 0xFFFF && kills > v->was_kills;
@@ -233,12 +406,18 @@ static void sm_dead(SmzLive *v, const SmzCoop *c, uint8_t *w, uint32_t now)
         uint8_t *e = w + EN(k);
         int id = rd16(e, 0), props = rd16(e, EN_PROPS), was = v->was_id[k];
         if (was && !id && counted) add_dead(v, k);
-        int ours = id == rd16(room, 16 * k) && !(props & 0x4000) && sm_enemy(v, id);   /* $4000: it comes back by itself */
+        if (was && id == SM_RESPAWNING && counted && !(v->killing >> k & 1)) add_back(v, k);   /* one asked for is the partner's */
+        int back = props & 0x4000, ours = id == rd16(room, 16 * k) && (back ? sm_back(v, id) : sm_enemy(v, id));
         v->was_id[k] = (uint16_t)(ours ? id : 0);
         if (!ours) { v->killing &= ~(1u << k); continue; }
         for (int s = 0; s < 4; s++) {
             const uint8_t *m = dead_here(v, c, s, now);
-            if (m && listed(m + SMZ_DEAD_IDS, m[SMZ_DEAD_COUNT], k)) v->killing |= 1u << k;
+            if (!back && m && listed(m + SMZ_DEAD_IDS, m[SMZ_DEAD_COUNT], k)) v->killing |= 1u << k;
+            int n = back ? back_count(m, k) : BACK_NONE;
+            if (n == BACK_NONE || n == v->back_seen[s][k]) continue;
+            v->back_seen[s][k] = (uint8_t)n;
+            /* not for one still hidden in its pipe, nor for the deaths from before this player came in */
+            if (!(props & 0x0500) && now - v->came_in > SMZ_DEAD_STALE_MS) v->killing |= 1u << k;
         }
         if (!(v->killing >> k & 1)) continue;   /* once begun it goes on to the end, or the enemy would stay paralysed */
         /* what $A0:90C6 looks for before it runs the death: paralysed, with the flash about to end */

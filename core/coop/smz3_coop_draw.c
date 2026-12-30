@@ -386,6 +386,7 @@ int smz_draw_partners(SmzDraw *d, const SmzCoop *c, const SmzPoses *ps, const ui
                 if (oy >= 0xE0) oy -= 256;
                 int ex = ocx + ox, ey = ocy + oy, pal = attr >> 1 & 7;
                 if (ex <= -size || ex >= 256 || ey <= -size || ey >= 240) continue;
+                if (size == 16 && ex + 16 > sx && ex < sx + 16 && ey < top && ey + 16 >= top) top = ey;   /* carried: the name goes over it */
                 for (int i = 0; i < 16; i++) opal[i] = cgram ? cgram[128 + pal * 16 + i] : 0;
                 SmzPiece *pc = out + made++;
                 memset(pc, 0, sizeof *pc);

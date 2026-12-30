@@ -53,6 +53,30 @@ int smz_pose_mine(const uint8_t *w, size_t len, uint8_t m[SMZ_POSE_MAX])
     return SMZ_POSE_ENTRIES + 5 * n;
 }
 
+#define GARNISH 0x1F800      /* $7FF800 type, +$1E y, +$3C x, +$5A y high, +$78 x high; 30 slots */
+#define GARNISH_BREAK 0x16   /* a thrown thing's pieces */
+#define SPR_TERRAIN 0xEC     /* a pot, bush or rock in Link's hands or thrown */
+
+static int within(int v, int lo, int hi) { return v >= lo && v <= hi; }
+
+/* Whether OAM entry o draws something the player lifted, threw or broke: near where the game has it, not in Link's palette */
+static int thrown_entry(const uint8_t *w, const uint8_t *o, int hi)
+{
+    int x = o[0] - (hi & 1 ? 256 : 0), y = o[1] >= 0xF0 ? o[1] - 256 : o[1];
+    if ((o[3] & 0x0E) == 0x0E) return 0;
+    for (int k = 0; k < 16; k++) {
+        if (w[0xE20 + k] != SPR_TERRAIN || (w[0xDD0 + k] != 9 && w[0xDD0 + k] != 10)) continue;
+        int sx = (w[0xD10 + k] | w[0xD30 + k] << 8) - rd16(w, 0xE2), sy = (w[0xD00 + k] | w[0xD20 + k] << 8) - rd16(w, 0xE8) - w[0xF70 + k];
+        if (within(x - sx, -8, 8) && within(y - sy, -8, 8)) return 1;
+    }
+    for (int g = 0; g < 30; g++) {
+        const uint8_t *t = w + GARNISH + g;
+        if (t[0] != GARNISH_BREAK) continue;
+        if (within(x - ((t[0x3C] | t[0x78] << 8) - rd16(w, 0xE2)), -20, 20) && within(y - ((t[0x1E] | t[0x5A] << 8) - rd16(w, 0xE8)), -32, 12)) return 1;
+    }
+    return 0;
+}
+
 int smz_objs_mine(const uint8_t *w, size_t len, uint8_t m[SMZ_FAST_MAX])
 {
     if (len < 0x18000) return 0;
@@ -68,6 +92,14 @@ int smz_objs_mine(const uint8_t *w, size_t len, uint8_t m[SMZ_FAST_MAX])
             uint8_t *g = m + SMZ_OBJS_ENTRIES + 5 * n++;
             g[0] = o[0]; g[1] = o[1]; g[2] = o[2]; g[3] = o[3]; g[4] = (uint8_t)(w[0xA20 + e] & 3);
         }
+    }
+    int marked = w[0x17B90] && w[0x17B92] == w[0x1A];
+    for (int e = 0; e < 128 && n < SMZ_OBJS_N && shown_now(w); e++) {
+        const uint8_t *o = w + 0x800 + e * 4;
+        int hi = w[0xA20 + e] & 3;
+        if (o[1] == 0xF0 || (marked && w[0x17B80 + (e >> 3)] >> (e & 7) & 1) || !thrown_entry(w, o, hi)) continue;
+        uint8_t *g = m + SMZ_OBJS_ENTRIES + 5 * n++;
+        memcpy(g, o, 4); g[4] = (uint8_t)hi;
     }
     m[SMZ_OBJS_COUNT] = (uint8_t)n;
     return SMZ_OBJS_ENTRIES + 5 * n;

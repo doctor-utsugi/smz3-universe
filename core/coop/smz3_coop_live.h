@@ -43,13 +43,17 @@ typedef struct {
     uint32_t skin;                                /* hash of this ROM's Samus tiles (0: no Super Metroid in it) */
     /* dead enemies */
     int place, list;                              /* where the list below is for, -1 for nowhere */
+    uint8_t back_n[32], back_seen[4][32];   /* respawning enemies: deaths by slot, ours and the last known of each partner */
+    uint32_t came_in;
+    int boss_done;                                /* Super Metroid: this room's boss was told to die */
     uint16_t dead[SMZ_DEAD_N];
     int ndead, dead_new;
     uint8_t was_state[16];
     uint16_t was_id[32];                          /* ALttP: the 16 slots' identities; Super Metroid: the 32 slots' headers */
     int was_kills;
     uint32_t killing;                             /* Super Metroid: the slots whose death was asked for, a bit each */
-    uint8_t asked[16];                            /* ALttP: frames before a slot's death is asked for again */
+    uint16_t asked[16];                           /* ALttP: frames before a slot's death is asked for again */
+    uint8_t asked_hp[16];
     uint8_t in_dead[4][SMZ_FAST_MAX];
     uint32_t in_dead_at[4], dead_sent;
     /* pots */
