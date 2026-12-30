@@ -70,7 +70,7 @@ static int z3_enemy(int type)
 }
 
 enum { ARMOS = 0x53, LANMOLA = 0x54, MOLDORM = 0x09, HELMASAUR = 0x92, ARRGHUS = 0x8C, MOTHULA = 0x88, BLIND = 0xCE,
-       KHOLDSTARE = 0xA2, KHOLDSTARE_SHELL = 0xA3, VITREOUS = 0xBD, TRINEXX = 0xCB, TRINEXX_ICE = 0xCC, TRINEXX_FIRE = 0xCD };
+       KHOLDSTARE = 0xA2, KHOLDSTARE_SHELL = 0xA3, VITREOUS = 0xBD, TRINEXX = 0xCB, TRINEXX_FIRE = 0xCC, TRINEXX_ICE = 0xCD };
 
 /* The boss a sprite type is or belongs to, 0 for none. Agahnim and Ganon are not here: beating them takes the player away */
 static int z3_boss(int type)
@@ -85,6 +85,7 @@ static int z3_boss(int type)
 #define SPR_A 0xD90
 #define SPR_HP 0xE50
 #define BLIND_ID 0x10       /* Blind is made by the game, not by the room's list (0-15) */
+#define KHOLDSTARE_ID 0x11  /* out of its shell it splits in three the game makes: beaten when the last one is */
 #define BOSS_WAIT 600       /* frames: asked for again sooner, its explosion starts over */
 #define ENEMY_WAIT 60
 #define SPR_TYPE 0xE20
@@ -98,6 +99,7 @@ static int z3_playing(const uint8_t *w) { return (w[0x10] == 0x07 || w[0x10] == 
 /* Slot k's enemy as the ROM's lists name it, -1 for one made by the game */
 static int z3_id(const uint8_t *w, int k)
 {
+    if (w[SPR_TYPE + k] == KHOLDSTARE) return KHOLDSTARE_ID;
     if (w[0x1B]) return w[SPR_N + k] < 16 ? w[SPR_N + k] : -1;
     int n = rd16(w, SPR_N + 2 * k);
     return n < 0x1000 ? n : -1;
@@ -113,6 +115,12 @@ static void add_dead(SmzLive *v, int id)
 {
     for (int i = 0; i < v->ndead; i++) if (v->dead[i] == id) return;
     if (v->ndead < SMZ_DEAD_N) { v->dead[v->ndead++] = (uint16_t)id; v->dead_new = 1; }
+}
+
+static int z3_alive(const uint8_t *w, int type)
+{
+    for (int k = 0; k < 16; k++) if (w[SPR_TYPE + k] == type && w[SPR_STATE + k] >= 9) return 1;
+    return 0;
 }
 
 static int go_to(SmzLive *v, int place, int list)
@@ -148,7 +156,7 @@ static void z3_dead(SmzLive *v, const SmzCoop *c, uint8_t *w, uint32_t now)
     }
     for (int k = 0; k < 16; k++) {
         int st = w[SPR_STATE + k], was = v->was_state[k], type = w[SPR_TYPE + k], boss = z3_boss(type);
-        if (was >= 9 && st && st < 8 && (st != 4 || boss)) add_dead(v, v->was_id[k]);   /* an enemy that scrolls away goes to 0 */
+        if (was >= 9 && st && st < 8 && (st != 4 || boss) && (type != KHOLDSTARE || !z3_alive(w, type))) add_dead(v, v->was_id[k]);   /* an enemy that scrolls away goes to 0 */
         int id = st >= 9 && st <= 11 && (z3_enemy(type) || boss == type) ? z3_id(w, k) : -1;
         if (type == BLIND) id = in && st == 9 && !w[SPR_A + k] ? BLIND_ID : -1;   /* else a head of his or a laser */
         if (id >= 0 && type == 0x4A && w[0xDB0 + k] >= 2) id = -1;   /* the bomb guard's bomb */

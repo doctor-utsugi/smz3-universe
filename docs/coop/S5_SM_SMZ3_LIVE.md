@@ -60,7 +60,8 @@ A boss one player beats dies for the partners in the same room, by its own death
 doors, the boss's bit. Whoever is still in the entrance sees it die as soon as it could be hit.
 
 ALttP: the same damage as any enemy, asked for again only if the health did not change within 60 frames (sooner, Moldorm's
-and Trinexx's explosions start over). Kholdstare waits for its shell and Trinexx for its side heads. Blind is made by the
+and Trinexx's explosions start over). Kholdstare waits for its shell and Trinexx for its side heads. Out of its shell
+Kholdstare splits in three the game makes, so all of it goes by the identity `$11`, and it is beaten when the last one is. Blind is made by the
 game, so it has the identity `$10`; its flying heads have `$0D90` set. Trinexx takes about 20 seconds more, for its second
 half.
 
