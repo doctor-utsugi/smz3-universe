@@ -67,6 +67,15 @@ const char *smz_coop_sm_item_name(int item)
     return item >= 0 && item < 21 ? N[item] : "an item";
 }
 
+const char *smz_coop_sm_item_icon(int item)
+{
+    static const char *const N[21] = {"energy tank.png", "missile.png", "super missile.png", "power bomb.png", "morph bombs.png",
+        "charge beam.png", "ice beam.png", "hi-jump boots.png", "speed booster.png", "wave beam.png", "spazer.png", "spring ball.png",
+        "varia suit.png", "gravity suit.png", "x-ray scope.png", "plasma beam.png", "grappling beam.png", "space jump.png",
+        "screw attack.png", "morphing ball.png", "reserve tank.png"};
+    return item >= 0 && item < 21 ? N[item] : NULL;
+}
+
 int smz_coop_sm_safe(const uint8_t *w) { return rd16(w, 0x0998) == 8; }
 
 int smz_coop_sm_plm_live(const uint8_t *w, int id)
@@ -151,7 +160,7 @@ void smz_coop_sm_apply(SmzCoop *c, uint8_t *w)
 {
     smz_coop_sm_apply_flags(c, w);
     if (!queue_ready(c)) return;
-    int rptr = rd16(c->sram, Q_READ), wptr = rd16(c->sram, Q_WRITE);
+    int rptr = rd16(c->sram, Q_READ), wptr = rd16(c->sram, Q_WRITE), items = 0;
     /* the ROM has given these: their location bits now, unless the item still lies in this room */
     for (int k = 0; k < rptr && k < Q_MAX; k++) {
         int id = c->sram[Q_SHADOW + k];
@@ -164,17 +173,19 @@ void smz_coop_sm_apply(SmzCoop *c, uint8_t *w)
         int drop = o < 0 || (w[SLOT + o] & bit) || queued(c, id, wptr);
         if (!drop && smz_coop_sm_plm_live(w, id)) { i++; continue; }   /* the player may still take it here */
         if (!drop) {
-            if (wptr >= Q_MAX) return;
+            if (wptr >= Q_MAX) break;
             wr16(c->sram, Q_BASE + 4 * wptr, c->give_seat[i] + 1);
             wr16(c->sram, Q_BASE + 4 * wptr + 2, c->give[i]);
             c->sram[Q_SHADOW + wptr] = (uint8_t)id;
             wr16(c->sram, Q_WRITE, ++wptr);
+            items++;
         }
         c->ngive--;
         memmove(c->give + i, c->give + i + 1, sizeof c->give[0] * (size_t)(c->ngive - i));
         memmove(c->give_loc + i, c->give_loc + i + 1, sizeof c->give_loc[0] * (size_t)(c->ngive - i));
         memmove(c->give_seat + i, c->give_seat + i + 1, sizeof c->give_seat[0] * (size_t)(c->ngive - i));
     }
+    smz_coop_note_items(c, items);
 }
 
 void smz_coop_sm_where(const uint8_t *w, int out[5])

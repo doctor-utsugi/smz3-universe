@@ -10,6 +10,7 @@ int smz_coop_sm_or_mask(int o);
 /* Location j's item in the queue's numbering (0-20), read from the running ROM; -1 none */
 int smz_coop_sm_item(const SmzCoop *c, int j);
 const char *smz_coop_sm_item_name(int item);
+const char *smz_coop_sm_item_icon(int item);   /* the tracker's picture, NULL for none */
 /* Location j's bit: offset into the slot image and mask; -1 when j is not a Super Metroid location */
 int smz_coop_sm_loc_flag(int j, int *bit);
 void smz_coop_sm_scan(SmzCoop *c, const uint8_t *w, const SmzTracker *t);

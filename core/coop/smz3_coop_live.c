@@ -202,8 +202,51 @@ static void sm_dead(SmzLive *v, const SmzCoop *c, uint8_t *w, uint32_t now)
 static int cam_x(const uint8_t *w) { return rd16(w, 0x911); }
 static int cam_y(const uint8_t *w) { return rd16(w, 0x915); }
 
+#define GUN_TILE 0xDF
+#define FN_NO_GRAPPLE 0xC4F0
+
+/* The tiles the game asks V-blank for ($D0, 7 bytes each: size, source, VRAM word): the cannon's and the grapple beam's */
+static void vram_queue(SmzLive *v, const uint8_t *w)
+{
+    int tail = rd16(w, 0x330), end = tail && tail < 0xF0 ? 0xD0 + tail : 0x1C0;   /* past the tail: an older frame's, until the NMI ends the list */
+    for (int i = 0xD0; i < end && rd16(w, i); i += 7) {
+        int to = rd16(w, i + 5);
+        uint32_t from = rd24(w + i + 2);
+        if (to == 0x6DF0) v->gun = from;
+        else if (to == 0x6200 && rd16(w, i) == 0x20) v->tip = from;
+        else if (to == 0x6210 && rd16(w, i) == 0x80) v->rope = from;
+    }
+}
+
+static void fx_mine(SmzLive *v, const uint8_t *w)
+{
+    uint8_t *m = v->fx;
+    memset(m, 0, sizeof v->fx);
+    m[0] = SMZ_FAST_FX;
+    wr16(m, SMZ_FX_ROOM, rd16(w, 0x79B));
+    for (int e = 0; e < 128 && rd16(w, 0xD32) != FN_NO_GRAPPLE && v->rope; e++) {   /* how it is turned, from what the game drew */
+        const uint8_t *o = w + 0x370 + 4 * e;
+        if (o[1] >= 0xE0 || (o[3] & 0x0F) != 0x0A || o[2] < 0x20 || o[2] > 0x24) continue;
+        m[SMZ_FX_ATTR + (o[2] == 0x20)] = o[3];
+        m[SMZ_FX_ON] |= 1;
+    }
+    if (m[SMZ_FX_ON]) {
+        wr16(m, SMZ_FX_BEAM, rd16(w, 0xD1A)); wr16(m, SMZ_FX_BEAM + 2, rd16(w, 0xD1C));
+        wr16(m, SMZ_FX_BEAM + 4, rd16(w, 0xD08)); wr16(m, SMZ_FX_BEAM + 6, rd16(w, 0xD0C));
+        wr24(m + SMZ_FX_TIP, v->tip); wr24(m + SMZ_FX_ROPE, v->rope);
+    }
+    if (rd16(w, 0x592) & 0x8000 && w[0xCEB]) {
+        m[SMZ_FX_ON] |= 2;
+        wr16(m, SMZ_FX_BLAST, rd16(w, 0xCE2)); wr16(m, SMZ_FX_BLAST + 2, rd16(w, 0xCE4));
+        m[SMZ_FX_RADIUS] = w[0xCEB];
+        wr16(m, SMZ_FX_COLOUR, (w[0x74] & 31) | (w[0x75] & 31) << 5 | (w[0x76] & 31) << 10);
+    }
+}
+
 static void samus_mine(SmzLive *v, const uint8_t *w)
 {
+    vram_queue(v, w);
+    fx_mine(v, w);
     uint8_t *m = v->samus;
     int x = rd16(w, 0xAF6), y = rd16(w, 0xAFA), n = 0;
     m[0] = SMZ_FAST_SAMUS;
@@ -219,12 +262,13 @@ static void samus_mine(SmzLive *v, const uint8_t *w)
         g[3] = (uint8_t)(rd16(t, 3) / 32 > 16 ? 16 : rd16(t, 3) / 32);
         g[4] = (uint8_t)(rd16(t, 5) / 32 > 16 ? 16 : rd16(t, 5) / 32);
     }
+    wr24(m + SMZ_SAMUS_GUN, v->gun);
     int sx = x - cam_x(w), sy = y - cam_y(w);
     for (int e = 0; e < 128 && n < SMZ_SAMUS_N; e++) {
         const uint8_t *o = w + 0x370 + 4 * e;
         int hi = w[0x570 + e / 4] >> (e % 4 * 2) & 3;
         if (o[1] >= 0xE0 && o[1] < 0xF1) continue;                 /* off the screen */
-        if (o[2] >= 0x20 || (o[3] & 0x0F) != 0x08) continue;       /* only hers: her tiles, table 0, palette 4 */
+        if ((o[2] >= 0x20 && o[2] != GUN_TILE) || (o[3] & 0x0F) != 0x08) continue;   /* only hers: her tiles, table 0, palette 4 */
         int ex = o[0] - (hi & 1 ? 256 : 0), ey = o[1] >= 0xF1 ? o[1] - 256 : o[1], dx = ex - sx, dy = ey - sy;
         if (dx < -128 || dx > 127 || dy < -128 || dy > 127) continue;
         uint8_t *g = m + SMZ_SAMUS_ENTRIES + 4 * n++;
@@ -258,15 +302,15 @@ static int in_file(const uint8_t *w, int game)
 
 void smz_live_frame(SmzLive *v, const SmzCoop *c, uint8_t *w, const uint8_t *seen, size_t wl, const uint8_t *s, size_t sl, uint32_t now)
 {
-    v->samus_len = v->shots_len = v->link_len = 0;
+    v->samus_len = v->shots_len = v->link_len = v->fx[0] = 0;
     if (!v->rom || wl < 0x20000) return;
     smz3_game g = smz3_current_game(s, sl);
     int game = g == SMZ3_GAME_ZELDA ? 1 : g == SMZ3_GAME_METROID ? 2 : 0;
-    if (game != v->game) { v->game = game; v->place = -1; v->ndead = 0; v->have_cam = 0; }
+    if (game != v->game) { v->game = game; v->place = -1; v->ndead = 0; v->have_cam = 0; v->nqueue = 0; }
     if (!in_file(w, game)) { v->place = -1; v->ndead = 0; }   /* a death or a load brings the enemies back */
     if (game == 1) {
         if (!c->share_none) z3_dead(v, c, w, now);
-        if (!smz3_z3_alone()) v->link_len = smz_pose_mine(seen, wl, v->link);
+        if (!smz_coop_z3_live(c)) v->link_len = smz_pose_mine(seen, wl, v->link);
     } else if (game == 2) {
         memcpy(v->cam[1], v->cam[0], sizeof v->cam[0]);
         v->cam[0][0] = cam_x(seen); v->cam[0][1] = cam_y(seen);
@@ -279,7 +323,7 @@ void smz_live_frame(SmzLive *v, const SmzCoop *c, uint8_t *w, const uint8_t *see
 }
 
 /* ---- the channel ---- */
-enum { STEP_BODY = 1, STEP_SHOTS = 2, STEP_COLOURS = 4 };
+enum { STEP_BODY = 1, STEP_SHOTS = 2, STEP_COLOURS = 4, STEP_FX = 8 };
 
 static int tiles_out(SmzLive *v, uint8_t *out)
 {
@@ -306,7 +350,7 @@ static int next_out(SmzLive *v, const SmzCoop *c, uint8_t *out, uint32_t now)
         for (int i = 0; i < v->ndead; i++) wr16(out, SMZ_DEAD_IDS + 2 * i, v->dead[i]);
         return SMZ_DEAD_IDS + 2 * v->ndead;
     }
-    if (now - v->sent >= SMZ_POSE_MS) { v->sent = now; v->step = STEP_BODY | STEP_SHOTS | STEP_COLOURS; }
+    if (now - v->sent >= SMZ_POSE_MS) { v->sent = now; v->step = STEP_BODY | STEP_SHOTS | STEP_COLOURS | STEP_FX; }
     if (v->step & STEP_BODY) {
         v->step &= ~STEP_BODY;
         int n = v->game == 2 ? v->samus_len : v->link_len;
@@ -317,6 +361,11 @@ static int next_out(SmzLive *v, const SmzCoop *c, uint8_t *out, uint32_t now)
         int some = v->shots_len > SMZ_SHOTS_LIST;
         if (v->shots_len && (some || v->shots_had)) { v->shots_had = some; memcpy(out, v->shots, (size_t)v->shots_len); return v->shots_len; }
     }
+    if (v->step & STEP_FX) {
+        v->step &= ~STEP_FX;
+        int some = v->fx[0] && v->fx[SMZ_FX_ON];
+        if (v->fx[0] && (some || v->fx_had)) { v->fx_had = some; memcpy(out, v->fx, SMZ_FX_LEN); return SMZ_FX_LEN; }
+    }
     if (v->step & STEP_COLOURS) {
         v->step &= ~STEP_COLOURS;
         if (v->samus_len && (v->colours_new || now - v->colours_sent >= 1000)) {
@@ -325,7 +374,7 @@ static int next_out(SmzLive *v, const SmzCoop *c, uint8_t *out, uint32_t now)
             return sizeof v->colours;
         }
     }
-    if (v->nqueue && v->load < 10000) {   /* what the others leave of the relay's 120 a second, past which it drops them */
+    if (v->nqueue && v->game == 2 && v->load < 10000) {   /* what the others leave of the relay's 120 a second, past which it drops them */
         int n = tiles_out(v, out);
         if (n) return n;
     }
@@ -370,7 +419,7 @@ static int samus_in(SmzLive *v, int s, const uint8_t *m, int n, uint32_t now)
 
 int smz_live_in(SmzLive *v, const SmzCoop *c, const uint8_t *in, int len, uint32_t now)
 {
-    if (len < 3 || len > SMZ_FAST_MAX + 1 || in[0] >= 4 || in[1] < SMZ_FAST_DEAD || in[1] > SMZ_FAST_TILES) return 0;
+    if (len < 3 || len > SMZ_FAST_MAX + 1 || in[0] >= 4 || in[1] < SMZ_FAST_DEAD || in[1] > SMZ_FAST_FX) return 0;
     int s = in[0], n = len - 1;
     const uint8_t *m = in + 1;
     if (!v->rom || (m[0] >= SMZ_FAST_WANT && !v->skin)) return 1;   /* A Link to the Past alone has no Samus to send */
@@ -384,6 +433,12 @@ int smz_live_in(SmzLive *v, const SmzCoop *c, const uint8_t *in, int len, uint32
         break;
     case SMZ_FAST_SHOTS:
         if (n >= SMZ_SHOTS_LIST && m[SMZ_SHOTS_COUNT] <= SMZ_SHOTS_N && n >= SMZ_SHOTS_LIST + 6 * m[SMZ_SHOTS_COUNT]) { memcpy(v->in_shots[s], m, (size_t)n); v->shots_at[s] = now ? now : 1; }
+        break;
+    case SMZ_FAST_FX:
+        if (n < SMZ_FX_LEN) break;
+        v->was_radius[s] = m[SMZ_FX_RADIUS] > v->in_fx[s][SMZ_FX_RADIUS] ? v->in_fx[s][SMZ_FX_RADIUS] : m[SMZ_FX_RADIUS];
+        memcpy(v->in_fx[s], m, SMZ_FX_LEN);
+        v->fx_at[s] = now ? now : 1;
         break;
     case SMZ_FAST_WANT:
         if (n >= 3 && m[1] == c->seat && m[2] <= SMZ_WANT_N && n >= 3 + 3 * m[2])
@@ -412,7 +467,9 @@ int smz_live_in(SmzLive *v, const SmzCoop *c, const uint8_t *in, int len, uint32
  * last (dma.asm swaps the two), so it covers what the upper one put there. */
 static uint32_t tile_src(const uint8_t *p, int ch)
 {
+    if (ch == GUN_TILE) return rd24(p + SMZ_SAMUS_GUN);
     int row = ch >> 4, col = ch & 15;
+    if (ch > 0x1F) return 0;
     const uint8_t *up = p + SMZ_SAMUS_SRC, *lo = up + 5;
     if (col >= 8 && col - 8 < lo[3 + row]) return rd24(lo) + 32u * (uint32_t)((row ? lo[3] : 0) + col - 8);
     if (col < up[3 + row]) return rd24(up) + 32u * (uint32_t)((row ? up[3] : 0) + col);
@@ -438,7 +495,7 @@ static const uint8_t *own_tile(SmzLive *v, int s, uint32_t src)
     return NULL;
 }
 
-static uint32_t part_src(const uint8_t *p, const uint8_t *g, int k) { return tile_src(p, (g[2] + (k & 1) + (k >> 1) * 16) & 0x1F); }
+static uint32_t part_src(const uint8_t *p, const uint8_t *g, int k) { return tile_src(p, g[2] == GUN_TILE ? GUN_TILE : (g[2] + (k & 1) + (k >> 1) * 16) & 0x1F); }
 
 /* Pose p can be drawn whole in partner s's own tiles; asks for the ones missing */
 static int pose_whole(SmzLive *v, int s, const uint8_t *p)
@@ -468,6 +525,60 @@ static SmzPiece *piece(SmzPiece *out, int *made, int max, int x, int y, int size
     memset(pc, 0, sizeof *pc);
     pc->x = (int16_t)x; pc->y = (int16_t)y; pc->w = pc->h = (uint8_t)size; pc->prio = (uint8_t)prio;
     return pc;
+}
+
+static int isqrt(int n)
+{
+    int r = 0;
+    for (int b = 1 << 14; b; b >>= 1) if ((r | b) * (r | b) <= n) r |= b;
+    return r;
+}
+
+#define BEAM_COLOUR 0x7F91
+
+/* A partner's grapple beam: a rope tile every 8 pixels from the cannon, the tip at its end */
+static void beam_pieces(const SmzLive *v, const uint8_t *f, const int cam[2], const uint16_t *cgram, uint32_t now, SmzPiece *out, int *made, int max)
+{
+    int x = rd16(f, SMZ_FX_BEAM), y = rd16(f, SMZ_FX_BEAM + 2), dx = rd16(f, SMZ_FX_BEAM + 4) - x, dy = rd16(f, SMZ_FX_BEAM + 6) - y;
+    if (dx < -256 || dx > 256 || dy < -256 || dy > 256) return;
+    int len = isqrt(dx * dx + dy * dy), n = len / 8;
+    uint16_t pal[16];   /* the game sets the beam's colour only in the shooter's palette */
+    memcpy(pal, cgram + 128 + 5 * 16, sizeof pal);
+    pal[15] = BEAM_COLOUR;
+    for (int i = 0; i <= n; i++) {
+        int tip = i == n, attr = f[SMZ_FX_ATTR + tip], at = tip ? len : 8 * i;
+        const uint8_t *px = sm_at(v, rd24(f + (tip ? SMZ_FX_TIP : SMZ_FX_ROPE)) + (tip ? 0 : 32u * ((uint32_t)(n - i) + now / 64 & 3)), 32);
+        SmzPiece *pc = px ? piece(out, made, max, x + (len ? dx * at / len : 0) - 4 - cam[0], y + (len ? dy * at / len : 0) - 4 - cam[1], 8, attr >> 4 & 3) : NULL;
+        if (!pc) continue;
+        smz_draw_tile(pc, 0, 0, px, pal, attr & 0x40, attr & 0x80, 8);
+        clip_hud(pc);
+    }
+}
+
+int smz_live_blasts(const SmzLive *v, const SmzCoop *c, const uint8_t *w, size_t wl, int back, uint32_t now, SmzBlast out[4])
+{
+    int n = 0;
+    if (!v->rom || v->game != 2 || !v->have_cam || wl < 0x20000 || rd16(w, 0x998) != 8) return 0;
+    for (int s = 0; s < 4; s++) {
+        const uint8_t *f = v->in_fx[s];
+        uint32_t t = now - v->fx_at[s];
+        if (s == c->seat || !v->fx_at[s] || t >= SMZ_OBJS_STALE_MS || !(f[SMZ_FX_ON] & 2) || rd16(f, SMZ_FX_ROOM) != rd16(w, 0x79B)) continue;
+        int r = f[SMZ_FX_RADIUS], rgb = rd16(f, SMZ_FX_COLOUR);
+        if (t < SMZ_POSE_MS) r = v->was_radius[s] + (r - v->was_radius[s]) * (int)t / SMZ_POSE_MS;
+        out[n++] = (SmzBlast){rd16(f, SMZ_FX_BLAST) - v->cam[back ? 1 : 0][0], rd16(f, SMZ_FX_BLAST + 2) - v->cam[back ? 1 : 0][1], r, r * 3 / 4,
+                              (uint32_t)(rgb & 31) << 19 | (uint32_t)(rgb >> 5 & 31) << 11 | (uint32_t)(rgb >> 10 & 31) << 3};
+    }
+    return n;
+}
+
+int smz_blast_line(const SmzBlast *b, int y, int *x0, int *x1)
+{
+    int dy = y - b->y;
+    if (y <= HUD_LINES || b->ry <= 0 || dy < -b->ry || dy > b->ry) return 0;
+    int half = b->rx * isqrt(b->ry * b->ry - dy * dy) / b->ry;
+    *x0 = b->x - half < 0 ? 0 : b->x - half;
+    *x1 = b->x + half > 256 ? 256 : b->x + half;
+    return *x0 < *x1;
 }
 
 static int samus_here(const SmzLive *v, const SmzCoop *c, int s, int room, uint32_t now)
@@ -513,6 +624,9 @@ static int samus_pieces(SmzLive *v, const SmzCoop *c, const uint8_t *w, const ui
                     clip_hud(pc);
                 }
             }
+        const uint8_t *f = v->in_fx[s];
+        if (v->fx_at[s] && now - v->fx_at[s] < SMZ_OBJS_STALE_MS && rd16(f, SMZ_FX_ROOM) == room && f[SMZ_FX_ON] & 1 && cgram)
+            beam_pieces(v, f, cam, cgram, now, out, &made, shots_max);
         left -= made - before;
         int span = (int)(v->at[s] - v->pat[s]), t = (int)(now - v->at[s]), x = rd16(p, SMZ_SAMUS_X), y = rd16(p, SMZ_SAMUS_Y);
         if (span < 16) span = 16;
@@ -542,9 +656,14 @@ static int samus_pieces(SmzLive *v, const SmzCoop *c, const uint8_t *w, const ui
         if (names && c->label[s] && c->names[s][0] && top < 999 && made < max) {
             int len = (int)strlen(c->names[s]), lw = (len < 16 ? len : 16) * SMZ_COOP_FONT_W + 2, lh = SMZ_COOP_FONT_H + 2;
             int lx = sx - lw / 2, ly = top - SMZ_COOP_FONT_H - 3;
-            for (int i = 0; i < placed; i++)
-                if (lx < lab[i][0] + lab[i][2] && lab[i][0] < lx + lw && ly < lab[i][1] + lh && lab[i][1] < ly + lh) { ly = lab[i][1] - lh - 1; i = -1; }
-            if (ly < HUD_LINES + 1) ly = HUD_LINES + 1;
+            int down = ly < HUD_LINES + 1;   /* upwards over the names in the way; downwards from the HUD when there is no room */
+            if (down) ly = HUD_LINES + 1;
+            for (int i = 0; i < placed; i++) {
+                if (lx >= lab[i][0] + lab[i][2] || lab[i][0] >= lx + lw || ly >= lab[i][1] + lh || lab[i][1] >= ly + lh) continue;
+                ly = down ? lab[i][1] + lh + 1 : lab[i][1] - lh - 1;
+                if (!down && ly < HUD_LINES + 1) { ly = HUD_LINES + 1; down = 1; }
+                i = -1;
+            }
             lab[placed][0] = lx; lab[placed][1] = ly; lab[placed++][2] = lw;
             made += smz_draw_label(out + made, max - made, sx, ly, c->names[s], SMZ_SEAT_RGB[s]);
         }

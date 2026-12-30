@@ -56,10 +56,12 @@ typedef struct {
     int noticed_where, noticed_bits;         /* the room a "partner opened something here" line was for, and its bits */
     uint8_t ow_snap[0x2000];                 /* the map16 tilemap before an area event's overlay was drawn live */
     int key_room_at, key_got_bits, key_spent_bits, key_prev402, key_prev400;   /* what the room marked since the last scan: a key's cause */
-    int dead;                /* Link is in the game over module ($10 = 12): a death goes out once as it starts */
+    int dead;                /* the player is dying: a death goes out once as it starts */
     int ping_x[4], ping_y[4], ping_seq[4];   /* each seat's last mark on the tracker map (half-size map pixels); seq goes up with each */
     int tunic[4], label[4];                  /* each seat's tunic (0: the sprite's own, else 0x8000 | BGR555) and name label */
     char sprite[4][20];                      /* each seat's Link block hash ("" for original Link): GET /api/coop/sprite when it changes */
+    int z3_runs;                             /* SMZ3: ALttP is the game running this frame, with a file started */
+    int chest_wait, chest_room;              /* SMZ3: a queued item's chest ($0402 bit) the ROM has yet to draw opened, and its room */
     int share_none;                          /* the room shares nothing (race mode): players only see each other */
     int my_tunic, my_label;                  /* this player's, sent with every poll (smz_coop_me_json) */
     char seed[16], made[16];                 /* the room's seed and the app version it was made with, from the poll */
@@ -88,6 +90,10 @@ void smz_coop_frame(SmzCoop *c, uint8_t *wram, size_t wram_len, const SmzTracker
  * fit. Once the poll carrying them got an answer, smz_coop_sent drops them; a failed poll sends them again. */
 int smz_coop_events_json(const SmzCoop *c, char *out, size_t cap, int *count);
 void smz_coop_sent(SmzCoop *c, int count);
+/* The ALttP that runs has the co-op code in its ROM: chests, doors, bushes, torches, objects and sounds are shared live. */
+int smz_coop_z3_live(const SmzCoop *c);
+/* More than 3 items came at once (who joins late, a new file): one note for all, their boxes are skipped by the ROM. */
+void smz_coop_note_items(SmzCoop *c, int items);
 /* The player started a new file: forgets what this one had, and the next poll asks for the room's whole state. */
 void smz_coop_new_file(SmzCoop *c);
 /* Takes a poll answer: the others' events, or the room's state after a reconnect, its seq for the next esince, and the seat. */

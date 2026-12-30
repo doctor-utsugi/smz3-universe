@@ -14,7 +14,7 @@
 
 #define SMZ_LINK_BLOCK (0x7000 + 120 + 4)   /* Link's sheet, 4 palettes (green, blue, red mail, bunny), 2 glove colours */
 #define SMZ_LINK_B64 ((SMZ_LINK_BLOCK + 2) / 3 * 4)
-#define SMZ_PIECES 96
+#define SMZ_PIECES 124   /* the 3DS atlas has 128 slots, the last ones for the blasts */
 
 enum { SMZ_PIECE_UNDER_LINK = 1, SMZ_PIECE_LABEL = 2 };
 

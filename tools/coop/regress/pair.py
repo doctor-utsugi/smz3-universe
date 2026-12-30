@@ -975,7 +975,7 @@ def sc_map_head(room, a, b, check, out):
     b.run(150)
     room.sync(rounds=2)
     b.run(2)
-    h = b.peek(0x17900, 8)
+    h = b.peek(0x17AA0, 8)
     b.shot(out + '/map_head_b.bmp')
     check('map_head', "B's map has one head, at A's place", h[0] == 1 and h[2] | h[3] << 8 == ax and h[4] | h[5] << 8 == ay,
           ' '.join('%02X' % x for x in h) + ' A at %d,%d' % (ax, ay))
@@ -1086,7 +1086,7 @@ def sc_three_map_heads(room, a, b, check, out):
     b.run(150)
     room.sync(rounds=2)
     b.run(2)
-    h = b.peek(0x17900, 14)
+    h = b.peek(0x17AA0, 14)
     b.shot(out + '/three_map_heads_b.bmp')
     got = {h[2 + 6 * i + 4]: (h[2 + 6 * i] | h[3 + 6 * i] << 8, h[4 + 6 * i] | h[5 + 6 * i] << 8) for i in range(min(h[0], 2))}
     check('three_map_heads', "B's map has two heads", h[0] == 2, ' '.join('%02X' % x for x in h))

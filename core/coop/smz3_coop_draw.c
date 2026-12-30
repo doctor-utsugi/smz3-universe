@@ -275,9 +275,8 @@ int smz_draw_label(SmzPiece *out, int max, int cx, int y, const char *name, uint
 
 /* Where the world map ($10 0E, $11 07) draws an overworld position (x, y, as Link's $22 and $20), as the game places
  * Link's own icon: 1 and the icon's centre on screen, 0 when it is off the map shown. */
-static int map_point(const uint8_t *w, const uint8_t *rom, int x, int y, int *px, int *py)
+static int map_point(const uint8_t *w, const uint8_t *tab, int x, int y, int *px, int *py)
 {
-    const uint8_t *tab = rom + MAP_TAB;
     int m7y = rd16(w, 0x63A), hofs = rd16(w, 0xE0);
     if (!w[0x636]) {   /* the whole world */
         int j = -(y >> 4) + m7y + (y >> 3 & 1) - 0xC0;
@@ -315,14 +314,14 @@ static int map_point(const uint8_t *w, const uint8_t *rom, int x, int y, int *px
 
 /* The world map shown ($10 0E, $11 07, $0200 5): the partners' names over the heads the ROM draws there (map_heads in
  * smz3_coop.c), at the same spots. */
-static int map_names(const SmzCoop *c, const uint8_t *w, const uint8_t *rom, int show_names, SmzPiece *out, int max)
+static int map_names(const SmzCoop *c, const uint8_t *w, const uint8_t *tab, int show_names, SmzPiece *out, int max)
 {
     int made = 0, dark = (w[0x8A] & 0x40) != 0, placed = 0, box[4][3];
     for (int s = 0; show_names && s < 4 && made < max; s++) {
         const int *o = c->ow_spot[s];
         int mx, my;
         if (s == c->seat || !c->where_on[s] || !o[2] || o[2] - 1 != dark || !c->names[s][0]) continue;
-        if (!map_point(w, rom, o[0], o[1], &mx, &my)) continue;
+        if (!map_point(w, tab, o[0], o[1], &mx, &my)) continue;
         /* partners at the same spot (the door a game starts at): each name goes above the one already there */
         int len = (int)strlen(c->names[s]), h = SMZ_COOP_FONT_H + 2, half = (len > 16 ? 16 : len) * SMZ_COOP_FONT_W / 2 + 1;
         int y = my - 8 - h;
@@ -340,7 +339,7 @@ int smz_draw_partners(SmzDraw *d, const SmzCoop *c, const SmzPoses *ps, const ui
 {
     if (wl < 0x18000 || !rom || rom_len < 0xE0000) return 0;
     if (w[0x10] == 0x0E && w[0x11] == 0x07 && w[0x200] == 5)
-        return rom_len > 0x500000 ? 0 : map_names(c, w, rom, show_names, out, max);   /* SMZ3's ROM draws no partners' heads there */
+        return smz_coop_z3_live(c) ? map_names(c, w, rom + z3_at(rom_len, MAP_TAB), show_names, out, max) : 0;
     if (!d->have_cam) return 0;
     const int *cam = d->cam[back ? 1 : 0];
     int order[4], n = 0, made = 0, placed = 0, lab[4][3];   /* the names drawn: x, y, width */

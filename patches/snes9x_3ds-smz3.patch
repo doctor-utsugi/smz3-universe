@@ -1567,7 +1567,7 @@ new file mode 100644
 index 0000000..c4e7190
 --- /dev/null
 +++ b/source/smz3coop.cpp
-@@ -0,0 +1,439 @@
+@@ -0,0 +1,463 @@
 +#include "smz3coop.h"
 +#include "smz3online.h"
 +
@@ -1754,11 +1754,14 @@ index 0000000..c4e7190
 +        smzCoopDrawOn = vbOn = true;
 +        const uint8_t *vb = vbHave ? vbWram : wram;
 +        smz_live_frame(&live, &co, wram, vb, len, co.sram, co.sram_len, smz3_ws_ms());
-+        if (!smz3_z3_alone() && live.game == 1) {   // SMZ3 in ALttP: Link alone, its ROM has no co-op code
++        bool z3Live = smz_coop_z3_live(&co);
++        poses.world_off = co.share_none;
++        if (!z3Live) mineLen = objsLen = sfxLen = cellsLen = torchLen = 0;
++        if (!z3Live && live.game == 1) {   // an SMZ3 ROM without the co-op code: Link alone
 +            smz_draw_frame_end(&draw, vb, len);
 +            smz_tunic_wram(&draw, wram, len, coRom, coRomLen, lookTunic);
 +        }
-+        if (smz3_z3_alone()) {   // ALttP alone only: SMZ3's ROM has no co-op code, and $7F is SM's while it runs
++        if (z3Live) {   // the ROM's co-op code does these; $7F is Super Metroid's while that runs
 +            int n = smz_pose_mine(vb, len, poseMine);
 +            if (n) mineLen = n;
 +            u32 now = smz3_ws_ms();
@@ -1922,6 +1925,7 @@ index 0000000..c4e7190
 +
 +#define ATLAS_W 256   // 16 x 8 slots of 16 x 16, one a piece
 +#define ATLAS_H 128
++#define BLAST_QUADS 120
 +
 +static bool atlasReady()
 +{
@@ -1950,13 +1954,15 @@ index 0000000..c4e7190
 +            ? smz_live_partners(&live, &draw, &co, &poses, Memory.RAM, 0x20000, Memory.VRAM, (const uint16_t *)PPU.CGDATA, 1,
 +                                showNames, smz3_ws_ms(), pieces, SMZ_PIECES)
 +            : 0;
++    SmzBlast blast[4];
++    int nb = co.on && coRom && Memory.RAM ? smz_live_blasts(&live, &co, Memory.RAM, 0x20000, 1, smz3_ws_ms(), blast) : 0;
 +    unlock();
-+    if (n <= 0 || !atlasReady()) return;
++    if ((n <= 0 && !nb) || !atlasReady()) return;
 +    if (n > (ATLAS_W / 16) * (ATLAS_H / 16)) n = (ATLAS_W / 16) * (ATLAS_H / 16);
 +
 +    SVertexList *vl = &GPU3DS.vertices[VBO_SCENE_TILE];
 +    int first = vl->from + vl->count, room = (int)(vl->sizeInBytes / 2 / vl->vertexSize) - first;
-+    if (room < 2 * n) return;
++    if (room < 2 * n + nb * BLAST_QUADS * 2) return;
 +
 +    u16 *tex = (u16 *)GPU3DS.textures[SNES_COOP].tex.data;
 +    int hiShift = GPU3DSExt.render2x.enabled ? 1 : 0, lines = PPU.ScreenHeight < 240 ? PPU.ScreenHeight : 239;
@@ -1979,9 +1985,21 @@ index 0000000..c4e7190
 +                              su, sv + v0, su + pc->w, sv + v0 + (y1 - y0), 0);
 +        mode[quads++] = pc->flags & SMZ_PIECE_LABEL ? 2 : pc->flags & SMZ_PIECE_UNDER_LINK ? 1 : 0;
 +    }
++    int blastQuads = 0;
++    for (int i = 0, x0, x1; i < nb; i++) {   // a power bomb's blast: strips of 2 lines in its colour, from the atlas's last slots
++        int su = ATLAS_W - 16 * (i + 1), sv = ATLAS_H - 16;
++        u32 c = blast[i].rgb;
++        for (int k = 0; k < 256; k++)
++            tex[atlasAt(su + (k & 15), sv + (k >> 4))] = (u16)(((c >> 19) & 31) << 11 | ((c >> 11) & 31) << 6 | ((c >> 3) & 31) << 1 | 1);
++        for (int y = 0; y < lines; y += 2) {
++            if (!smz_blast_line(blast + i, y, &x0, &x1)) continue;
++            gpu3dsAddTileVertexes(x0 << hiShift, y, x1 << hiShift, y + 2 > lines ? lines : y + 2, su + 4, sv + 4, su + 12, sv + 12, 0);
++            blastQuads++;
++        }
++    }
 +    vl->from += vl->count;
 +    vl->count = 0;
-+    if (!quads) return;
++    if (!quads && !blastQuads) return;
 +    GSPGPU_FlushDataCache(tex, GPU3DS.textures[SNES_COOP].tex.size);
 +
 +    SGPURenderState saved = GPU3DS.currentRenderState;
@@ -2003,6 +2021,12 @@ index 0000000..c4e7190
 +        for (k = i + 1; k < quads && mode[k] == mode[i]; k++) {}
 +        C3D_DepthTest(mode[i] != 2, func[mode[i]], GPU_WRITE_COLOR);
 +        C3D_DrawArrays(vl->primitive, first + 2 * i, 2 * (k - i));
++    }
++    if (blastQuads) {
++        st->alphaBlending = ALPHA_BLENDING_ADD;
++        gpu3dsApplyRenderState(st);
++        C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
++        C3D_DrawArrays(vl->primitive, first + 2 * quads, 2 * blastQuads);
 +    }
 +    GPU3DS.appliedRenderState.depthTest = SGPU_STATE_UNSET;   // the depth function was set here, past the render state
 +    GPU3DS.currentRenderState = saved;

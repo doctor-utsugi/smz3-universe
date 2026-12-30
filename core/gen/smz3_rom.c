@@ -1,4 +1,5 @@
 #include <string.h>
+#include "smz3_puppet_data.h"
 #include "smz3_rom.h"
 
 void smz_rom_combine(uint8_t *out, const uint8_t *sm, const uint8_t *z3)
@@ -203,8 +204,71 @@ const char *const SMZ_DEFAULT_CAS_IPS[] = {
 };
 const int SMZ_DEFAULT_CAS_IPS_COUNT = (int)(sizeof SMZ_DEFAULT_CAS_IPS / sizeof SMZ_DEFAULT_CAS_IPS[0]);
 
+int smz_rom_quiet_boxes(uint8_t *rom, uint32_t entry, uint32_t hook, uint32_t queue)
+{
+    static const uint8_t WAS[4] = {0x08, 0x8B, 0xDA, 0x5A}, TO_HOOK[4] = {0x5C, 0x00, 0xF0, 0x85};
+    uint8_t q0 = (uint8_t)queue, q1 = (uint8_t)(queue >> 8), q2 = (uint8_t)(queue >> 16);
+    const uint8_t code[] = {
+        0x08, 0xC2, 0x30, 0x48,                     /* PHP : REP #$30 : PHA */
+        0xAF, (uint8_t)(q0 + 2), q1, q2,            /* LDA the write pointer */
+        0x38, 0xEF, q0, q1, q2,                     /* SEC : SBC the read pointer: how many wait */
+        0xC9, 0x04, 0x00, 0x90, 0x08,               /* CMP #4 : BCC show */
+        0xC9, 0x00, 0x04, 0xB0, 0x03,               /* CMP #$400 (more than it holds) : BCS show */
+        0x68, 0x28, 0x6B,                           /* PLA : PLP : RTL */
+        0x68, 0x28, 0x08, 0x8B, 0xDA, 0x5A,         /* show: PLA : PLP, then what the jump replaced */
+        0x5C, 0x84, 0x80, 0x85,                     /* JML $858084 */
+    };
+    if (memcmp(rom + entry, WAS, 4)) return -1;
+    for (size_t i = 0; i < sizeof code; i++) if (rom[hook + i] != rom[hook] || (rom[hook] && rom[hook] != 0xFF)) return -1;
+    memcpy(rom + hook, code, sizeof code);
+    memcpy(rom + entry, TO_HOOK, 4);
+    return 0;
+}
+
+/* The same in ALttP: PostItemAnimation's JSL Main_ShowTextMessage ($1C:FD69), which opens "received from", goes to $85:F040 */
+static int quiet_dialogs(uint8_t *rom)
+{
+    enum { SITE = 0x38CD61, HOOK = 0x5F040 };
+    static const uint8_t WAS[4] = {0x22, 0x69, 0xFD, 0x1C}, TO_HOOK[4] = {0x22, 0x40, 0xF0, 0x85};
+    static const uint8_t CODE[] = {
+        0xAD, 0xF8, 0x19, 0xC9, 0x02, 0xD0, 0x38,       /* LDA $19F8 : CMP #2 (a partner's item) : BNE show */
+        0xC2, 0x20, 0xAF, 0x02, 0x66, 0xA2,             /* REP #$20 : LDA $A26602 */
+        0x38, 0xEF, 0x00, 0x66, 0xA2,                   /* SEC : SBC $A26600: how many wait after this one */
+        0xC9, 0x03, 0x00, 0x90, 0x26,                   /* CMP #3 : BCC show16 */
+        0xC9, 0x00, 0x04, 0xB0, 0x21,                   /* CMP #$400 : BCS show16 */
+        0xE2, 0x20, 0x68, 0x68, 0x68,                   /* SEP #$20 : drop the return address, then what .noDialog does */
+        0x9C, 0xF0, 0x19, 0x9C, 0xF2, 0x19, 0x9C, 0xF4, 0x19, 0x9C, 0xF6, 0x19, 0x9C, 0xF8, 0x19, 0x9C, 0xFA, 0x19, 0x9C, 0xFC, 0x19,
+        0x9C, 0xE9, 0x02, 0xBD, 0x5E, 0x0C, 0x6B,       /* STZ $02E9 : LDA $0C5E,X : RTL */
+        0xE2, 0x20,                                     /* show16: SEP #$20 */
+        0x5C, 0x69, 0xFD, 0x1C,                         /* show: JML Main_ShowTextMessage */
+    };
+    if (memcmp(rom + SITE, WAS, 4)) return -1;
+    for (size_t i = 0; i < sizeof CODE; i++) if (rom[HOOK + i] != 0xFF && rom[HOOK + i]) return -1;
+    memcpy(rom + HOOK, CODE, sizeof CODE);
+    memcpy(rom + SITE, TO_HOOK, 4);
+    return 0;
+}
+
+/* tools/coop/puppet.asm in the ALttP half, as z3_rom_coop_hooks does in the game alone; -1 and nothing written when the
+ * places are not as expected. */
+static int coop_hooks(uint8_t *rom)
+{
+    enum { SITE = 0x408056, ANC = 0x468394, SFX = 0x40811E };
+    static const uint8_t ANC_WAS[4] = {0x22, 0x42, 0x82, 0x08}, SFX_WAS[6] = {0xAD, 0x2E, 0x01, 0x8D, 0x42, 0x21}, TO_HOOK[4] = {0x22, 0x00, 0x00, 0x4C};
+    if (rom[SITE] != 0x22 || memcmp(rom + ANC, ANC_WAS, 4) || memcmp(rom + SFX, SFX_WAS, 6)) return -1;
+    for (int r = 0; r < SMZ3_PUPPET_RUNS; r++)
+        for (unsigned i = 0; SMZ3_PUPPET[r].at >= 0x4C0000 && i < SMZ3_PUPPET[r].len; i++) if (rom[SMZ3_PUPPET[r].at + i]) return -1;
+    for (int r = 0; r < SMZ3_PUPPET_RUNS; r++) memcpy(rom + SMZ3_PUPPET[r].at, SMZ3_PUPPET[r].bytes, SMZ3_PUPPET[r].len);
+    memcpy(rom + SMZ3_PUPPET_FRAME + 1, rom + SITE + 1, 3);
+    memcpy(rom + SITE, TO_HOOK, 4);
+    return 0;
+}
+
 void smz_rom_coop_names(uint8_t *rom, const char *const names[4])
 {
+    smz_rom_quiet_boxes(rom, 0x58080, 0x5F000, 0xA26600);
+    quiet_dialogs(rom);
+    coop_hooks(rom);
     for (int r = 0; r < 4; r++) {   /* as the patch's metadata writes row 0: 12 characters centred, then 4 zero bytes */
         char name[16], row[16];
         const char *n = names && names[r] && names[r][0] ? names[r] : NULL;

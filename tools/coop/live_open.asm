@@ -175,12 +175,12 @@ LiveDoor:
     PHY
     LDA.b $02 : CMP.w #$0032 : BEQ .curtain
     LDA.b $06 : STA.w $068E
-    JSL $81D467                        ; OpenCrackedDoor: the door open at once, $0400 and $068C, tiles and attributes
+    JSL $01D467|!HI                        ; OpenCrackedDoor: the door open at once, $0400 and $068C, tiles and attributes
     BRA .opened
 .curtain
     STZ.b $0C                          ; the slash's own path from the curtain's attribute on ($01:D18A, after the sword
     LDX.b $06                          ; check): $0400 and $068C, the cut tiles and attributes, the overlay upload
-    JSL $81D18A
+    JSL $01D18A|!HI
 .opened
     REP #$30
     PLY
@@ -209,7 +209,7 @@ LiveDoor:
 ; the next frames by the game, which sets the door's bit and the quadrants as for a switch. It ends with RTS.
 .blastWall
     PEA.w $D50C
-    JML $81C68A
+    JML $01C68A|!HI
 
 ; A neighbour's doors changed: the room load's check of the four neighbours again ($01:B759, as Dungeon_LoadRoom calls
 ; it), keeping everything it writes, and the doors it would open from the other side opened
@@ -252,10 +252,10 @@ LiveNeighbours:
 ; end with RTS: they return through the RTL at $81:D50D
 .check
     PEA.w $D50C
-    JML $81B759
+    JML $01B759|!HI
 .doors
     PEA.w $D50C
-    JML $81B7EF
+    JML $01B7EF|!HI
 
 ; The overworld area's bombed entrance ($7EF280 + area, bit 1) its tilemap does not show yet: drawn as the area load does
 ; (Overworld_HandleOverlaysAndBombDoors, $02:EC6B: map16 $0DAE and $0DAF at kSecondaryOverlayPerOw[area], $02:EB29; the
@@ -264,7 +264,7 @@ LiveOverworld:
     JSR LiveOwEvent : BCC + : RTS : +
     LDA.b $8A : AND.w #$00FF : CMP.w #$0080 : BCS .no : TAX
     LDA.l $7EF280,X : AND.w #$0002 : BEQ .no
-    TXA : ASL : TAX : LDA.l $82EB29,X : BEQ .no
+    TXA : ASL : TAX : LDA.l $02EB29|!HI,X : BEQ .no
     TAY : TAX : LDA.l $7E2000,X : CMP.w #$0DAE : BEQ .no
     LDA.w $1000 : CMP.w #$00C0 : BCS .no   ; the upload list's room: two map16 tiles
     TYX : LDA.w #$0DAE : JSR LiveMap16
@@ -291,10 +291,10 @@ LiveMap16:
     LDA.b $02 : CLC : ADC.w #$0020 : XBA : STA.w $100A,Y
     LDA.w #$0300 : STA.w $1004,Y : STA.w $100C,Y
     LDX.b $0C
-    LDA.l $8F8000,X : STA.w $1006,Y
-    LDA.l $8F8002,X : STA.w $1008,Y
-    LDA.l $8F8004,X : STA.w $100E,Y
-    LDA.l $8F8006,X : STA.w $1010,Y
+    LDA.l $0F8000|!HI,X : STA.w $1006,Y
+    LDA.l $0F8002|!HI,X : STA.w $1008,Y
+    LDA.l $0F8004|!HI,X : STA.w $100E,Y
+    LDA.l $0F8006|!HI,X : STA.w $1010,Y
     LDA.w #$FFFF : STA.w $1012,Y
     TYA : CLC : ADC.w #$0010 : STA.w $1000
     PLY
@@ -316,7 +316,7 @@ LiveOwEvent:
 .overlay
     SEP #$30
     LDX.b $8A
-    JSL $87FAE2                        ; Overworld_LoadEventOverlay: the event's map16 tiles into $7E2000
+    JSL $07FAE2|!HI                        ; Overworld_LoadEventOverlay: the event's map16 tiles into $7E2000
     LDA.b #$02 : STA.l $7F778A
     REP #$30
     SEC : RTS
@@ -425,8 +425,13 @@ LiveTorch:
     LDA.l $7E0011 : BNE .out
     LDA.l $7F7AF0 : STA.l $7E0333
     LDA.b #$00 : STA.l $7F7AF0
-    PHB : PHK : PLB
-    JSL $81F3EA
+    PHB
+if defined("SMZ3")
+    LDA.b #$00 : PHA : PLB       ; bank $4C does not see the low work RAM
+else
+    PHK : PLB
+endif
+    JSL $01F3EA|!HI
     PLB
 .out
     PLP

@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+#include "smz3_rom.h"
 #include "sm_patch.h"
 #include "sm_animals_data.h"
 
@@ -123,6 +124,7 @@ static void write_guid(uint8_t *rom, uint32_t at, const char *guid)
 void sm_rom_coop(uint8_t *rom, const char *const names[4])
 {
     put16(rom, 0x277F00, 1);   /* config_multiworld: the base patch's receive queue (docs/coop/S4_SM_SHARING.md §1.1) */
+    smz_rom_quiet_boxes(rom, 0x28080, 0x2F000, 0x702600);
     for (int s = 0; s < 4; s++) {
         char fallback[16];
         snprintf(fallback, sizeof fallback, "Player %d", s + 1);

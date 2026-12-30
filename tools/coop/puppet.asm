@@ -7,15 +7,25 @@
 ; took it first, else marks it taken here in the same frame (a chest opens under the held-up item, an item lying there
 ; goes away). It goes on through PuppetFrame ($B8:8100): the frame hook it follows, then the live chests and doors, the
 ; partners on the map and the partners' torches.
-lorom
+; Two builds: A Link to the Past alone, and SMZ3 (-DSMZ3=1), whose ROM keeps ALttP's banks $00-$1F at $400000: there the
+; code goes in the free $4C:0000 and calls the slow banks. SMZ3 gives items through its own queue, not GiveHook.
+if defined("SMZ3")
+    exhirom
+    !HI = $000000
+    !CODE = $4C0000
+else
+    lorom
+    !HI = $800000
+    !CODE = $B88000
+endif
 
-org $868394
+org $068394|!HI
     JSL AncillaOam
 
-org $80811E
+org $00811E|!HI
     JSL SfxRing : NOP #2
 
-org $B88000
+org !CODE
 GiveHook:
     PHP
     SEP #$30
@@ -41,14 +51,14 @@ GiveNow:
     LDA.l $7F7740 : CMP.b #$FF : BEQ .back   ; FF: only marked (rupees the finder's counter shares)
     TAY
     LDA.b #$00 : STA.w $02E9     ; received from someone, held up
-    JSL $87999D                  ; Link_ReceiveItem
+    JSL $07999D|!HI                  ; Link_ReceiveItem
 .back
     SEP #$30
     PLY : PLX : PLB
     RTS
-warnpc $B88100
+warnpc !CODE+$100
 
-org $B88100
+org !CODE+$100
 PuppetFrame:
     JSL $A18000          ; the frame hook this one follows (z3_rom_coop_hooks fills it in)
     JSL LiveOpen

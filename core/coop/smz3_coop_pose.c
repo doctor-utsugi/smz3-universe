@@ -145,7 +145,7 @@ static int outdoors_now(const uint8_t *w) { return w[0x10] == 0x09 && w[0x11] ==
 
 int smz_cells_mine(SmzPoses *p, const uint8_t *w, size_t len, uint8_t msg[SMZ_FAST_MAX], int msg_len)
 {
-    if (len < 0x18000 || !outdoors_now(w)) { p->snap_area = -1; return 0; }
+    if (len < 0x18000 || p->world_off || !outdoors_now(w)) { p->snap_area = -1; return 0; }
     int area = w[0x8A];
     if (area != p->snap_area) { memcpy(p->snap, w + 0x2000, sizeof p->snap); p->snap_area = area; return 0; }   /* the area just loaded */
     if (!msg_len || msg[1] != area) { msg[0] = SMZ_FAST_CELLS; msg[1] = (uint8_t)area; msg[2] = 0; }
@@ -164,7 +164,7 @@ int smz_cells_mine(SmzPoses *p, const uint8_t *w, size_t len, uint8_t msg[SMZ_FA
 void smz_cells_play(SmzPoses *p, uint8_t *w, size_t len)
 {
     if (len < 0x18000) return;
-    int area = w[0x8A], out = outdoors_now(w), n = 0;
+    int area = w[0x8A], out = !p->world_off && outdoors_now(w), n = 0;
     if (!out || w[OW_STEP] || p->snap_area != area) {   /* later, unless the player went elsewhere */
         for (int s = 0; s < 4; s++) if (!out || p->cells_area[s] != area) p->cells_n[s] = 0;
         return;
@@ -194,7 +194,7 @@ static int torch_lit(const uint8_t *w, int t) { return rd16(w, 0x540 + 2 * ((rd1
 
 int smz_torch_mine(SmzPoses *p, const uint8_t *w, size_t len, uint8_t m[SMZ_TORCH_LEN], uint32_t now)
 {
-    if (len < 0x18000) return 0;
+    if (len < 0x18000 || p->world_off) return 0;
     int room = in_room_now(w) ? rd16(w, 0xA0) : -1;
     if (room != p->torch_room) {
         p->torch_room = room; p->torch_mine = p->torch_sent = p->torch_partner = 0;
@@ -217,7 +217,7 @@ int smz_torch_mine(SmzPoses *p, const uint8_t *w, size_t len, uint8_t m[SMZ_TORC
 
 void smz_torch_play(SmzPoses *p, uint8_t *w, size_t len, int my_seat, uint32_t now)
 {
-    if (len < 0x18000 || p->torch_room < 0 || w[0x11]) return;
+    if (len < 0x18000 || p->world_off || p->torch_room < 0 || w[0x11]) return;
     for (int s = 0; s < 4; s++) {
         if (s == my_seat || !p->pt_new[s]) continue;
         if (p->pt_room[s] != p->torch_room || now - p->pt_at[s] > SMZ_TORCH_STALE_MS) { p->pt_new[s] = 0; continue; }

@@ -1,8 +1,11 @@
 Changes on main since v0.21.0, for the next release's notes. Not built or tested together yet.
 
 - Co-op in Super Metroid and SMZ3, on PC, browser, Android and 3DS: up to 4 players share items, doors and bosses, and see
-  each other in the same room with their own sprite, shots and name. In SMZ3 you see the partners who are in the same game
+  each other in the same room with their own sprite, shots, grapple beam, power bombs and name. In SMZ3 you see the partners who are in the same game
   as you.
 - Co-op, all three games: an enemy one player kills dies for the partners in the same room too. Bosses do not, and each
   player gets their own drop.
+- Super Metroid and SMZ3 co-op: joining late gives you what the room has found with one line, without a message box per
+  item.
+- Co-op with Share progress off no longer shares cut bushes and lit torches.
 - Super Metroid and SMZ3 co-op rooms need the server of this version.

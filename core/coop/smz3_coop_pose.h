@@ -50,6 +50,7 @@ typedef struct SmzPosesTag {
     int sfx_n[4];
     uint8_t echo[SMZ_SFX_N][3];     /* the sounds this host played for partners (port, byte, age): not sent back */
     int echo_n;
+    int world_off;                  /* the room shares nothing (race mode): no bushes, rocks or torches of the partners */
     int sfx_off;                    /* the player turned partner sounds off */
     uint8_t snap[0x2000];           /* the area's map16 as this player last sent or took it */
     int snap_area;                  /* the area snap is for, -1 for none */

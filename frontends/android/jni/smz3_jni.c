@@ -1929,11 +1929,14 @@ static void coop_hook(uint8_t *wram, size_t wl, uint8_t *sram, size_t sl)
         smz_coop_where(wram, wl, g_co_where);
         g_co_state_ok = smz_coop_state_ok(&g_co, wram, wl);
         smz_live_frame(&g_live, &g_co, wram, wram, wl, sram, sl, smz3_ws_ms());
-        if (!smz3_z3_alone() && g_live.game == 1) {   /* SMZ3 in ALttP: Link alone, its ROM has no co-op code */
+        int z3_live = smz_coop_z3_live(&g_co);
+        g_poses.world_off = g_co.share_none;
+        if (!z3_live) g_pose_len = g_objs_len = g_sfx_len = g_cells_len = g_torch_len = 0;
+        if (!z3_live && g_live.game == 1) {   /* an SMZ3 ROM without the co-op code: Link alone */
             smz_draw_frame_end(&g_draw, wram, wl);
             smz_tunic_wram(&g_draw, wram, wl, g_co_rom, g_co_rom_len, g_look_tunic);
         }
-        if (smz3_z3_alone()) {   /* ALttP alone only: SMZ3's ROM has no co-op code, and $7F is SM's while it runs */
+        if (z3_live) {   /* the ROM's co-op code does these; $7F is Super Metroid's while that runs */
             int n = smz_pose_mine(wram, wl, g_pose_mine);
             if (n) g_pose_len = n;
             g_objs_len = smz_objs_mine(wram, wl, g_objs_mine);
@@ -2104,13 +2107,30 @@ static const void *coop_video(const void *data, unsigned w, unsigned h, size_t p
             ? smz_live_partners(&g_live, &g_draw, &g_co, &g_poses, wram, wl, vl >= 0x10000 ? vram : NULL, cgram, 0, g_show_names,
                                 smz3_ws_ms(), g_pieces, SMZ_PIECES)
             : 0;
+    SmzBlast blast[4];
+    int nb = g_co.on && g_co_rom ? smz_live_blasts(&g_live, &g_co, wram, wl, 0, smz3_ws_ms(), blast) : 0;
     pthread_mutex_unlock(&g_co_lock);
-    if (!n) return data;
+    if (!n && !nb) return data;
     size_t need = pitch * h;
     if (need > copy_cap) { free(copy); copy = malloc(need); copy_cap = copy ? need : 0; }
     if (!copy) return data;
     memcpy(copy, data, need);
     int xs = w >= 512 ? 2 : 1, ys = h >= 448 ? 2 : 1, lines = (int)h / ys;
+    for (int i = 0, x0, x1; i < nb; i++)
+        for (int y = 0; y < lines; y++) {
+            if (!smz_blast_line(blast + i, y, &x0, &x1)) continue;
+            unsigned r = blast[i].rgb >> 16, g = blast[i].rgb >> 8 & 0xFF, b = blast[i].rgb & 0xFF;
+            for (int dy = 0; dy < ys; dy++) {
+                uint8_t *row = copy + (size_t)(y * ys + dy) * pitch;
+                for (int x = x0 * xs; x < x1 * xs; x++) {
+                    uint32_t c = fmt == 2 ? ((uint16_t *)row)[x] : ((uint32_t *)row)[x];
+                    unsigned cr = fmt == 2 ? c >> 11 << 3 : c >> 16 & 0xFF, cg = fmt == 2 ? (c >> 5 & 63) << 2 : c >> 8 & 0xFF, cb = fmt == 2 ? (c & 31) << 3 : c & 0xFF;
+                    cr = cr + r > 255 ? 255 : cr + r; cg = cg + g > 255 ? 255 : cg + g; cb = cb + b > 255 ? 255 : cb + b;
+                    if (fmt == 2) ((uint16_t *)row)[x] = (uint16_t)(cr >> 3 << 11 | cg >> 2 << 5 | cb >> 3);
+                    else ((uint32_t *)row)[x] = (c & 0xFF000000u) | cr << 16 | cg << 8 | cb;
+                }
+            }
+        }
     for (int i = 0; i < n; i++) {
         const SmzPiece *pc = g_pieces + i;
         int front = 36 + 4 * pc->prio;

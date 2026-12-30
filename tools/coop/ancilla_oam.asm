@@ -14,7 +14,7 @@ AncillaOam:
     LDA.l $7E0FAC : BNE .watch
 .plain
     PLP
-    JML $888242                ; Ancilla_Main returns to Sprite_Main
+    JML $088242|!HI                ; Ancilla_Main returns to Sprite_Main
 .watch
     PHB
     LDA.b #$7E : PHA : PLB
@@ -24,7 +24,7 @@ AncillaOam:
     INY #4 : INX : CPX.w #$0080 : BNE -
     PLB
     PLP : PHP                  ; the caller's flags for Ancilla_Main
-    JSL $888242
+    JSL $088242|!HI
     PHB
     SEP #$30
     LDA.b #$7E : PHA : PLB

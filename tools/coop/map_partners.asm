@@ -10,13 +10,13 @@
 MapPartners:
     PHP
     SEP #$30
-    PHB : LDA.b #$8A : PHA : PLB                 ; the map routine multiplies through $4202, so a bank that sees the registers
+    PHB : LDA.b #$0A|(!HI>>16) : PHA : PLB                 ; the map routine multiplies through $4202, so a bank that sees the registers
     LDA.b $10 : CMP.b #$0E : BNE .no
     LDA.b $11 : CMP.b #$07 : BNE .no
     LDA.w $0200 : CMP.b #$04 : BCC .no         ; from the brightening to the darkening: not over the fade to black
     CMP.b #$07 : BCS .no
-    LDA.l $8AC3B1 : CMP.b #$AD : BNE .no    ; the routine and the RTL where vanilla has them, or nothing is drawn
-    LDA.l $8ABA4E : CMP.b #$6B : BEQ .go
+    LDA.l $0AC3B1|!HI : CMP.b #$AD : BNE .no    ; the routine and the RTL where vanilla has them, or nothing is drawn
+    LDA.l $0ABA4E|!HI : CMP.b #$6B : BEQ .go
 .no
     JMP .out
 .go
@@ -58,4 +58,4 @@ MapPartners:
 ; $0A:C3B1 with the RTL at $0A:BA4E as its return: carry as it leaves it
 MapSpot:
     PEA.w $BA4D
-    JML $8AC3B1
+    JML $0AC3B1|!HI

@@ -11,7 +11,8 @@ and [PLAN_COOP_OVERLAY.md](../PLAN_COOP_OVERLAY.md) (partners drawn by the app, 
 4. An enemy a player kills dies in the games of the partners in the same room or area, in the three modes.
 
 One shared module does 2-4: `core/coop/smz3_coop_live.c`. The hosts call it after each frame, hand it the messages that
-come in, send the ones it has ready, and draw the pieces it returns with the code they already have. No ROM code.
+come in, send the ones it has ready, and draw the pieces it returns with the code they already have. The co-op ROM of SMZ3
+and Super Metroid has a few hooks (below); the ROMs of a single player do not change by a byte.
 
 ## Can an enemy killed by one player die for the others?
 
@@ -54,12 +55,16 @@ What the emulator shows at the end of a frame (measured in both ROMs, standing, 
 - Her colours are `$7EC180`, 16 words: suit, charge and damage flashes included.
 - Shots: `$0C18+2i` type, `$0B64+2i`/`$0B78+2i` position, `$0CB8+2i` spritemap in bank `$93`; tiles are in VRAM.
 
-So a pose is position, room, two sources and at most 25 entries. Sprite packs change pixels and never addresses, in both
+So a pose is position, room, two sources and at most 24 entries, plus the tile of the open arm cannon. Sprite packs change pixels and never addresses, in both
 ROMs. Skins: the pose carries a hash of the sender's Samus tiles. When it is the receiver's own, tiles come from the
 receiver's ROM. If not, the receiver asks for the tiles it lacks and keeps them. A pose is drawn whole or not at all: while
 one lacks tiles, her last whole pose shows, and before the first one, the receiver's own Samus in her own colours.
 
-Left out: the open arm cannon's tip, grapple beam, power bomb blast.
+The grapple beam and the power bomb blast go in kind 12: the beam's two ends, drawn with the beam's tiles in
+VRAM and its colour `$7F91`, which only the shooter's palette holds; the blast's centre, radius and colour, which each host
+adds to the picture line by line.
+
+Names that would overlap stack upwards, or downwards from the HUD when there is no room above.
 
 ## Messages (after kinds 1-5 of smz3_coop_pose.h)
 
@@ -71,6 +76,7 @@ Left out: the open arm cannon's tip, grapple beam, power bomb blast.
 | 9 shots | room, count, up to 10 of x, y, spritemap | every 50 ms while any, one empty after |
 | 10 tiles wanted | seat, up to 39 sources | at most every 100 ms while some are missing |
 | 11 tiles | up to 3 of source + 32 bytes | answering kind 10, while the sender's last second leaves room |
+| 12 effects | grapple beam and power bomb blast | every 50 ms while any, one empty after |
 
 All fit the relay's 124 bytes. The relay drops what passes 120 messages a second, so every message out is counted and the
 tiles only go while the count is low (`SMZ_TILES_HZ`). ALttP alone answers no kind 10. Apps without this code ignore kinds above 5, so ALttP rooms with older apps go on as today and
@@ -80,8 +86,10 @@ In SMZ3 the Link pose (kind 1) goes out while ALttP runs and the Samus one while
 the partners in the game it is running. The Link block upload works in SMZ3 as in ALttP: the combo ROM holds the same
 bytes at `0x408000 + bank * 0x10000`.
 
-Not in SMZ3's ALttP half: what partners throw, their sounds, cut bushes and torches, heads on the game's world map. Those
-need the ALttP-alone ROM hooks.
+SMZ3's ALttP half shares what ALttP alone does: what partners throw, their sounds, cut bushes, torches, opened doors and
+walls, chests, and heads on the game's world map. The hooks are the same sources (`tools/coop/*.asm`) built a second time
+for bank `$4C`, which sees no low RAM through its data bank; `core/gen/smz3_puppet_data.h` holds the result. Pots are not
+shared in any of the games.
 
 ## Progress
 
@@ -90,6 +98,11 @@ S4's sharing, now switched on, with two additions:
 - A run closed and opened again goes on from its saved state in the three games.
 - A new file started in the same room gets everything found so far again (`smz_coop_new_file`), and does not take the
   room's small keys away. It is told by the title or file select, then a play time of 0.
+
+A player who joins late, or gets more than 3 items at once, gets them without the game's message boxes: one line says
+"N items from the room". Both halves of SMZ3 and Super Metroid do this in the ROM (`smz_rom_quiet_boxes`).
+
+Rooms with Share progress off (race mode) share no bushes and no torches either, in ALttP alone too.
 
 The room shows Your Link, Your Samus and Tunic, those the game has. Partners and pings show on the tracker's map in the
 three games.
@@ -105,10 +118,11 @@ shows the game's own sprite, and the tunic row only where there is a Link. Serve
 Two clients through a real server: progress in both new modes, partner on screen, enemy killed by the partner, late
 arrival, several places (Crateria, Brinstar, Norfair, Maridia; dungeon, overworld, dark world), a room with grey doors, a
 sprite pack, changing game in SMZ3, race mode, and ALttP alone as before. Then the apps themselves: two PC windows in each
-game, and one SMZ3 room with PC, Android and 3DS (both emulated).
+game, and rooms of the three games with PC, browser, Android and 3DS together (the last two emulated), where each of the
+four kills an enemy and it dies in the other three.
+
+Partners disappear while they are paused.
 
 ## Known gaps
 
-- A player who joins late dismisses one message box per item already found, in Super Metroid.
-- In SMZ3, caves show as "Inside" in the partners' rows.
-- Killing the enemy a partner hangs from with the grapple beam is not checked.
+- Tried on emulated Android and 3DS, not on the consoles and phones themselves.

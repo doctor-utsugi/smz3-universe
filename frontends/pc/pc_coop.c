@@ -258,11 +258,14 @@ void coop_frame(uint8_t *wram, size_t len, const SmzTracker *t)
         smz_coop_frame(&co, wram, len, t);
         smz_coop_where(wram, len, co_where);
         smz_live_frame(&live_of, &co, wram, wram, len, co.sram, co.sram_len, smz3_ws_ms());
-        if (!smz3_z3_alone() && live_of.game == 1) {   /* SMZ3 in ALttP: Link alone, its ROM has no co-op code */
+        int z3_live = smz_coop_z3_live(&co);
+        poses_of.world_off = co.share_none;
+        if (!z3_live) mine_len = objs_len = sfx_len = cells_len = torch_len = 0;
+        if (!z3_live && live_of.game == 1) {   /* an SMZ3 ROM without the co-op code: Link alone */
             smz_draw_frame_end(&draw_of, wram, len);
             smz_tunic_wram(&draw_of, wram, len, co_rom, co_len, look_tunic);
         }
-        if (smz3_z3_alone()) {   /* ALttP alone only: the ROM's co-op code does these */
+        if (z3_live) {   /* the ROM's co-op code does these */
             int n = smz_pose_mine(wram, len, pose_mine);
             if (n) mine_len = n;
             objs_len = smz_objs_mine(wram, len, objs_mine);
@@ -454,8 +457,20 @@ void coop_draw(uint32_t *pic, int w, int h)
             ? smz_live_partners(&live_of, &draw_of, &co, &poses_of, wram, wl, vl >= 0x10000 ? vram : NULL, emu_cgram(), 1,
                                 show_names, smz3_ws_ms(), draw_pieces, SMZ_PIECES)
             : 0;
+    SmzBlast blast[4];
+    int nb = co.on && co_rom ? smz_live_blasts(&live_of, &co, wram, wl, 1, smz3_ws_ms(), blast) : 0;
     unlock();
     int xs = w >= 512 ? 2 : 1, ys = h >= 448 ? 2 : 1, lines = h / ys;
+    for (int i = 0, x0, x1; i < nb; i++)
+        for (int y = 0; y < lines; y++) {
+            if (!smz_blast_line(blast + i, y, &x0, &x1)) continue;
+            for (int dy = 0; dy < ys; dy++)
+                for (int x = x0 * xs; x < x1 * xs; x++) {
+                    uint32_t *p = pic + (size_t)(y * ys + dy) * w + x, sum = 0;
+                    for (int k = 0; k < 24; k += 8) { uint32_t v = (*p >> k & 0xFF) + (blast[i].rgb >> k & 0xFF); sum |= (v > 255 ? 255 : v) << k; }
+                    *p = (*p & 0xFF000000u) | sum;
+                }
+        }
     for (int i = 0; i < n; i++) {
         const SmzPiece *pc = draw_pieces + i;
         int front = 36 + 4 * pc->prio;
