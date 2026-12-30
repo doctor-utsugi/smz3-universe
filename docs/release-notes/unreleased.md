@@ -11,3 +11,5 @@ Changes on main since v0.21.0, for the next release's notes. Not built or tested
   the room, except the ones over a key or a switch, and you see a partner carry, throw and break things.
 - Co-op with Share progress off no longer shares cut bushes and lit torches.
 - Super Metroid and SMZ3 co-op rooms need the server of this version.
+- Android co-op: a partner's bombs, arrows and other things have their colours (they were black), and partners go behind what
+  covers them.

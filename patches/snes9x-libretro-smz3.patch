@@ -15,3 +15,13 @@ index b7aaace..5479b42 100644
 +    *zbuf = GFX.ZBuffer;
 +    *zpitch = GFX.PPL;
 +}
+diff --git a/libretro/link.T b/libretro/link.T
+index 9e82b5d..6b7355f 100644
+--- a/libretro/link.T
++++ b/libretro/link.T
+@@ -1,4 +1,4 @@
+ {
+-   global: retro_*;
++   global: retro_*; smz3_*;
+    local: *;
+ };
