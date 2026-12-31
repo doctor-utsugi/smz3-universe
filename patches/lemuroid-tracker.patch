@@ -5356,10 +5356,10 @@ index 0000000..91f0bba
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
 new file mode 100644
-index 0000000..6295393
+index 0000000..17678c8
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,200 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -5550,6 +5550,8 @@ index 0000000..6295393
 +    /** The map, marks and recent lists of whatever run used the slot before: a new run starts without them. */
 +    fun clearExtras(context: Context, slot: Int, game: String = mode) {
 +        discoveryFile(context, slot, game).delete()
++        goalsFile(context, slot, game).delete()
++        for (i in -1 until 4) goalsStateFile(context, slot, i, game).delete()
 +        marksFile(context, slot, game).delete()
 +        File(runsDir(context, game), "slot$slot.recent.json").delete()
 +        routeFile(context, slot, game).delete()

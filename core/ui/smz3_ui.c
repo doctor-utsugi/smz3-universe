@@ -2005,6 +2005,7 @@ void ui_ap_fail(SmzUi *u, int field, const char *why)
 {
     u->ap.state = 2; u->ap.field = field;
     snprintf(u->ap.why, sizeof u->ap.why, "%s", why);
+    if (strchr(why, ' ') && !memchr(why, '.', strcspn(why, " ")) && why[0] >= 'a' && why[0] <= 'z') u->ap.why[0] -= 32;   /* not a host's name */
     u->ap.cursor = field == 1 ? 0 : field == 2 ? 1 : u->ap.deathlink >= 0 ? 3 : 2;
     u->screen = UI_AP_JOIN;
 }
@@ -3755,10 +3756,10 @@ void ui_draw(SmzUi *u)
         }
         const char *const CTRL[KEY_CTRL] = {u->name_for == 8 ? "archipelago" : u->name_for != 9 ? "Space" : u->key_set == 0 ? "ABC" : u->key_set == 1 ? "#$%" : "abc", "Delete", u->name_for == 2 || u->name_for == 4 ? "Join" : u->name_for == 7 ? "Use" : "Save", "Cancel"};
         for (int k = 0; k < KEY_CTRL; k++) {
-            int x = 10 + k * 75;
-            rect(u, x, 186, 73, 26, KEY_COUNT + k == u->key_cursor ? C_SEL : C_PANEL);
-            hit(u, H_KEY, KEY_COUNT + k, x, 186, 73, 26);
-            text(u, x + 36, 192, k == 2 ? C_ACCENT : C_TEXT, 1, CTRL[k]);
+            int wide = u->name_for == 8 ? 91 : 73, w = !k ? wide : (298 - wide) / 3 - 2, x = !k ? 10 : 12 + wide + (k - 1) * (w + 2);
+            rect(u, x, 186, w, 26, KEY_COUNT + k == u->key_cursor ? C_SEL : C_PANEL);
+            hit(u, H_KEY, KEY_COUNT + k, x, 186, w, 26);
+            text(u, x + w / 2, 192, k == 2 ? C_ACCENT : C_TEXT, 1, CTRL[k]);
         }
         legend(u, u->name_for == 8 ? "A Type  L Delete  B Back" : "A Type  L Delete  R Space  B Back");
         break;
