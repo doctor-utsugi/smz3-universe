@@ -15,6 +15,7 @@ ones their repositories carry. The Credits screen (Options > Credits) on every h
 | [blkerby/MapRandomizer](https://github.com/blkerby/MapRandomizer) (Map Rando) | Super Metroid map randomizer, linked as Rust crates (`core/maprando`) and run by the server for the 3DS; its `fast_doors` (NobodyNada, door centering by Kazuto) and `elevators_speed` (lioran) patches, as IPS records in `core/gen/redux/sm_fast_doors.c` | MIT, Copyright (c) 2023 maddo, kyleb |
 | [vg-json-data/sm-json-data](https://github.com/vg-json-data/sm-json-data) | Map Rando's logic data, shipped in `maprando-data` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): sm-json-data, developed by the A Link to the Past Randomizer & Super Metroid Randomizer communities |
 | [TheTrackerCouncil/SMZ3Randomizer](https://github.com/TheTrackerCouncil/SMZ3Randomizer) | IPS patches and map icons (copied at build time) | MIT, Copyright (c) 2022 Laura Verdoes |
+| [ArchipelagoMW/Archipelago](https://github.com/ArchipelagoMW/Archipelago) 0.6.8 | Its SMZ3 base patch, shipped in the app; the A Link to the Past location table (`core/ap/smz3_ap_z3locs.c`); its patch formats and protocol, followed by `core/ap` | MIT, Copyright (c) 2017 LLCoolDave, 2025 Berserker66, 2022 CaitSith2, 2021 LegendaryLinux |
 | [TheTrackerCouncil/SMZ3CasSprites](https://github.com/TheTrackerCouncil/SMZ3CasSprites) | Player sprites and item icons | as published by their authors |
 | [TheTrackerCouncil/SMZ3CasConfigs](https://github.com/TheTrackerCouncil/SMZ3CasConfigs) | Tracker configs | as published by their authors |
 
@@ -32,6 +33,8 @@ ones their repositories carry. The Credits screen (Options > Credits) on every h
 | Project | Used for | Licence |
 |---|---|---|
 | [RPGHacker/asar](https://github.com/RPGHacker/asar) 1.81 | Assembling the Super Metroid base patch (`tools/build_sm_ips.sh`) | LGPL-3.0, by Alcaro, based on xkas by byuu |
+| [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6 (2.28 on the 3DS, from devkitPro) | The secure connection to Archipelago rooms | Apache-2.0 or GPL-2.0-or-later, The Mbed TLS Contributors |
+| [Mozilla's CA certificate list](https://curl.se/docs/caextract.html) | The authorities that connection trusts | MPL-2.0 |
 | [SDL2](https://www.libsdl.org) | PC window, input and audio | zlib, Copyright (C) Sam Lantinga |
 | [snesrev/zelda3](https://github.com/snesrev/zelda3) | The overworld screens' names (`core/coop/smz3_coop_zones.h`, from `kAreaNames`) and the world map's marker position (`core/coop/smz3_coop_draw.c`) | MIT, Copyright (c) 2022 snesrev, Copyright (c) 2021 elzo_d |
 | [Emscripten](https://emscripten.org) | The web version (`frontends/web`) and the runtime it links in | MIT |

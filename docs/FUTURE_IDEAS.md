@@ -6,7 +6,6 @@ Ideas from players that are not planned yet. Each one is a wish, not a promise; 
 
 - Co-op single-world seeds: one shared world for the whole team.
 - Multiworld support (several seeds whose items land in each other's worlds).
-- Archipelago support.
 
 ## Tracker
 

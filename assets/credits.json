@@ -27,7 +27,8 @@
       {"text": "Wallpaper: Zelda X Metroid Crossover by Daniel Hooker (@DanielHookerArt), used with permission, recolored", "only": "site"},
       {"text": "Boss and enemy icons on this site, from SMZ3 Cas' Sprites: Kholdstare and Arrghus by kan, Vitreous by Glan, Mini Ganon by atth3h3art0fwinter, Moblin by Noctai_, Octorok by Fire-Luigi, Stalfos by Artheau, Lynel (BotW) by Lougaroc, Hyrule Soldier by InTheBeef; Link from the default Link sprite, the Metroid by Fingersmcgee", "only": "site"},
       {"text": "Tracker configs: SMZ3 Cas' Configs (TheTrackerCouncil)"},
-      {"text": "Hash icons: z3randomizer"}
+      {"text": "Hash icons: z3randomizer"},
+      {"text": "Archipelago: Berserker66, LegendaryLinux, CaitSith2, LLCoolDave and contributors", "licence": "MIT"}
     ]},
     {"title": "Emulation", "entries": [
       {"text": "Snes9x: Gary Henderson, Jerremy Koot, BearOso and the Snes9x team", "licence": "Snes9x licence, non-commercial"},
@@ -39,6 +40,8 @@
     {"title": "Tools and libraries", "entries": [
       {"text": "asar: Alcaro, based on xkas by byuu", "licence": "LGPL-3.0"},
       {"text": "SDL2: Sam Lantinga", "licence": "zlib"},
+      {"text": "Mbed TLS", "licence": "Apache-2.0"},
+      {"text": "Certificate authorities: Mozilla", "licence": "MPL-2.0"},
       {"text": "Emscripten (web version)", "licence": "MIT"},
       {"text": "stb_image: Sean Barrett", "licence": "public domain"},
       {"text": "dr_mp3: David Reid", "licence": "public domain"},

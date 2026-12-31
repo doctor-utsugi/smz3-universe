@@ -36,7 +36,8 @@ empty), `base_checksum`, `compatible_version` and `procedure`.
   or a game that is not one of the three is refused with its reason.
 - `zsm.ips` is not in the patch: the app ships it (from `worlds/smz3/data`). The joined ROM's MD5 before it is
   `3a177ba9879e3dd04fb623a219d175b2`, checked every time.
-- Every offset and size comes from a file a stranger may have made: all of them are bounds-checked, output is capped at 8 MB.
+- Every offset and size comes from a file a stranger may have made: all of them are bounds-checked, output is capped at 8 MB,
+  and so are the steps (16) and the bytes copied (128 MB). Text from the file is cleaned before it is shown.
 - bsdiff4 needs bzip2 and the zip needs inflate. Both decoders are small files of ours in `core/ap`, on every platform.
 
 ## The connection
@@ -51,7 +52,7 @@ written beside it: `core/net/smz3_wss.{c,h}`.
 - Text messages of up to 16 MB (4 MB on 3DS), fragments, pings, close codes, output that waits and is never dropped.
 - `permessage-deflate`: the protocol calls uncompressed connections deprecated. The app offers it and sends uncompressed
   frames, which the extension allows. The server keeps its window between messages, so the app keeps the last 32 KB.
-- TLS with mbedTLS: 3.6 LTS fetched at a pinned commit for PC and Android (`tools/fetch-mbedtls.sh`), devkitPro's
+- TLS with mbedTLS: 3.6 LTS fetched at a pinned tag for PC and Android (`tools/fetch-mbedtls.sh`), devkitPro's
   2.28 on 3DS. Certificates and host names are always checked, with the CA bundle built into the app.
 - In the browser the same interface wraps the page's WebSocket.
 
@@ -71,7 +72,7 @@ written beside it: `core/net/smz3_wss.{c,h}`.
    `Say` takes printable text only. Locations are scouted only when the room listed them: an unknown id closes the connection.
 9. A lost connection is retried after 2, 4, 8... up to 30 seconds, for as long as the run is open.
 
-## The games (`core/ap/smz3_ap_game.c`)
+## The games (also `core/ap/smz3_ap.c`)
 
 After each emulated frame, with the work RAM and the save RAM. At most one item is delivered per frame. How many were
 delivered is always read from the game's memory, never kept by the app: a new file, or an older state, gets them again.
@@ -123,7 +124,7 @@ Designed first in Claude Design in the app's own look, then drawn by `core/ui`, 
 
 1. `core/ap`: inflate, bunzip2, zip, bsdiff, tokens. Same bytes as Archipelago's own ROMs.
 2. `core/net/smz3_wss`, mbedTLS and the certificates.
-3. `core/ap/smz3_ap.c` and `smz3_ap_game.c`.
+3. `core/ap/smz3_ap.c`: the session and the three games.
 4. PC: import, run, thread, tab, notices. Then browser, Android, 3DS.
 5. The cases below, on each platform.
 
@@ -148,6 +149,20 @@ Designed first in Claude Design in the app's own look, then drawn by `core/ui`, 
 | U1 | Import, join, leave, continue, delete, several runs; the screens on each platform and size |
 | U2 | Normal runs, ladder, daily and co-op unchanged; nothing of an Archipelago run reaches our server |
 | X1 | The same on browser, Android and 3DS |
+
+## What was tested
+
+With Archipelago 0.6.8's own generator and server, in simulators, emulators and a headless browser. Nothing ran on a real
+3DS, phone, Mac or Windows PC yet.
+
+| Where | Done |
+|---|---|
+| Core | 117 patches of 39 random multiworlds, all the same bytes as Archipelago's. 40,000 damaged or hostile patches under address and undefined-behaviour checks. Every location and every item of each game. The three goals after 665 checks in random order with the room restarted midway: tanks and ammo as the multiworld says. DeathLink with and without survive; `!release`, `!collect`, hints, two clients on a slot |
+| PC | All of U1, N1 and S1, save states, two windows; the Windows build under Wine |
+| Android | Emulator: the three games, wrong file and password, server down, offline, secure address, delete |
+| 3DS | Azahar: the same, and the touch keyboard. The race and daily chats share that keyboard and were not opened again |
+| Browser | Super Metroid and SMZ3 from localhost. Not a page over https, nor A Link to the Past |
+| The rest | Co-op's 122 checks; races, a refused run, co-op room and draft on staging; the daily in the three games |
 
 ## Not doing
 

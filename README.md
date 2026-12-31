@@ -55,6 +55,9 @@ its row in the list shows the crystals and bosses you have so far.
 - Monthly seed: one fixed seed per month, the same for everyone, with its own table of best times.
 - Weekly run: a short run on a new seed every Monday at 00:00 UTC. Two crystals open Ganon's Tower and Ganon, and
   one boss opens Tourian.
+- Archipelago: join a [multiworld](https://archipelago.gg) with SMZ3, A Link to the Past or Super Metroid. Open the patch
+  file the group's Archipelago made for you (on the 3DS, copy it to `/3ds/SMZ3/archipelago`), type the room's address and
+  play. No other program is needed. In an https browser page only rooms with a secure connection open.
 - Daily challenge: three windows a day of four hours each (06:00, 14:00 and 22:00 UTC). Everyone in a window gets
   the same start and one goal, such as "defeat two Super Metroid bosses". You get one attempt, timed in real time from
   when you press Start, with no fast forward and no save states. Hints come out on a schedule during the attempt,
