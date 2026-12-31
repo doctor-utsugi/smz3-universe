@@ -3894,9 +3894,9 @@ void ui_draw(SmzUi *u)
             rect(u, x + 8, cy + 56, 132, 4, C_BG);
             if (total > 0) rect(u, x + 8, cy + 56, 132 * (z + m) / total, 4, C_GREEN);
             snprintf(t, sizeof t, "Zelda %d/%d", z, u->lc.zt);
-            text(u, x + 8, cy + 66, C_DIM, 0, t);
+            if (u->lc.zt || !u->lc.mt) text(u, x + 8, cy + 66, C_DIM, 0, t);
             snprintf(t, sizeof t, "Metroid %d/%d", m, u->lc.mt);
-            text(u, x + 8, cy + 80, C_DIM, 0, t);
+            if (u->lc.mt || !u->lc.zt) text(u, x + 8, cy + 80, C_DIM, 0, t);
             if (k && u->lc.state_z > u->lc.save_z) { snprintf(t, sizeof t, "+%d", u->lc.state_z - u->lc.save_z); text(u, x + 140, cy + 66, C_CYAN, 2, t); }
             if (k && u->lc.state_m > u->lc.save_m) { snprintf(t, sizeof t, "+%d", u->lc.state_m - u->lc.save_m); text(u, x + 140, cy + 80, C_CYAN, 2, t); }
         }

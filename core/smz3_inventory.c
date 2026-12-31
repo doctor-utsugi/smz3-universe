@@ -71,6 +71,33 @@ static int read_byte(const uint8_t *p, size_t len, size_t off, unsigned *out)
     return 1;
 }
 
+/* The level of an item whose byte sits at off, -1 when it is out of reach */
+static int read_level(const smz3_inv_item *it, const uint8_t *base, size_t len, size_t off)
+{
+    unsigned v = 0, v2 = 0;
+    if (!read_byte(base, len, off, &v)) return -1;
+    switch (it->kind) {
+    case SMZ3_INV_BYTE: return v == 0xFF ? 0 : (int)v;
+    case SMZ3_INV_ONE: return v != 0;
+    case SMZ3_INV_FLAG: return (v & it->flag) != 0;
+    case SMZ3_INV_BOTTLES: {
+        int n = 0;
+        for (unsigned b = 0; b < 4; b++)
+            if (read_byte(base, len, off + b, &v2) && v2 != 0) n++;
+        return n;
+    }
+    case SMZ3_INV_HEARTS: return (int)(v / 8);
+    case SMZ3_INV_WORD:
+        return read_byte(base, len, off + 1, &v2) ? (int)(v | (v2 << 8)) : -1;
+    case SMZ3_INV_ENERGY_TANKS: {
+        if (!read_byte(base, len, off + 1, &v2)) return -1;
+        int e = (int)(v | (v2 << 8));
+        return e >= 99 ? (e - 99) / 100 : 0;
+    }
+    }
+    return -1;
+}
+
 void smz3_inventory(const uint8_t *wram, size_t wram_len, const uint8_t *sram, size_t sram_len,
                     int *levels)
 {
@@ -79,52 +106,19 @@ void smz3_inventory(const uint8_t *wram, size_t wram_len, const uint8_t *sram, s
 
     for (unsigned i = 0; i < smz3_inventory_count; i++) {
         const smz3_inv_item *it = &smz3_inventory_items[i];
-        const uint8_t *base;
-        size_t len, off;
+        int zelda = it->game == SMZ3_GAME_ZELDA;
         levels[i] = -1;
         if (!live) continue;
         if (!smz3_mode_has(it->game)) { levels[i] = 0; continue; }   /* the other game of a single-game run */
-
-        if (it->game == SMZ3_GAME_ZELDA) {
-            if (cur == SMZ3_GAME_ZELDA) {
-                base = wram + 0xF000; len = wram_len > 0xF000 ? wram_len - 0xF000 : 0;
-            } else {
-                base = sram; len = sram_len;
-            }
-            off = it->addr;
-        } else {
-            if (cur == SMZ3_GAME_METROID) {
-                base = wram; len = wram_len; off = it->addr;
-            } else {
-                /* While Zelda runs the Super Metroid save-slot copy is parked in SRAM; $09A2 sits at +0x2010. */
-                base = sram; len = sram_len; off = (size_t)it->addr + 0x166E;
-            }
+        if (cur == it->game) {
+            levels[i] = read_level(it, wram, wram_len, zelda ? 0xF000 + (size_t)it->addr : it->addr);
+            continue;
         }
-
-        unsigned v = 0, v2 = 0;
-        if (!read_byte(base, len, off, &v)) continue;
-        switch (it->kind) {
-        case SMZ3_INV_BYTE: levels[i] = v == 0xFF ? 0 : (int)v; break;
-        case SMZ3_INV_ONE: levels[i] = v != 0; break;
-        case SMZ3_INV_FLAG: levels[i] = (v & it->flag) != 0; break;
-        case SMZ3_INV_BOTTLES: {
-            int n = 0;
-            for (unsigned b = 0; b < 4; b++)
-                if (read_byte(base, len, off + b, &v2) && v2 != 0) n++;
-            levels[i] = n;
-            break;
-        }
-        case SMZ3_INV_HEARTS: levels[i] = (int)(v / 8); break;
-        case SMZ3_INV_WORD:
-            if (!read_byte(base, len, off + 1, &v2)) continue;
-            levels[i] = (int)(v | (v2 << 8));
-            break;
-        case SMZ3_INV_ENERGY_TANKS: {
-            if (!read_byte(base, len, off + 1, &v2)) continue;
-            int e = (int)(v | (v2 << 8));
-            levels[i] = e >= 99 ? (e - 99) / 100 : 0;
-            break;
-        }
-        }
+        /* The other game's save, where its $7EF000 / $7E09A2 sit at 0 / +0x2010 */
+        levels[i] = read_level(it, sram, sram_len, zelda ? it->addr : (size_t)it->addr - 0x9A2 + 0x2010);
+        if (cur == SMZ3_GAME_CREDITS) continue;
+        /* What this game finds for the other waits at $A17B00 / $A17900 until it saves; that copy is old for an instant on a change of game */
+        int waiting = read_level(it, sram, sram_len, zelda ? (size_t)it->addr - 0x300 + 0x3B00 : (size_t)it->addr - 0x9A2 + 0x3900);
+        if (waiting > levels[i]) levels[i] = waiting;
     }
 }

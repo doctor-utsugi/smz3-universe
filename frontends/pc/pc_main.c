@@ -3659,7 +3659,7 @@ static void set_window_size(int w, int h)
     SDL_SetWindowSize(win, w, h);
     SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 }
-static const char *setup_and_recheck(const char *path) { const char *m = setup_path(path); g_base_checked = 0; return m; }
+static const char *setup_and_recheck(const char *path) { const char *m = accept_rom(path); g_base_checked = 0; return m; }
 
 static int welcome_ready(void) { return base_kept(); }
 static void welcome_existing(char names[2][128], char md5[2][33])
@@ -3881,11 +3881,11 @@ static void name_typed(const char *text)
 
 /* Backspace deletes, Esc is Back, the printable keys only type. Enter right after typing is Save (or Join); otherwise it is
  * the pad's A on the grid, since Steam Input sends a pad's A and B as Enter and Esc. 1 when the key was taken. */
-static int name_key(SDL_Keycode k)
+static int name_key(SDL_Keycode k, int mod)
 {
     if (fx_busy()) return 1;
     if (k == SDLK_BACKSPACE) { if (ui.name_len) { ui_input(&ui, BTN_L); sfx_play(SFX_BACK); } return 1; }
-    if (k == SDLK_v && SDL_GetModState() & (KMOD_CTRL | KMOD_GUI)) {   /* paste */
+    if (k == SDLK_v && mod & (KMOD_CTRL | KMOD_GUI)) {   /* paste */
         char *t = SDL_GetClipboardText();
         if (t) name_typed(t);
         SDL_free(t);
@@ -4080,7 +4080,7 @@ static void window_main(int start_slot)
             else if (e.type == SDL_KEYDOWN && !e.key.repeat) menu_key = !naming;
             if (e.type == SDL_QUIT) running = 0;
             else if (naming && e.type == SDL_TEXTINPUT) { if (!menu_key) name_typed(e.text.text); }
-            else if (naming && e.type == SDL_KEYDOWN && name_key(e.key.keysym.sym)) {}
+            else if (naming && e.type == SDL_KEYDOWN && name_key(e.key.keysym.sym, e.key.keysym.mod)) {}
             else if (e.type == SDL_KEYDOWN) {
                 int ok;
                 UiButton b = map_key(e.key.keysym.sym, &ok);
