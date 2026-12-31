@@ -3,11 +3,15 @@ Changes on main since v0.21.0, for the next release's notes.
 - Archipelago, on PC, browser, Android and 3DS: join a multiworld with SMZ3, A Link to the Past or Super Metroid. Open the
   patch file Archipelago made for you (.apsmz3, .aplttp or .apsm), type the room's address and play: no other program is
   needed. Items arrive and leave as you play, checks made without a connection go out when it is back, and an AP
-  tab in the tracker has the room's messages, chat and commands. DeathLink is a switch.
+  tab in the tracker has the room's messages, chat and commands. DeathLink is a switch. If the room's port changes, open
+  the patch from its page again: the run keeps its progress and takes the new address.
 - The Archipelago group still makes the multiworld with Archipelago itself. These runs stay off the ladders and world
   goals.
 - SMZ3: an item found for the other game shows in the tracker at once, not when that game saves.
 - Android: a new run no longer starts with the world goal counts of the run deleted from its slot.
+- PC and browser: after playing a run, entering another game showed the first game's runs, and new ones went to its list,
+  until the app was closed. Each game keeps to its own again.
+- Android with two screens: the keyboard no longer covers the chat's line on the bottom screen (Android 15).
 
 - Co-op in Super Metroid and SMZ3, on PC, browser, Android and 3DS: up to 4 players share items, doors and bosses, and see
   each other in the same room with their own sprite, shots, grapple beam, power bombs and name. In SMZ3 you see the partners who are in the same game

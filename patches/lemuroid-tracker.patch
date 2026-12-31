@@ -2591,10 +2591,10 @@ index 0000000..1f7a621
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 new file mode 100644
-index 0000000..f0c5c5b
+index 0000000..fca4b9a
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
-@@ -0,0 +1,1515 @@
+@@ -0,0 +1,1521 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Ap
@@ -3609,7 +3609,13 @@ index 0000000..f0c5c5b
 +        withContext(Dispatchers.IO) {
 +            val romFile = again?.let { RunStore.romFile(context, slot) } ?: RunStore.newRomFile(context, "AP", settings)
 +            romFile.writeBytes(made[0])
-+            if (again != null) return@withContext   // its ROM comes back, its saves stay
++            if (again != null) {   // its ROM comes back, its saves stay; the room may have another address by now
++                val kept = Smz3Ap.kept(context, slot)
++                val was = Smz3Native.apKept(kept)
++                val room = Smz3Native.apKept(made[3])[0]
++                if (room.isNotEmpty() && room != was[0]) Smz3Native.apKeptWith(kept, room, was[1], was[2].toInt())?.let { Smz3Ap.keptFile(context, slot).writeBytes(it) }
++                return@withContext
++            }
 +            Smz3Native.setMode(mode)
 +            val totals = Smz3Native.summarize(ByteArray(0), ByteArray(0))
 +            RunStore.clearExtras(context, slot)
@@ -11349,10 +11355,10 @@ index 0000000..0574a4b
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt
 new file mode 100644
-index 0000000..df1ae95
+index 0000000..56023f2
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Presentation.kt
-@@ -0,0 +1,1610 @@
+@@ -0,0 +1,1616 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Presentation
@@ -11386,7 +11392,13 @@ index 0000000..df1ae95
 +        window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 +        val built = Smz3TrackerPanel(context).also { it.build() }
 +        panel = built
-+        setContentView(built)
++        // From Android 15 windows are drawn under the keyboard: the panel ends above it, so the chat's line stays in sight
++        val frame = FrameLayout(context).apply { addView(built, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
++        if (android.os.Build.VERSION.SDK_INT >= 30) frame.setOnApplyWindowInsetsListener { v, insets ->
++            v.setPadding(0, 0, 0, insets.getInsets(android.view.WindowInsets.Type.ime()).bottom)
++            insets
++        }
++        setContentView(frame)
 +        window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
 +    }
 +

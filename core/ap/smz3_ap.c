@@ -1,3 +1,6 @@
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
 #include "smz3_ap_unpack.h"
 #include "smz3_ap.h"
 #include "smz3_ap_z3locs.h"
@@ -766,6 +769,16 @@ static void keep(SmzAp *a)
     free(t);
 }
 
+/* Why a room says nothing: a page over https can open encrypted rooms only, and the browser does not tell which it was */
+static const char *silence(const SmzAp *a)
+{
+#if defined(__EMSCRIPTEN__)
+    if (EM_ASM_INT({ return location.protocol === 'https:' ? 1 : 0; }) && !strstr(a->set.address, "archipelago.gg")) return "no answer: a web page only opens secure rooms (wss)";
+#endif
+    (void)a;
+    return "no answer from the room";
+}
+
 static void step(SmzAp *a)
 {
     char err[160] = "", *text;
@@ -802,14 +815,14 @@ static void step(SmzAp *a)
         if (refused) { hang_up(a); return; }
         if (in) a->wait_s = 0;
     }
-    if (r < 0) { lost(a, state == AP_CONNECTED ? "the room closed the connection" : "no answer from the room"); return; }
+    if (r < 0) { lost(a, state == AP_CONNECTED ? "the room closed the connection" : silence(a)); return; }
     lock(a);
     if (a->state == AP_CONNECTED) send_news(a);
     Out *o = a->out;
     a->out = NULL; a->out_end = &a->out;
     int waiting = a->state != AP_CONNECTED;
     unlock(a);
-    if (waiting && smz3_ws_ms() - a->last_heard > 15000) { for (Out *x; o; o = x) { x = o->next; free(o); } lost(a, "no answer from the room"); return; }
+    if (waiting && smz3_ws_ms() - a->last_heard > 15000) { for (Out *x; o; o = x) { x = o->next; free(o); } lost(a, silence(a)); return; }
     for (Out *x; o; o = x) {
         x = o->next;
         if (smz3_wss_state(a->ws) > 0) smz3_wss_send(a->ws, o->t, o->n);

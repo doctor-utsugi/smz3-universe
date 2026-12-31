@@ -4703,10 +4703,10 @@ index 0000000..bf701f2
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..269394f
+index 0000000..525c0a1
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,8001 @@
+@@ -0,0 +1,8006 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -6433,6 +6433,11 @@ index 0000000..269394f
 +                snprintf(path, sizeof path, "%s/slot%d.run", runDir(), slot);
 +                ok = smzApWrite(apPath(slot), j.kept, strlen(j.kept)) && runSave(path, &j.run) == 0;
 +                if (ok) smzOnlineMarkRun(slot, 0, 1, "");
++            }
++            if (ok && found) {
++                char *was = smzApRead(apPath(slot)), *moved = smz_ap_kept_moved(was, j.kept);
++                if (moved) smzApWrite(apPath(slot), moved, strlen(moved));
++                free(was); free(moved);
 +            }
 +            if (!ok) snprintf(j.err, sizeof j.err, "Cannot write the run to the SD card");
 +        }

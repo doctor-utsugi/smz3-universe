@@ -41,6 +41,16 @@ uint8_t *smz_ap_run_make(const uint8_t *patch, size_t n, const uint8_t *sm, size
     return rom;
 }
 
+char *smz_ap_kept_moved(const char *kept, const char *fresh)
+{
+    ApSettings was, now;
+    smz_ap_settings_parse(kept, &was);
+    smz_ap_settings_parse(fresh, &now);
+    if (!now.address[0] || !strcmp(was.address, now.address)) return NULL;
+    snprintf(was.address, sizeof was.address, "%s", now.address);
+    return smz_ap_settings_text(kept, &was);
+}
+
 const char *const *smz_ap_phrases(int mode, int *n)
 {
 #define TALK "Hello!", "Thank you!", "Good game!", "!hint", "!missing"

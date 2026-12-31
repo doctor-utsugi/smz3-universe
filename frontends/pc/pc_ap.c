@@ -155,7 +155,12 @@ const char *ap_take_patch(SmzUi *u, const char *path)
             snprintf(err, sizeof err, "cannot write the run files");
             goto out;
         }
-    } else if (old.rom_path[0]) store_write(old.rom_path, rom, len);   /* the same patch again: its ROM comes back, its saves stay */
+    } else {   /* the same patch again: its ROM comes back, its saves stay */
+        if (old.rom_path[0]) store_write(old.rom_path, rom, len);
+        char *was_kept = kept_read(slot - 1), *moved = smz_ap_kept_moved(was_kept, kept);
+        if (moved) store_write(kept_path(slot - 1), moved, strlen(moved));
+        free(was_kept); free(moved);
+    }
     if (g_ap) ap_end();
     if (u->game_mode != info.mode) ui_game_enter(u, info.mode);
     join_screen(u, slot - 1);

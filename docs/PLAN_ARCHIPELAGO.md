@@ -152,16 +152,18 @@ Designed first on a canvas in the app's own look, then drawn by `core/ui`, so PC
 
 ## What was tested
 
-With Archipelago 0.6.8's own generator and server, in simulators, emulators and a headless browser. Nothing ran on a real
-3DS, phone, Mac or Windows PC yet.
+With Archipelago 0.6.8's own generator and server, in simulators, emulators, a headless browser and a Mac, and in a room
+of archipelago.gg with the patches its page gives. Nothing ran on a real 3DS, phone or Windows PC yet.
 
 | Where | Done |
 |---|---|
 | Core | 117 patches of 39 random multiworlds, all the same bytes as Archipelago's. 40,000 damaged or hostile patches under address and undefined-behaviour checks. Every location and every item of each game. The three goals after 665 checks in random order with the room restarted midway: tanks and ammo as the multiworld says. DeathLink with and without survive; `!release`, `!collect`, hints, two clients on a slot |
-| PC | All of U1, N1 and S1, save states, two windows; the Windows build under Wine |
-| Android | Emulator: the three games, wrong file and password, server down, offline, secure address, delete |
-| 3DS | Azahar: the same, and the touch keyboard. The race and daily chats share that keyboard and were not opened again |
-| Browser | Super Metroid and SMZ3 from localhost. Not a page over https, nor A Link to the Past |
+| archipelago.gg | The three games from PC, browser, Android and 3DS: the patch brings the address, one press joins. Checks, items and chat from one player to another |
+| PC | All of U1, N1 and S1, save states, two windows, a file dragged from another program, the AP tab with a gamepad, the three games one after another; the Windows build under Wine |
+| Mac | Apple silicon: the three games against a room on another machine. Intel: it builds |
+| Android | Emulator: the three games, wrong file and password, damaged file, server down, offline, secure address, delete, two screens |
+| 3DS | Azahar: the same, and the touch keyboard, also in a race's chat |
+| Browser | The three games from a page over https; a room without encryption is refused with its reason |
 | The rest | Co-op's 122 checks; races, a refused run, co-op room and draft on staging; the daily in the three games |
 
 ## Not doing
