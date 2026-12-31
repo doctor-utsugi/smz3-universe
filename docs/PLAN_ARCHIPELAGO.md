@@ -110,7 +110,7 @@ dies (or survives, where allowed), since one that lands in a menu is lost. The p
 
 ## The screens
 
-Designed first in Claude Design in the app's own look, then drawn by `core/ui`, so PC, browser, Android and 3DS share them.
+Designed first on a canvas in the app's own look, then drawn by `core/ui`, so PC, browser, Android and 3DS share them.
 
 - **Home, "Archipelago"**, after Co-op: how it works in three lines, the runs in progress and "Open a patch file".
 - **Open a patch**: PC file browser, a file dropped on the window or given on the command line; the browser's and
