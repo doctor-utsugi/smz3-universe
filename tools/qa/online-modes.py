@@ -76,7 +76,7 @@ def build_tools():
     os.replace(so + ".new", so)   # a client still running keeps the old one
     for name, src in (("qa_locs", "tools/qa/qa_locs.c"), ("qa_check", "server/ladder/smz3check.c")):
         subprocess.check_call(["g++", "-w", "-O1"] + CORE_INC + ["-x", "c", src, "-x", "none"] + objs +
-                              ["build/pc/libsnes9x.a", "-lm", "-lz", "-lpthread", "-o", os.path.join(OUT, name)], cwd=ROOT)
+                              ["build/pc/libsnes9x.a", "build/pc/libmbed.a", "-lm", "-lz", "-lpthread", "-o", os.path.join(OUT, name)], cwd=ROOT)
     bin_dir = os.path.join(OUT, "bin")
     os.makedirs(bin_dir, exist_ok=True)
     link = os.path.join(bin_dir, "curl")
@@ -469,7 +469,7 @@ class Client:
                 self.key("Escape", gap=1.2)
         raise RuntimeError("%s: never in the start menu of %s" % (self.name, self.game))
 
-    HOME = {"start": 0, "draft": 1, "championship": 2, "coop": 3}
+    HOME = {"start": 0, "draft": 1, "championship": 2, "coop": 3, "ap": 4}
 
     def home(self, row):
         self.enter_game()

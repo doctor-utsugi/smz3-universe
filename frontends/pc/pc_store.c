@@ -16,6 +16,8 @@
 #include <mach-o/dyld.h>
 #endif
 #include "pc_store.h"
+#include "pc_ap.h"
+#include "../../core/ap/smz3_ap_run.h"
 #include "pc_ips.h"
 #include "smz3_md5.h"
 #include "smz3_sync.h"
@@ -277,6 +279,7 @@ void store_run_delete(int slot)
     remove(store_path("runs/slot%d.state", slot));
     remove(store_path("runs/slot%d.help", slot));
     remove(store_path("runs/slot%d.route", slot));
+    remove(store_path("runs/slot%d.ap", slot));
     remove(store_path("runs/slot%d.sync", slot));
     remove(store_path("runs/slot%d.xother", slot));
     for (int q = 1; q <= 4; q++) {   /* the quick states (QSLOTS): a new run here must not load the old one's */
@@ -302,5 +305,6 @@ void store_fill_slots(SmzUi *u)
         ui_set_slot(u, i, 1, r.name, sum);
         ui_set_slot_stats(u, i, r.zelda_cleared, r.zelda_total, r.metroid_cleared, r.metroid_total, r.play_ms, r.game, r.boss_mask, r.crystal_mask);
         ui_set_slot_rules(u, i, r.settings);
+        if (smz_ap_run_is(&r)) ap_slot_fill(u, i, &r);
     }
 }

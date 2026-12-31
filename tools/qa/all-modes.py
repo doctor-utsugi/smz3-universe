@@ -22,7 +22,7 @@ def build_tools():
                   if f.endswith(".o") and not re.match(r"(pc_|font_data|logo_data|map_data|music_data|padart_data)", f))
     for name, extra in (("qa_boot", ["build/pc/o/pc_emu.o"]), ("qa_opts", [])):
         cmd = ["g++", "-w", "-O1"] + CORE_INC + ["-x", "c", "tools/qa/%s.c" % name, "-x", "none"] + extra + objs + \
-              ["build/pc/libsnes9x.a", "-lm", "-lz", "-lpthread", "-o", os.path.join(OUT, name)]
+              ["build/pc/libsnes9x.a", "build/pc/libmbed.a", "-lm", "-lz", "-lpthread", "-o", os.path.join(OUT, name)]
         subprocess.check_call(cmd, cwd=ROOT)
 
 

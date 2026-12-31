@@ -11,6 +11,7 @@
 #include "pc_pad.h"
 #include "pc_padwiz.h"
 #include "pc_settings.h"
+#include "../../core/ap/smz3_ap_run.h"
 #include "../../core/coop/smz3_coop_draw.h"
 #include "pc_shortcuts.h"
 #include "pc_store.h"
@@ -338,11 +339,14 @@ void settings_cfg_reset(void)
 }
 
 /* ---- file browser ---- */
+static int patches;   /* the browser is after an Archipelago patch, not ROMs */
+
 static int is_rom_name(const char *n)
 {
+    if (patches) return smz_ap_patch_name(n);
     const char *dot = strrchr(n, '.');
     if (!dot) return 0;
-    return !strcasecmp(dot, ".sfc") || !strcasecmp(dot, ".smc") || !strcasecmp(dot, ".zip") || !strcasecmp(dot, ".bin") || !strcasecmp(dot, ".rom");
+    return !strcasecmp(dot, ".sfc") || !strcasecmp(dot, ".smc") || !strcasecmp(dot, ".zip") || !strcasecmp(dot, ".bin") || !strcasecmp(dot, ".rom") || smz_ap_patch_name(n);
 }
 
 static int entry_cmp(const void *a, const void *b)
@@ -399,7 +403,11 @@ static void go_up(void)
     list_dir(up);
 }
 
-void settings_open_files(void)
+static void open_files(void);
+void settings_open_files(void) { patches = 0; open_files(); }
+void settings_open_patches(void) { patches = 1; open_files(); }
+
+static void open_files(void)
 {
 #ifdef __EMSCRIPTEN__
     web_pick_files();   /* the browser's own picker: the files land in /incoming, which the menu takes */
@@ -434,7 +442,8 @@ static void leave_files(void)
 
 static void file_pick(int row)
 {
-    if (row == 0) {
+    if (row == 0 && patches) leave_files();
+    else if (row == 0) {
         remember_folder();
         hk.note(hk.setup(cwd));
         leave_files();
@@ -617,7 +626,7 @@ void settings_draw(float k, float ox, float oy)
     if (screen == S_OFF) return;
     gfx_backdrop_ui(k, ox, oy);
     rect(k, ox, oy, 0, 0, 320, 28, 1);
-    const char *title = screen == S_MAIN ? "Config" : screen == S_FILES ? "Find the ROM files" : screen == S_SC || screen == S_SCBIND ? "Item shortcuts" : "Buttons and keys";
+    const char *title = screen == S_MAIN ? "Config" : screen == S_FILES ? patches ? "Open a patch file" : "Find the ROM files" : screen == S_SC || screen == S_SCBIND ? "Item shortcuts" : "Buttons and keys";
     gfx_logo(ox + 8 * k, oy + 2 * k, 24 * k, 1);
     text(k, ox, oy, 38, 6, 5, 0, title);
     const char *hint = "A Choose  B Back";
@@ -687,7 +696,7 @@ void settings_draw(float k, float ox, float oy)
         int n = file_rows();
         for (int i = 0; i < SHOWN && scroll + i < n; i++) {
             int r = scroll + i;
-            if (r == 0) row(k, ox, oy, i, "[ Use this folder ]", NULL, r == cursor);
+            if (r == 0) row(k, ox, oy, i, patches ? "[ Cancel ]" : "[ Use this folder ]", NULL, r == cursor);
             else if (r == 1) row(k, ox, oy, i, "..", NULL, r == cursor);
             else {
                 const Entry *e = &entries[r - 2];

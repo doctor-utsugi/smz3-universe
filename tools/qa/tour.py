@@ -108,7 +108,7 @@ def build_tool():
                   if f.endswith(".o") and not re.match(r"(pc_|font_data|logo_data|map_data|music_data|padart_data)", f))
     cmd = ["g++", "-w", "-O1", "-Icore/ui", "-Icore/smgen", "-Icore/gen", "-Icore/z3gen", "-Icore", "-Ifrontends/pc",
            "-Ivendor/snes9x_libretro/libretro", "-x", "c", "tools/qa/qa_tour.c", "-x", "none"] + objs + \
-          ["build/pc/libsnes9x.a", "-lm", "-lz", "-lpthread", "-o", TOOL]
+          ["build/pc/libsnes9x.a", "build/pc/libmbed.a", "-lm", "-lz", "-lpthread", "-o", TOOL]
     subprocess.check_call(cmd, cwd=ROOT)
 
 

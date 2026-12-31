@@ -91,9 +91,18 @@ void ui_set_slot(SmzUi *u, int i, int used, const char *name, const char *summar
 {
     if (i < 0 || i >= UI_SLOTS) return;
     u->slots[i].used = used;
+    u->slots[i].ap = 0;
     u->slots[i].stats = 0;
     snprintf(u->slots[i].name, sizeof u->slots[i].name, "%s", name ? name : "");
     snprintf(u->slots[i].summary, sizeof u->slots[i].summary, "%s", summary ? summary : "");
+}
+
+void ui_set_slot_ap(SmzUi *u, int i, const char *where, int found, int total, int goal)
+{
+    if (i < 0 || i >= UI_SLOTS) return;
+    UiSlot *t = &u->slots[i];
+    t->ap = 1; t->ap_found = found; t->ap_total = total; t->ap_goal = goal;
+    snprintf(t->ap_where, sizeof t->ap_where, "%s", where);
 }
 
 void ui_set_slot_online(SmzUi *u, int i, int kind) { if (i >= 0 && i < UI_SLOTS) u->slots[i].online = kind; }
@@ -162,15 +171,15 @@ void ui_set_sprites(SmzUi *u, int game, const char *const *names, int n)
 }
 
 #define LOGO_MS 2000
-enum { HOME_START, HOME_DRAFT, HOME_CHAMP, HOME_COOP, HOME_OPTIONS, HOME_QUIT, HOME_ROWS };
-static const char *const HOME_NAMES[HOME_ROWS] = {"Start / Load game", "Online draft", "Championship", "Co-op", "Options", "Quit"};
+enum { HOME_START, HOME_DRAFT, HOME_CHAMP, HOME_COOP, HOME_AP, HOME_OPTIONS, HOME_QUIT, HOME_ROWS };
+static const char *const HOME_NAMES[HOME_ROWS] = {"Start / Load game", "Online draft", "Championship", "Co-op", "Archipelago", "Options", "Quit"};
 /* The rows shown, as HOME_* each: Co-op where the host plays it, Quit only where the host
  * asks for it (the PC builds, Linux handhelds among them) */
 static int home_rows(const SmzUi *u, int *row)
 {
     int n = 0;
     for (int r = 0; r < HOME_ROWS; r++)
-        if ((r != HOME_COOP || u->race.coop_ok) && (r != HOME_QUIT || u->options_mask & UI_OPT_HOME_QUIT)) row[n++] = r;
+        if ((r != HOME_COOP || u->race.coop_ok) && (r != HOME_AP || u->ap.on) && (r != HOME_QUIT || u->options_mask & UI_OPT_HOME_QUIT)) row[n++] = r;
     return n;
 }
 static const struct { int bit; const char *name, *desc; } OPTION_ROWS[] = {   /* bit 0: the Player row, -1: the Update row, -2: Credits, -3: Cloud sync, -4: Recovery code */
@@ -373,6 +382,7 @@ static void home_input(SmzUi *u, UiButton b)
     else if (r == HOME_QUIT) { u->action = ACT_OPTIONS; u->action_slot = UI_OPT_QUIT; }
     else if (r == HOME_START) u->screen = UI_SLOTS_SCREEN;
     else if (r == HOME_OPTIONS) { u->screen = UI_OPTIONS; u->options_cursor = 0; }
+    else if (r == HOME_AP) { u->screen = UI_AP; u->ap.cursor = u->ap.scroll = 0; u->ap.note[0] = 0; }
     else if (!online_game(u)) snprintf(u->notice, sizeof u->notice, "Online races come later for this game");
     else if (u->race.on) {   /* one kind of race, up to 8: the first screen is there only to pick a paused race back up */
         u->race.format = r == HOME_DRAFT ? RACE_DRAFT : 0; u->race.size = 8; u->race.cursor = 0; u->race.coop = r == HOME_COOP;
@@ -1741,22 +1751,35 @@ static int mode_kind(const SmzUi *u, int row)
 
 #define KEY_CHARS_NAME "1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM.'!"   /* QWERTY, 10 to a row */
 #define KEY_CHARS_ADDR "1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM.:/"   /* an address: : and / for the scheme and port */
-#define KEY_CHARS (u->name_for == 5 ? KEY_CHARS_ADDR : KEY_CHARS_NAME)
+static const char *key_chars(const SmzUi *u)
+{
+    static const char *const SETS[3] = {"1234567890qwertyuiopasdfghjkl-zxcvbnm._!", "1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM._!", "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~12345678"};
+    return u->name_for == 9 ? SETS[u->key_set] : u->name_for == 8 ? "1234567890qwertyuiopasdfghjkl-zxcvbnm.:/" : u->name_for == 5 ? KEY_CHARS_ADDR : KEY_CHARS_NAME;
+}
+#define KEY_CHARS key_chars(u)
 #define KEY_COLS 10
 #define KEY_ROWS 4
 #define KEY_COUNT (KEY_COLS * KEY_ROWS)
 #define KEY_CTRL 4        /* Space, Delete, Save, Cancel */
 
 /* Names fit the 24-byte name fields they go to; an address takes the whole buffer. */
-static int name_cap(const SmzUi *u) { return u->name_for == 5 ? (int)sizeof u->name - 1 : 23; }
+static int name_cap(const SmzUi *u) { return u->name_for == 5 || u->name_for >= 8 ? (int)sizeof u->name - 1 : 23; }
+
+/* Takes the last character off, whole */
+static void name_back(SmzUi *u)
+{
+    while (u->name_len && ((unsigned char)u->name[u->name_len - 1] & 0xc0) == 0x80) u->name_len--;
+    if (u->name_len) u->name_len--;
+    u->name[u->name_len] = 0;
+}
 
 static void name_input(SmzUi *u, UiButton b)
 {
     int c = u->key_cursor;
-    UiScreen back = u->name_for == 6 ? UI_HOME : u->name_for == 7 ? UI_RECOVERY : u->name_for >= 4 ? UI_CLOUD : u->name_for == 2 ? UI_RACE_WAY : u->name_for ? u->player_opts ? UI_OPTIONS : UI_START : UI_CREATE;
+    UiScreen back = u->name_for >= 8 ? UI_AP_JOIN : u->name_for == 6 ? UI_HOME : u->name_for == 7 ? UI_RECOVERY : u->name_for >= 4 ? UI_CLOUD : u->name_for == 2 ? UI_RACE_WAY : u->name_for ? u->player_opts ? UI_OPTIONS : UI_START : UI_CREATE;
     if (b == BTN_B) { u->screen = back; return; }
     if (b == BTN_START) { u->key_cursor = KEY_COUNT + 2; return; }   /* to Save */
-    if (b == BTN_L) { if (u->name_len) u->name[--u->name_len] = 0; return; }
+    if (b == BTN_L) { name_back(u); return; }
     if (b == BTN_R) { if (u->name_len < name_cap(u)) { u->name[u->name_len++] = ' '; u->name[u->name_len] = 0; } return; }
     if (b == BTN_LEFT || b == BTN_RIGHT) {
         int d = b == BTN_LEFT ? -1 : 1;
@@ -1774,12 +1797,19 @@ static void name_input(SmzUi *u, UiButton b)
     } else if (b == BTN_A) {
         if (c < KEY_COUNT) { if (u->name_len < name_cap(u)) { u->name[u->name_len++] = KEY_CHARS[c]; u->name[u->name_len] = 0; } }
         else switch (c - KEY_COUNT) {
-        case 0: if (u->name_len < name_cap(u)) { u->name[u->name_len++] = ' '; u->name[u->name_len] = 0; } break;
-        case 1: if (u->name_len) u->name[--u->name_len] = 0; break;
+        case 0: if (u->name_for == 9) { u->key_set = (u->key_set + 1) % 3; break; } if (u->name_len < name_cap(u)) { u->name[u->name_len++] = ' '; u->name[u->name_len] = 0; } break;
+        case 1: name_back(u); break;
         case 2: {
             char spec[UI_SPEC_LEN];
             int len = u->name_len;
             while (len && u->name[len - 1] == ' ') u->name[--len] = 0;
+            u->name_len = len;
+            if (u->name_for >= 8) {
+                snprintf(u->name_for == 8 ? u->ap.address : u->ap.password, sizeof u->ap.address, "%s", u->name);
+                if (u->ap.field == u->name_for - 7) { u->ap.state = u->ap.field = 0; u->ap.why[0] = 0; }
+                u->screen = UI_AP_JOIN;
+                break;
+            }
             if (!len) break;
             if (u->name_for == 5) {
                 const char *t = u->name;
@@ -1843,6 +1873,159 @@ static void name_input(SmzUi *u, UiButton b)
         default: u->screen = back; break;
         }
     }
+}
+
+static void name_open(SmzUi *u, int what, const char *was)
+{
+    u->name_for = what; u->key_set = 0; u->key_cursor = 0;
+    snprintf(u->name, sizeof u->name, "%s", was);
+    u->name_len = (int)strlen(u->name);
+    u->screen = UI_NAME;
+}
+
+/* ---- Archipelago: the list (a patch to open, then this game's runs, the last played first), the join screen, the patches ---- */
+
+static int ap_runs(const SmzUi *u, int *slot)
+{
+    int n = 0;
+    for (int i = 0; i < u->slot_count; i++) if (u->slots[i].used && u->slots[i].ap) slot[n++] = i;
+    return n;
+}
+
+#define AP_SHOWN ((UI_H - 70 - 34) / 38)
+
+static void ap_view(SmzUi *u, int rows, int shown)
+{
+    int c = u->ap.cursor;
+    if (c < u->ap.scroll) u->ap.scroll = c;
+    if (c >= u->ap.scroll + shown) u->ap.scroll = c - shown + 1;
+    if (u->ap.scroll > rows - shown) u->ap.scroll = rows > shown ? rows - shown : 0;
+}
+
+static void ap_do(SmzUi *u, int what) { u->action = ACT_AP; u->action_slot = what; }
+
+static void ap_input(SmzUi *u, UiButton b)
+{
+    int slot[UI_SLOTS], n = ap_runs(u, slot), *c = &u->ap.cursor;
+    if (*c > n) *c = n;
+    if (b == BTN_B) { u->ap.note[0] = 0; u->screen = UI_HOME; }
+    else if (b == BTN_UP || b == BTN_DOWN) *c = (*c + (b == BTN_UP ? n : 1)) % (n + 1);
+    else if (b == BTN_SELECT && *c) { u->active_slot = slot[*c - 1]; u->ap.from_list = 1; u->confirm_cursor = 0; u->screen = UI_CONFIRM; }
+    else if (b == BTN_A) {
+        u->ap.note[0] = 0;
+        if (*c) { u->ap.slot = slot[*c - 1]; ap_do(u, AP_DO_PICK); }
+        else { if (u->ap.files_on) { u->ap.nfiles = 0; u->ap.cursor = u->ap.scroll = 0; u->screen = UI_AP_FILES; } ap_do(u, AP_DO_OPEN); }
+        return;
+    }
+    if (*c) { *c -= 1; ap_view(u, n, AP_SHOWN); *c += 1; } else u->ap.scroll = 0;
+}
+
+static void ap_files_input(SmzUi *u, UiButton b)
+{
+    int n = u->ap.nfiles, *c = &u->ap.cursor;
+    if (b == BTN_B) { *c = u->ap.scroll = 0; u->ap.note[0] = 0; u->screen = UI_AP; return; }
+    if (!n) return;
+    if (b == BTN_UP || b == BTN_DOWN) *c = (*c + (b == BTN_UP ? n - 1 : 1)) % n;
+    else if (b == BTN_A) ap_do(u, AP_DO_FILE);
+    ap_view(u, n, (UI_H - 76) / 26);
+}
+
+enum { APJ_ADDRESS, APJ_PASSWORD, APJ_DEATHLINK, APJ_PLAY, APJ_OFFLINE };
+
+static int ap_join_rows(const SmzUi *u, int *row)
+{
+    int n = 0;
+    row[n++] = APJ_ADDRESS; row[n++] = APJ_PASSWORD;
+    if (u->ap.deathlink >= 0) row[n++] = APJ_DEATHLINK;
+    row[n++] = APJ_PLAY;
+    if (u->ap.state != 1) row[n++] = APJ_OFFLINE;
+    return n;
+}
+
+static void ap_join_input(SmzUi *u, UiButton b)
+{
+    int row[5], n = ap_join_rows(u, row), *c = &u->ap.cursor;
+    if (u->ap.state == 1) {   /* connecting: only the way back */
+        if (b == BTN_B || b == BTN_A) { u->ap.state = 0; ap_do(u, AP_DO_CANCEL); }
+        return;
+    }
+    if (*c >= n) *c = n - 1;
+    if (b == BTN_B) { u->screen = UI_AP; *c = u->ap.scroll = 0; return; }
+    if (b == BTN_UP || b == BTN_DOWN) { *c = (*c + (b == BTN_UP ? n - 1 : 1)) % n; return; }
+    int r = row[*c];
+    if (r == APJ_DEATHLINK && (b == BTN_A || b == BTN_LEFT || b == BTN_RIGHT)) { u->ap.deathlink = !u->ap.deathlink; return; }
+    if (b != BTN_A) return;
+    if (r == APJ_ADDRESS) name_open(u, 8, u->ap.address);
+    else if (r == APJ_PASSWORD) name_open(u, 9, u->ap.password);
+    else if (r == APJ_OFFLINE) ap_do(u, AP_DO_OFFLINE);
+    else if (!u->ap.address[0]) ui_ap_fail(u, 1, "write it first");
+    else { u->ap.state = 1; u->ap.field = 0; u->ap.why[0] = 0; ap_do(u, AP_DO_JOIN); }
+}
+
+void ui_ap_enable(SmzUi *u, int on, int files_on) { u->ap.on = on; u->ap.files_on = files_on; }
+void ui_ap_note(SmzUi *u, const char *note) { snprintf(u->ap.note, sizeof u->ap.note, "%s", note ? note : ""); }
+
+void ui_ap_file(SmzUi *u, const char *name, int mode)
+{
+    if (!name) { u->ap.nfiles = 0; return; }
+    if (u->ap.nfiles >= UI_AP_FILES_MAX) return;
+    snprintf(u->ap.file[u->ap.nfiles].name, sizeof u->ap.file[0].name, "%s", name);
+    u->ap.file[u->ap.nfiles++].mode = mode;
+}
+
+void ui_ap_join(SmzUi *u, int slot, const char *who, const char *address, const char *password, int deathlink)
+{
+    u->ap.slot = slot; u->ap.deathlink = deathlink; u->ap.state = u->ap.field = 0; u->ap.why[0] = u->ap.note[0] = 0;
+    snprintf(u->ap.who, sizeof u->ap.who, "%s", who);
+    smz_utf8_trim(u->ap.who);
+    snprintf(u->ap.address, sizeof u->ap.address, "%s", address);
+    snprintf(u->ap.password, sizeof u->ap.password, "%s", password);
+    u->ap.cursor = address[0] ? deathlink >= 0 ? 3 : 2 : 0;   /* Play, once there is where to */
+    u->screen = UI_AP_JOIN;
+}
+
+void ui_ap_left(SmzUi *u, int slot)
+{
+    if (u->screen != UI_AP_JOIN) return;
+    int list[UI_SLOTS], n = ap_runs(u, list);
+    u->ap.state = u->ap.cursor = u->ap.scroll = 0;
+    for (int i = 0; i < n; i++) if (list[i] == slot) u->ap.cursor = i + 1;
+    u->screen = UI_AP;
+    if (u->ap.cursor) { u->ap.cursor--; ap_view(u, n, AP_SHOWN); u->ap.cursor++; }
+}
+
+void ui_ap_fail(SmzUi *u, int field, const char *why)
+{
+    u->ap.state = 2; u->ap.field = field;
+    snprintf(u->ap.why, sizeof u->ap.why, "%s", why);
+    u->ap.cursor = field == 1 ? 0 : field == 2 ? 1 : u->ap.deathlink >= 0 ? 3 : 2;
+    u->screen = UI_AP_JOIN;
+}
+
+int ui_typed(SmzUi *u, const char *t)
+{
+    int any = 0;
+    if (u->name_for >= 8) {   /* an address or a password: as it is, whole characters */
+        for (; *t; any = 1) {
+            const char *q = t;
+            smz_utf8_next(&q);
+            size_t k = (size_t)(q - t);
+            if ((unsigned char)*t < 32 || *t == 127 || (u->name_for == 8 && *t == ' ')) { t = q; continue; }
+            if (u->name_len + k > (size_t)name_cap(u)) break;
+            memcpy(u->name + u->name_len, t, k);
+            u->name[u->name_len += (int)k] = 0;
+            t = q;
+        }
+        return any;
+    }
+    for (; *t; t++) {
+        char c = *t >= 'a' && *t <= 'z' ? (char)(*t - 32) : *t;
+        if (c != ' ' && !strchr(u->name_for == 5 ? KEY_CHARS_ADDR : KEY_CHARS_NAME, c)) continue;
+        if (u->name_len >= name_cap(u)) break;
+        u->name[u->name_len++] = c; u->name[u->name_len] = 0;
+        any = 1;
+    }
+    return any;
 }
 
 static void saved_input(SmzUi *u, UiButton b)
@@ -2024,16 +2207,16 @@ void ui_input(SmzUi *u, UiButton b)
         if (b == BTN_UP || b == BTN_DOWN) u->menu_cursor = !u->menu_cursor;
         else if (b == BTN_B) u->screen = UI_SLOTS_SCREEN;
         else if (b == BTN_A) {
-            if (u->menu_cursor) { u->screen = UI_CONFIRM; u->confirm_cursor = 0; }   /* Cancel is the default */
+            if (u->menu_cursor) { u->screen = UI_CONFIRM; u->confirm_cursor = 0; u->ap.from_list = 0; }   /* Cancel is the default */
             else { u->action = ACT_CONTINUE; u->action_slot = u->active_slot; u->screen = UI_SLOTS_SCREEN; u->launching = 1; }
         }
         break;
     case UI_CONFIRM:
         if (b == BTN_UP || b == BTN_DOWN || b == BTN_LEFT || b == BTN_RIGHT) u->confirm_cursor = !u->confirm_cursor;
-        else if (b == BTN_B) u->screen = UI_SLOT_MENU;
+        else if (b == BTN_B) u->screen = u->ap.from_list ? UI_AP : UI_SLOT_MENU;
         else if (b == BTN_A) {
-            if (u->confirm_cursor) { u->action = ACT_DELETE; u->action_slot = u->active_slot; u->screen = UI_SLOTS_SCREEN; }
-            else u->screen = UI_SLOT_MENU;
+            if (u->confirm_cursor) { u->action = ACT_DELETE; u->action_slot = u->active_slot; u->screen = u->ap.from_list ? UI_AP : UI_SLOTS_SCREEN; u->ap.cursor = u->ap.scroll = 0; }
+            else u->screen = u->ap.from_list ? UI_AP : UI_SLOT_MENU;
         }
         break;
     case UI_CREATE: {
@@ -2114,6 +2297,9 @@ void ui_input(SmzUi *u, UiButton b)
     case UI_CLOUD: cloud_input(u, b); break;
     case UI_RECOVERY: recovery_input(u, b); break;
     case UI_CLOUD_CONFLICT: cloud_conflict_input(u, b); break;
+    case UI_AP: ap_input(u, b); break;
+    case UI_AP_JOIN: ap_join_input(u, b); break;
+    case UI_AP_FILES: ap_files_input(u, b); break;
     case UI_LOGO:
     case UI_BUSY: break;
     }
@@ -2200,6 +2386,7 @@ void ui_touch(SmzUi *u, int x, int y)
         case H_CREDITS: ui_input(u, t->idx < 0 ? BTN_L : t->idx > 0 ? BTN_R : BTN_B); break;
         case H_CLOUD: if (t->idx < 0) ui_input(u, BTN_B); else { u->cloud.cursor = t->idx; ui_input(u, BTN_A); } break;
         case H_RACE: u->race.cursor = t->idx; ui_input(u, BTN_A); break;
+        case H_AP: u->ap.cursor = t->idx; ui_input(u, BTN_A); break;
         }
         return;
     }
@@ -2334,6 +2521,7 @@ static void slot_rich(SmzUi *u, int i, int y, int w)
             put(u, 2, 106 + n * 20, y + 30, 13, 13, t->boss_mask >> b & 1 ? C_TEXT : C_DIM, 0, BOSS[b]);
         }
     }
+    if (t->ap) text(u, 8 + w - 8, y + 14, C_CYAN, 2, "Archipelago");
     if (t->online) {
         char who[52];
         int wc = t->online == 2 ? C_ACCENT : t->online == 3 ? C_GREEN : C_CYAN, fx = 8 + w - 8 - (u->flags ? 12 : 14);
@@ -2714,6 +2902,101 @@ static void look_key(const SmzUi *u, const char *name, int tunic, char *key, siz
     else snprintf(key, cap, "link/%s", name);
 }
 const char *ui_coop_look(const SmzUi *u) { return sm_mode(u) ? u->sprites[1][u->value[UIO_SAMUS]] : u->sprites[0][u->value[UIO_LINK]]; }
+
+/* One row of the Archipelago screens: its name, and what it holds at the right. */
+static void ap_row(SmzUi *u, int r, int y, int h, const char *name, int color, const char *note, int note_color)
+{
+    rect(u, 8, y, UI_W - 16, h, r == u->ap.cursor ? C_SEL : C_PANEL);
+    hit(u, H_AP, r, 8, y, UI_W - 16, h);
+    text(u, 18, y + h / 2 - 6, color, 0, name);
+    if (note) text(u, UI_W - 18, y + h / 2 - 6, note_color, 2, note);
+}
+
+/* The last 44 bytes of a long address or password, from a whole character */
+static const char *name_tail(const SmzUi *u)
+{
+    const char *p = u->name + u->name_len - 44;
+    while (((unsigned char)*p & 0xc0) == 0x80) p++;
+    return p;
+}
+
+static void ap_draw(SmzUi *u)
+{
+    static const char *const EXT[3] = {".apsmz3", ".aplttp", ".apsm"};
+    int slot[UI_SLOTS], n = ap_runs(u, slot), shown = AP_SHOWN;
+    char buf[64];
+    title(u, "Archipelago");
+    text(u, UI_W - 8, 8, C_DIM, 2, GAME_NAMES[u->game_mode]);
+    ap_row(u, 0, 34, 28, "Open a patch file", C_TEXT, EXT[u->game_mode], C_DIM);
+    for (int i = 0; i < shown && u->ap.scroll + i < n; i++) {
+        const UiSlot *t = &u->slots[slot[u->ap.scroll + i]];
+        int r = 1 + u->ap.scroll + i, y = 68 + i * 38;
+        rect(u, 8, y, UI_W - 16, 34, r == u->ap.cursor ? C_SEL : C_PANEL);
+        hit(u, H_AP, r, 8, y, UI_W - 16, 34);
+        text(u, 18, y + 4, C_TEXT, 0, t->name);
+        text(u, 18, y + 18, C_DIM, 0, t->ap_where);
+        if (t->ap_goal) snprintf(buf, sizeof buf, "Goal reached");
+        else if (t->ap_total) snprintf(buf, sizeof buf, "%d / %d checks", t->ap_found, t->ap_total);
+        else snprintf(buf, sizeof buf, t->ap_found ? "%d checks" : "new", t->ap_found);
+        text(u, UI_W - 18, y + 11, t->ap_goal ? C_GREEN : C_DIM, 2, buf);
+    }
+    if (u->ap.note[0]) text(u, UI_W / 2, UI_H - 32, C_WARN, 1, u->ap.note);
+    else if (n < 3) {
+        static const char *const HELP[] = {"Your items may be in a friend's game,", "and theirs in yours. The group makes the", "multiworld with Archipelago and each player", "opens their own patch file here."};
+        for (int i = 0, y = 74 + n * 38; i < 4 && (n < 2 || i < 2); i++) text(u, 18, y + i * 14, C_DIM, 0, HELP[i + (n == 2 ? 2 : 0)]);
+    }
+    legend(u, u->ap.cursor ? "A Open  Select Delete  B Back" : "A Open  B Back");
+}
+
+static void ap_files_draw(SmzUi *u)
+{
+    int shown = (UI_H - 76) / 26;
+    title(u, "Open a patch file");
+    for (int i = 0; i < shown && u->ap.scroll + i < u->ap.nfiles; i++) {
+        int r = u->ap.scroll + i;
+        ap_row(u, r, 34 + i * 26, 23, u->ap.file[r].name, C_TEXT, GAME_NAMES[u->ap.file[r].mode], C_DIM);
+    }
+    if (!u->ap.nfiles) text(u, UI_W / 2, 90, C_TEXT, 1, "No patches yet");
+    text(u, UI_W / 2, UI_H - 34, u->ap.note[0] ? C_WARN : C_DIM, 1, u->ap.note[0] ? u->ap.note : "Files in /3ds/SMZ3/archipelago on the SD card");
+    legend(u, "A Open  B Back");
+}
+
+static void ap_join_draw(SmzUi *u)
+{
+    int row[5], n = ap_join_rows(u, row), failed = u->ap.state == 2;
+    char buf[64];
+    title(u, "Join the multiworld");
+    snprintf(buf, sizeof buf, "%s - %s", u->ap.who, GAME_NAMES[u->game_mode]);
+    text(u, UI_W - 8, 8, C_DIM, 2, buf);
+    for (int i = 0; i < n; i++) {
+        int y = 34 + i * 31, r = row[i];
+        if (r == APJ_ADDRESS) {
+            if (failed && u->ap.field == 1 && u->ap.address[0]) {   /* both: what was typed and what is wrong with it */
+                ap_row(u, i, y, 28, "", C_TEXT, NULL, 0);
+                text(u, 18, y + 3, C_TEXT, 0, "Room address");
+                text(u, UI_W - 18, y + 3, C_TEXT, 2, u->ap.address);
+                text(u, UI_W - 18, y + 15, C_WARN, 2, u->ap.why);
+            } else ap_row(u, i, y, 28, "Room address", C_TEXT, failed && u->ap.field == 1 ? u->ap.why : u->ap.address[0] ? u->ap.address : "not set", failed && u->ap.field == 1 ? C_WARN : u->ap.address[0] ? C_TEXT : C_DIM);
+        } else if (r == APJ_PASSWORD) {
+            int k = (int)strlen(u->ap.password);
+            snprintf(buf, sizeof buf, "%.*s", k > 12 ? 12 : k, "************");
+            int bad = failed && u->ap.field == 2;
+            ap_row(u, i, y, 28, "Password", C_TEXT, bad ? u->ap.why : k ? buf : "none", bad ? C_WARN : k ? C_TEXT : C_DIM);
+        } else if (r == APJ_DEATHLINK) {
+            ap_row(u, i, y, 28, "", C_TEXT, u->ap.deathlink ? "< On >" : "< Off >", C_TEXT);
+            text(u, 18, y + 3, C_TEXT, 0, "DeathLink");
+            text(u, 18, y + 15, C_DIM, 0, "One dies, everyone with it on dies");
+        } else if (r == APJ_PLAY) ap_row(u, i, y, 28, u->ap.state == 1 ? "Connecting..." : failed ? "Try again" : "Play", C_ACCENT, u->ap.state == 1 ? "A: cancel" : NULL, C_DIM);
+        else ap_row(u, i, y, 28, "Play without a connection", C_TEXT, NULL, 0);
+    }
+    int y = 34 + n * 31 + 4;
+    if (failed && !u->ap.field) text(u, UI_W / 2, y, C_WARN, 1, u->ap.why);
+    else if (u->ap.state != 1) {
+        text(u, 18, y, C_DIM, 0, failed ? "Checks made offline are sent the next time" : "The address is on your room's page:");
+        if (!failed && y + 14 < UI_H - 20) text(u, 18, y + 13, C_DIM, 0, "archipelago.gg and a number");
+    }
+    legend(u, u->ap.state == 1 ? "B Cancel" : "A Choose  B Back");
+}
 
 /* The co-op room: a card for each seat with the player's Link (Samus in Super Metroid), name, tunic and whether they are
  * ready, then this player's look, Ready and, for the creator, Start. */
@@ -3257,17 +3540,18 @@ void ui_draw(SmzUi *u)
         break;
     }
     case UI_HOME: {
-        put(u, 2, UI_W / 2 - 16, 10, 32, 32, C_TEXT, 0, GAME_PICS[u->game_mode]);
-        text(u, UI_W / 2, 48, C_ACCENT, 1, GAME_NAMES[u->game_mode]);
-        int hrow[HOME_ROWS], n = home_rows(u, hrow), pitch = n > 5 ? 24 : n > 4 ? 28 : 34, h = n > 5 ? 21 : n > 4 ? 24 : 28;   /* more rows: closer, above the notice line */
+        int hrow[HOME_ROWS], n = home_rows(u, hrow);
+        put(u, 2, UI_W / 2 - 16, n > 6 ? 5 : 10, 32, 32, C_TEXT, 0, GAME_PICS[u->game_mode]);
+        text(u, UI_W / 2, n > 6 ? 38 : 48, C_ACCENT, 1, GAME_NAMES[u->game_mode]);
+        int pitch = n > 6 ? 22 : n > 5 ? 24 : n > 4 ? 28 : 34, h = n > 6 ? 20 : n > 5 ? 21 : n > 4 ? 24 : 28;   /* more rows: closer, above the notice line */
         for (int r = 0; r < n; r++) {
-            int id = hrow[r], y = (n > 5 ? 62 : n > 4 ? 64 : 70) + r * pitch;
+            int id = hrow[r], y = (n > 6 ? 54 : n > 5 ? 62 : n > 4 ? 64 : 70) + r * pitch;
             int off = (id == HOME_DRAFT || id == HOME_CHAMP || id == HOME_COOP) && (!u->race.on || !online_game(u));   /* the online rows, without a connection */
             rect(u, 24, y, UI_W - 48, h, r == u->home_cursor ? C_SEL : C_PANEL);
             rect(u, 24, y, 5, h, off ? C_DIM : C_ACCENT);
             hit(u, H_HOME, r, 24, y, UI_W - 48, h);
             text(u, 38, y + h / 2 - 6, off ? C_DIM : C_TEXT, 0, HOME_NAMES[id]);
-            if (off) text(u, UI_W - 32, y + h / 2 - 6, C_DIM, 2, "Offline");
+            if (off || id == HOME_AP) text(u, UI_W - 32, y + h / 2 - 6, C_DIM, 2, off ? "Offline" : "multiworld");
         }
         if (u->notice[0]) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, u->notice);
         else if (maint_line(u, buf, sizeof buf)) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, buf);
@@ -3323,6 +3607,9 @@ void ui_draw(SmzUi *u)
         legend(u, "A Choose  B Back");
         break;
     }
+    case UI_AP: ap_draw(u); break;
+    case UI_AP_JOIN: ap_join_draw(u); break;
+    case UI_AP_FILES: ap_files_draw(u); break;
     case UI_RECOVERY: {
         static const char *const NAMES[] = {"Show my code", "Enter a code", "New code"};
         static const char *const DESCS[] = {"write it down", "on a new device", "the old one stops working"};
@@ -3447,9 +3734,9 @@ void ui_draw(SmzUi *u)
         break;
     }
     case UI_NAME: {
-        title(u, u->name_for == 7 ? "Recovery code" : u->name_for == 5 ? "RomM address" : u->name_for == 4 ? "Link code" : u->name_for == 2 ? "Room code" : u->name_for ? "Player name" : "Save custom as");
+        title(u, u->name_for == 8 ? "Room address" : u->name_for == 9 ? "Password" : u->name_for == 7 ? "Recovery code" : u->name_for == 5 ? "RomM address" : u->name_for == 4 ? "Link code" : u->name_for == 2 ? "Room code" : u->name_for ? "Player name" : "Save custom as");
         char field[72];
-        snprintf(field, sizeof field, "%s_", u->name_len > 44 ? u->name + u->name_len - 44 : u->name);   /* a long address: its end */
+        snprintf(field, sizeof field, "%s_", u->name_len > 44 ? name_tail(u) : u->name);   /* a long address: its end */
         rect(u, 10, 32, UI_W - 20, 24, C_PANEL);
         text(u, 16, 38, C_TEXT, 0, field);
         for (int k = 0; k < KEY_COUNT; k++) {
@@ -3459,7 +3746,7 @@ void ui_draw(SmzUi *u)
             hit(u, H_KEY, k, x, y, 28, 28);
             text(u, x + 14, y + 8, C_TEXT, 1, ch);
         }
-        const char *const CTRL[KEY_CTRL] = {"Space", "Delete", u->name_for == 2 || u->name_for == 4 ? "Join" : u->name_for == 7 ? "Use" : "Save", "Cancel"};
+        const char *const CTRL[KEY_CTRL] = {u->name_for != 9 ? "Space" : u->key_set == 0 ? "ABC" : u->key_set == 1 ? "#$%" : "abc", "Delete", u->name_for == 2 || u->name_for == 4 ? "Join" : u->name_for == 7 ? "Use" : "Save", "Cancel"};
         for (int k = 0; k < KEY_CTRL; k++) {
             int x = 10 + k * 75;
             rect(u, x, 186, 73, 26, KEY_COUNT + k == u->key_cursor ? C_SEL : C_PANEL);

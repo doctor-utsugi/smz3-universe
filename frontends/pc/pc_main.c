@@ -67,6 +67,8 @@ static int web_poll_event(SDL_Event *e)
 #include "pc_route.h"
 #include "pc_sync.h"
 #include "pc_coop.h"
+#include "pc_ap.h"
+#include "../../core/ap/smz3_ap_run.h"
 #include "../../core/coop/smz3_coop_draw.h"
 #include "pc_discord.h"
 #include "z3_rom.h"
@@ -418,6 +420,7 @@ static void usage(void)
     puts("smz3 - Super Metroid + A Link to the Past randomizer\n\n"
          "  smz3                          open the window (menu, game, tracker)\n"
          "  smz3 play N                   open the window and continue run N\n"
+         "  smz3 FILE.apsm                open an Archipelago patch (.apsm, .apsmz3, .aplttp)\n"
          "  smz3 runs                     list the saved runs\n"
          "  smz3 new [--game smz3|z3|sm] [--preset P] [--seed N] [--name S] [--set Key=value]   make a run in the first free slot\n"
          "  smz3 setup <rom|zip|folder>...  find the two base ROMs and keep a copy in the data folder\n"
@@ -787,7 +790,8 @@ static const char *setup_path(const char *path)
     return msg;
 }
 
-static const char *accept_rom(const char *path) { return setup_path(path); }
+/* An Archipelago patch opens its join screen; anything else is looked at as a ROM. "" says nothing. */
+static const char *accept_rom(const char *path) { return smz_ap_patch_name(path) ? ap_take_patch(&ui, path) : setup_path(path); }
 
 static int cmd_flush(void) { online_flush(); printf("finished runs waiting were sent\n"); return 0; }
 
@@ -953,7 +957,7 @@ static void refill_slots(void) { store_fill_slots(&ui); for (int i = 0; i < UI_S
 static char g_note[200];
 static Uint32 g_note_until;
 static const char *g_note_icon;   /* an item picture before the note (a partner's find), NULL for none */
-static void note(const char *msg) { snprintf(g_note, sizeof g_note, "%s", msg); g_note_until = SDL_GetTicks() + 6000; g_note_icon = NULL; }
+static void note(const char *msg) { if (!msg[0]) return; snprintf(g_note, sizeof g_note, "%s", msg); g_note_until = SDL_GetTicks() + 6000; g_note_icon = NULL; }
 
 #ifdef __EMSCRIPTEN__
 /* Files the page put in /incoming (picked or dropped) are taken like a file dropped on the window */
@@ -1565,13 +1569,13 @@ static void overlay(const SmzTracker *t, const SmzRun *r, int tab, int scroll, i
     SDL_Color back = {0x08, 0x0B, 0x11, 250};
     gfx_rect(x0 - 12 * u, y0 - 16 * u, w + 24 * u, win_h - 2 * y0 + 32 * u, back);
     float x = x0;
-    int ct = chat ? TAB_COUNT : dr ? TAB_COUNT + 1 : -1, ntabs = ct >= 0 ? ct + 1 : TAB_COUNT;   /* ct: the CHAT tab */
+    int ap = ap_on(), ct = chat || ap ? TAB_COUNT : dr ? TAB_COUNT + 1 : -1, ntabs = ct >= 0 ? ct + 1 : TAB_COUNT;   /* ct: the CHAT tab */
     int vis = ntabs - (route_get() ? 0 : 1);
     for (int i = 0; i < ntabs; i++) {
         if (i == TAB_ROUTE && !route_get()) continue;
         float tw = fminf(130 * u, w / vis);
         gfx_rect(x, y0, tw - 6 * u, 36 * u, i == tab ? C(0x2E, 0x4A, 0x6B) : C(0x1D, 0x24, 0x30));
-        gfx_text(x + (tw - 6 * u) / 2, y0 + 5 * u, 24 * u, i == tab ? C(0xE9, 0xA2, 0x3B) : C(0x87, 0x93, 0xA6), 1, i == ct ? "CHAT" : TAB_NAMES[i]);
+        gfx_text(x + (tw - 6 * u) / 2, y0 + 5 * u, 24 * u, i == tab ? C(0xE9, 0xA2, 0x3B) : C(0x87, 0x93, 0xA6), 1, i == ct ? ap ? "AP" : "CHAT" : TAB_NAMES[i]);
         x += tw;
     }
     float y = y0 + 56 * u, line = 26 * u, bottom = win_h - y0 - 10 * u;
@@ -1603,7 +1607,7 @@ static void overlay(const SmzTracker *t, const SmzRun *r, int tab, int scroll, i
         }
         if (t->game == 3) gfx_text(x0, y + 10 * u, 24 * u, C(0x4C, 0xC3, 0x8A), 0, "Run finished");
     } else if (tab == ct) {
-        race_chat_tab(x0, y, w, bottom, u);
+        if (ap) ap_tab(x0, y, w, bottom, u, 0); else race_chat_tab(x0, y, w, bottom, u);
     } else if (tab == TAB_DAILY && dr) {
         int64_t now = online_now_ms(), left = dr->closes_at - now;
         char a[32], b[32], row[200];
@@ -1729,7 +1733,10 @@ static void overlay(const SmzTracker *t, const SmzRun *r, int tab, int scroll, i
     HelpItem bar[10];
     int nb = 0;
     bar[nb++] = (HelpItem){"LR2", tab == ct ? "<" : "Q W", "Tabs"};
-    if (tab == ct) {
+    if (tab == ct && ap) {
+        bar[nb++] = (HelpItem){"UD", "^", "Message or hint"}; bar[nb++] = (HelpItem){"A", "Enter", "Send"};
+        if (smz3_sm_alone() || smz3_z3_alone()) bar[nb++] = (HelpItem){"X", "F2", "DeathLink on/off"};
+    } else if (tab == ct) {
         bar[nb++] = (HelpItem){"LR", NULL, "Phrase"}; bar[nb++] = (HelpItem){"A", "Enter", "Send"};
         bar[nb++] = (HelpItem){"UD", "^", "Player"}; bar[nb++] = (HelpItem){"X", "F2", "Mute"}; bar[nb++] = (HelpItem){"SELECT", "F3", "Chat on/off"};
         if (chat && race_can_pause(g_go_in)) bar[nb++] = (HelpItem){"Y", "F4", "Ask to pause"};
@@ -2494,12 +2501,15 @@ static void play(int slot, int game_save_only)
     if (!run.rom_path[0]) rom_file(&run, romp, sizeof romp); else snprintf(romp, sizeof romp, "%s", run.rom_path);
     size_t rl;
     uint8_t *rom = store_read(romp, &rl);
-    if (!rom || rl != smz_mode_rom_size(run.mode)) { free(rom); note("the ROM of this run is missing; make a new run"); return; }
-    music_prepare(romp, run.settings, run.seed);
+    int ap_run = smz_ap_run_is(&run);   /* the ROM is Archipelago's: it is played as it is, with nothing of this app's runs in it */
+    if (!rom || (ap_run ? !smz_ap_rom(run.mode, rom, rl) : rl != smz_mode_rom_size(run.mode))) { free(rom); note(ap_run ? "the ROM of this run is missing: open its patch again" : "the ROM of this run is missing; make a new run"); return; }
+    if (!ap_run) music_prepare(romp, run.settings, run.seed);
     /* a run made before the item shortcuts; Super Metroid alone has no hooks */
-    if (run.mode == SMZ_MODE_SMZ3 && !smz_rom_shortcut_hooks(rom)) smz_rom_checksum(rom);
+    if (ap_run) {}
+    else if (run.mode == SMZ_MODE_SMZ3 && !smz_rom_shortcut_hooks(rom)) smz_rom_checksum(rom);
     else if (run.mode == SMZ_MODE_Z3 && !z3_rom_shortcut_hooks(rom)) z3_rom_update_checksum(rom);
-    if (run.mode == SMZ_MODE_SMZ3 && !redux_z3_flute_cancel_fix(rom, rl, 0)) smz_rom_checksum(rom);   /* the Agahnim 2 softlock */
+    if (ap_run) {}
+    else if (run.mode == SMZ_MODE_SMZ3 && !redux_z3_flute_cancel_fix(rom, rl, 0)) smz_rom_checksum(rom);   /* the Agahnim 2 softlock */
     else if (run.mode == SMZ_MODE_Z3 && !redux_z3_flute_cancel_fix(rom, rl, 1)) z3_rom_update_checksum(rom);
     if (slot + 1 == COOP_SLOT) {   /* ALttP: the give hook and the puppet; Super Metroid and SMZ3: the receive queue */
         g_costate_rom = 2166136261u;
@@ -2519,8 +2529,9 @@ static void play(int slot, int game_save_only)
         coop_begin(rom, rl, ui.race.room.code);
         for (size_t i = 0; i < rl && run.mode == SMZ_MODE_Z3; i++) g_costate_rom = (g_costate_rom ^ rom[i]) * 16777619u;
     }
+    if (ok && ap_run) ap_begin(slot, &run, rom, rl);
     free(rom);
-    if (!ok) { note("the emulator could not load the ROM"); return; }
+    if (!ok) { ap_end(); note("the emulator could not load the ROM"); return; }
 
     /* runs that send a time online (the ladders, the daily challenge) and finished runs never allow states, whatever their options */
     /* a co-op run neither: a state taken back would lose what came from the partners since (they are not given again) */
@@ -2576,7 +2587,7 @@ static void play(int slot, int game_save_only)
     dungeon_set_fixed_keys(!ranked && (strstr(run.settings, "\"showFixedKeys\"") ? json_flag(run.settings, "showFixedKeys", 0) : !strcmp(run.name, "Cozy run")));
     {   /* the seed, rebuilt: what each collected check gave, and what is in logic when the run allows it */
         LogicJob lj = {&logic, run.settings, -1};
-        if (run.mode == SMZ_MODE_SMZ3) run_big(logic_thread, &lj);   /* the SMZ3 logic only */
+        if (run.mode == SMZ_MODE_SMZ3 && !ap_run) run_big(logic_thread, &lj);   /* the SMZ3 logic only */
         have_logic = lj.rc == 0 && reach && strstr(run.settings, "\"helpMode\":\"all\"");
         for (int j = 0; j < 512; j++) g_found[j] = lj.rc == 0 ? (int16_t)smz_logic_item_at(&logic, j) : -1;
     }
@@ -2589,7 +2600,7 @@ static void play(int slot, int game_save_only)
     smz_counters_load(&g_goalc, run.goals);
     smz_wg_load(&g_wg, NULL);
     g_wg_until = 0;
-    detach(wg_thread, NULL);
+    if (!ap_run) detach(wg_thread, NULL);   /* nothing of an Archipelago run goes to our server */
     Uint32 next_goals = SDL_GetTicks() + 300000;
     Uint32 next_ping = SDL_GetTicks() + 15000;   /* a ranked monthly or weekly run counts as played: soon, then every 4 minutes */
     smz_goal_from_settings(run.settings, &trk.goal);   /* a daily challenge or a Draft ends at its goal */
@@ -2669,7 +2680,8 @@ static void play(int slot, int game_save_only)
         rg.dr = &dr;
         online_profile(rg.me, rg.country);
     }
-    int chat_tab = rg.on ? TAB_COUNT : daily ? TAB_COUNT + 1 : -1;
+    if (ap_run) ntabs = TAB_COUNT + 1;   /* AP */
+    int chat_tab = rg.on || ap_run ? TAB_COUNT : daily ? TAB_COUNT + 1 : -1;
     int key_typed = 0;   /* SDL sends a key's text after the key: a W that switched to CHAT must not type there */
     int64_t go_in = 0;   /* ms to the race's start, by the server's clock */
     if (getenv("SMZ3_DONE")) { done_popup = 1; finished = 1; final_ms = atoll(getenv("SMZ3_DONE")); }   /* test hook: the run-complete card */
@@ -2797,8 +2809,8 @@ static void play(int slot, int game_save_only)
                     continue;
                 }
                 int own_key = (k == pad_key(PA_TRACKER) || k == pad_key(PA_LEAVE)) && !(k >= 32 && k < 127) && k != SDLK_RETURN && k != SDLK_KP_ENTER && k != SDLK_BACKSPACE;
-                if (show && tab == chat_tab && k == SDLK_F4) { if (race_pause_from_chat()) show = 0; continue; }
-                if (show && tab == chat_tab && !own_key && race_chat_key(k)) { key_typed = 1; continue; }   /* the tracker and leave keys act first, unless they are letters */
+                if (show && tab == chat_tab && k == SDLK_F4 && !ap_run) { if (race_pause_from_chat()) show = 0; continue; }
+                if (show && tab == chat_tab && !own_key && (ap_run ? ap_tab_key(k) : race_chat_key(k))) { key_typed = 1; continue; }   /* the tracker and leave keys act first, unless they are letters */
                 if (!show && !leaving && sc_key_press(k)) continue;   /* an item shortcut; it acts only in normal play */
                 if (k == SDLK_o && show && !leaving) { settings_open(); continue; }
                 if (leaving) {
@@ -2839,7 +2851,8 @@ static void play(int slot, int game_save_only)
                     else if (k == SDLK_PAGEUP && tab != TAB_MAP) scroll = scroll > checks_rows(wh_now) ? scroll - checks_rows(wh_now) : 0;
                 }
             } else if (e.type == SDL_TEXTINPUT) {
-                if (show && tab == chat_tab && !rg.chat_off && key_typed) race_typed(e.text.text);
+                if (show && tab == chat_tab && ap_run) { if (key_typed) ap_typed(e.text.text); }
+                else if (show && tab == chat_tab && !rg.chat_off && key_typed) race_typed(e.text.text);
             } else if (pcode >= 0) {
                 int b = pcode;
                 if (exit_at) continue;
@@ -2890,7 +2903,7 @@ static void play(int slot, int game_save_only)
                 }
                 if (!show && !leaving && sc_pad_press(b)) continue;
                 if (show && tab == chat_tab && rg.on && b == SDL_CONTROLLER_BUTTON_Y && b != pad_code(PA_TRACKER) && b != pad_code(PA_LEAVE)) { if (race_pause_from_chat()) show = 0; continue; }
-                if (show && tab == chat_tab && b != pad_code(PA_TRACKER) && b != pad_code(PA_LEAVE) && race_chat_pad(b)) continue;
+                if (show && tab == chat_tab && b != pad_code(PA_TRACKER) && b != pad_code(PA_LEAVE) && (ap_run ? ap_tab_pad(b) : race_chat_pad(b))) continue;
                 if (show && b == SDL_CONTROLLER_BUTTON_START && !leaving && !SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK)) { settings_open(); continue; }
                 if (leaving) {   /* X asks too, so a pad with Nintendo's X and Y swapped still reaches the picker */
                     if ((b == SDL_CONTROLLER_BUTTON_Y || b == SDL_CONTROLLER_BUTTON_X) && rg.on && race_can_pause(go_in)) pause_open();
@@ -3104,6 +3117,7 @@ static void play(int slot, int game_save_only)
             for (int f = 0; f < frames; f++) {
                 emu_run_frame();
                 map_cave_tick();
+                if (ap_run) { size_t al, asl; uint8_t *as = emu_sram(&asl); ap_frame((uint8_t *)emu_wram(&al), al, as, asl); }
                 if (slot + 1 == COOP_SLOT) {   /* the save RAM's size is known only once the game runs */
                     size_t cl, csl;
                     coop_set_look(smz_tunic_value(settings_co_tunic()), settings_co_label(), settings_co_names(), settings_co_sounds());
@@ -3143,7 +3157,7 @@ static void play(int slot, int game_save_only)
                 smz_tracker_tick(&trk, wram, wl, sram, sl, dt, fast ? ff : 1);
                 if (finished_before && trk.started) trk.elapsed_ms = run.play_ms;   /* a finished run's clock stays at its time, as on the 3DS */
                 smz_counters_tick(&g_goalc, trk.started ? (int)trk.game : 0, wram, wl, sram, sl, (int)(trk.zelda_cleared + trk.metroid_cleared));
-                if (trk.started) wg_tick();
+                if (trk.started && !ap_run) wg_tick();
                 char coop_news[96];
                 const char *news_icon = NULL;
                 if (coop_notice(coop_news, sizeof coop_news, &news_icon)) { note(coop_news); g_note_icon = news_icon; }
@@ -3171,7 +3185,7 @@ static void play(int slot, int game_save_only)
                 if (trk.game == 3 && !finished && !kept) {
                     finished = 1;
                     states = 0;   /* no state can take a finished run back */
-                    if (!finished_before) { done_popup = !rg.on; final_ms = trk.base_ms + trk.pending_ms; g_goalc.ms = (uint32_t)final_ms; goals_report(slot + 1, &run, slot_kind); }   /* a race has its own card; the world goals hear of the finish at once */
+                    if (!finished_before) { done_popup = !rg.on; final_ms = trk.base_ms + trk.pending_ms; g_goalc.ms = (uint32_t)final_ms; if (!ap_run) goals_report(slot + 1, &run, slot_kind); }   /* a race has its own card; the world goals hear of the finish at once */
                     else if (win2) finish_start();   /* a finished run played again: its details come up on the tracker's screen */
                     if (rg.on && !rg.finish_sent && ui.race.room.state == RACE_RUNNING) {   /* the time is the server's, from the start to this request or to finishAt if the server was down */
                         rg.finish_sent = 1;
@@ -3264,7 +3278,7 @@ static void play(int slot, int game_save_only)
             }
             snapshot_run(&run, &trk, finished);
             smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
-            if (SDL_GetTicks() >= next_goals) { next_goals = SDL_GetTicks() + 300000; goals_report(slot + 1, &run, slot_kind); }
+            if (SDL_GetTicks() >= next_goals) { next_goals = SDL_GetTicks() + 300000; if (!ap_run) goals_report(slot + 1, &run, slot_kind); }
             if (SDL_GetTicks() >= next_ping && (slot_kind == 2 || slot_kind == 3)) {   /* no token yet: asked again soon, not in 4 minutes */
                 next_ping = SDL_GetTicks() + (g_ping_ok ? 240000 : 15000);
                 detach(playing_thread, (void *)(intptr_t)(slot + 1));
@@ -3417,6 +3431,7 @@ static void play(int slot, int game_save_only)
             float u = wh / 720.0f, top = 108 * u;   /* under the games' own status bar */
             wg_draw(gx, gw, wh, top + (SDL_GetTicks() < rg.news_until ? 44 * u : 0));
         }
+        if (!rw_open) ap_hud(gx, gw, wh, 108 * (wh / 720.0f), (show && !ren2) || done_popup);
         if (leaving) {
             int abandon = race_leaving_abandons(), pause = abandon && race_can_pause(go_in);
             float u = wh / 720.0f;
@@ -3548,7 +3563,7 @@ static void play(int slot, int game_save_only)
         char text[8192];
         if (smz_disc_save(&disc, text, sizeof text) > 0) store_write(store_path("runs/slot%d.discovery", slot + 1), text, strlen(text));
     }
-    goals_report(slot + 1, &run, slot_kind);
+    if (ap_run) ap_end(); else goals_report(slot + 1, &run, slot_kind);
 #ifdef __EMSCRIPTEN__
     web_in_play(0);
 #endif
@@ -3856,20 +3871,12 @@ static void menu_button(UiButton b)
 }
 
 /* The name and room code screens from the keyboard: typed characters the on-screen keyboard has go straight in. */
+static const char *g_open_patch;
 static int g_name_typed;   /* the name was last changed by typing, so Enter saves it */
 
 static void name_typed(const char *text)
 {
-    static const char KEYS[] = "1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM.'! ";   /* KEY_CHARS in smz3_ui.c, and Space */
-    int added = 0;
-    for (; *text; text++) {
-        char c = *text >= 'a' && *text <= 'z' ? (char)(*text - 32) : *text;
-        if (!c || !strchr(KEYS, c) || ui.name_len >= (int)sizeof ui.name - 1) continue;
-        ui.name[ui.name_len++] = c;
-        ui.name[ui.name_len] = 0;
-        added = 1;
-    }
-    if (added) { sfx_play(SFX_SELECT); g_name_typed = 1; }
+    if (ui_typed(&ui, text)) { sfx_play(SFX_SELECT); g_name_typed = 1; }
 }
 
 /* Backspace deletes, Esc is Back, the printable keys only type. Enter right after typing is Save (or Join); otherwise it is
@@ -3877,7 +3884,13 @@ static void name_typed(const char *text)
 static int name_key(SDL_Keycode k)
 {
     if (fx_busy()) return 1;
-    if (k == SDLK_BACKSPACE) { if (ui.name_len) { ui.name[--ui.name_len] = 0; sfx_play(SFX_BACK); } return 1; }
+    if (k == SDLK_BACKSPACE) { if (ui.name_len) { ui_input(&ui, BTN_L); sfx_play(SFX_BACK); } return 1; }
+    if (k == SDLK_v && SDL_GetModState() & (KMOD_CTRL | KMOD_GUI)) {   /* paste */
+        char *t = SDL_GetClipboardText();
+        if (t) name_typed(t);
+        SDL_free(t);
+        return 1;
+    }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
         if (g_name_typed) ui_input(&ui, BTN_START);   /* Start moves to Save */
         g_name_typed = 0;
@@ -3942,6 +3955,7 @@ static void window_main(int start_slot)
     menumusic_set(ui.menu_music);
     ui_race_enable(&ui, 1);
     ui.race.coop_ok = 1;   /* co-op rooms (pc_coop.h) */
+    ui_ap_enable(&ui, 1, 0);
     race_paused_show();
     if (start_slot < 0) ui_home_open(&ui);   /* a run named on the command line skips the start menu */
     if (getenv("SMZ3_LADDER") || getenv("SMZ3_KEYS")) ui.screen = UI_SLOTS_SCREEN;   /* the test hooks below drive the run list */
@@ -3997,12 +4011,18 @@ static void window_main(int start_slot)
         }
         race_answers();
         if (sync_poll(&ui)) refill_slots();
+        {   /* a patch given on the command line, once the logo is gone; then the join screen's connection */
+            int go;
+            if (g_open_patch && ui.screen != UI_LOGO && !welcome_active()) { note(accept_rom(g_open_patch)); g_open_patch = NULL; }
+            if (pending_play < 0 && (go = ap_menu_tick(&ui)) >= 0) { pending_play = go; pending_state_only = 0; }
+        }
         if (pending_play >= 0) {
             if (!instant && !launch_at) { launch_at = SDL_GetTicks(); menumusic_fade(); }
             if (instant || SDL_GetTicks() - launch_at >= LAUNCH_MS) {
                 menumusic_set(0);
                 play(pending_play, pending_state_only);
                 sync_left(pending_play);
+                int played = pending_play;
 #ifdef __EMSCRIPTEN__
                 web_store_save();   /* the run's save and states into IndexedDB now, not at the next timer */
 #endif
@@ -4017,6 +4037,7 @@ static void window_main(int start_slot)
                 launch_at = 0;
                 instant = 0;
                 refill_slots();
+                ui_ap_left(&ui, played);
                 next_daily = 0;
                 if (g_quit) break;
             }
@@ -4163,7 +4184,9 @@ static void window_main(int start_slot)
             ui.action = ACT_NONE;
             if (act == ACT_CLOUD && (slot = sync_action(&ui, slot, ui_present)) >= 0) act = ACT_CONTINUE;   /* a conflict settled: the run goes on */
             else if (act == ACT_CONTINUE && sync_open(&ui, slot, ui_present)) act = ACT_NONE;   /* RomM's newer files first, or the choice */
-            if (act == ACT_LADDER) { snprintf(g_ladder_preset, sizeof g_ladder_preset, "%s", ui_ladder_preset_key(&ui)); for (int t = 0; t < 3; t++) g_ladder_state[t] = 1; detach(ladder_thread, NULL); if (!g_goals_state) { g_goals_state = 1; detach(goals_thread, NULL); } }
+            if (act == ACT_AP && slot == AP_DO_OPEN) settings_open_patches();
+            else if (act == ACT_AP) { if ((slot = ap_action(&ui, slot)) >= 0) { pending_play = slot; pending_state_only = 0; } }
+            else if (act == ACT_LADDER) { snprintf(g_ladder_preset, sizeof g_ladder_preset, "%s", ui_ladder_preset_key(&ui)); for (int t = 0; t < 3; t++) g_ladder_state[t] = 1; detach(ladder_thread, NULL); if (!g_goals_state) { g_goals_state = 1; detach(goals_thread, NULL); } }
             else if (act == ACT_RACE_CREATE || act == ACT_RACE_JOIN) {
                 char who[256], f[384];
                 race_who(who, sizeof who);
@@ -4463,9 +4486,10 @@ int main(int argc, char **argv)
         if (!strcmp(argv[1], "setup")) return cmd_setup(argc - 2, argv + 2);
         if (!strcmp(argv[1], "config")) return cmd_config(argc - 2, argv + 2);
         if (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h") || !strcmp(argv[1], "help")) { usage(); return 0; }
-        if (strcmp(argv[1], "play") || argc < 3) { usage(); return 2; }
+        if (smz_ap_patch_name(argv[1])) g_open_patch = argv[1];
+        else if (strcmp(argv[1], "play") || argc < 3) { usage(); return 2; }
     }
-    int start = argc > 2 ? atoi(argv[2]) - 1 : -1;
+    int start = argc > 2 && !g_open_patch ? atoi(argv[2]) - 1 : -1;
     pad_env_take();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER)) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     pad_handheld_setup();

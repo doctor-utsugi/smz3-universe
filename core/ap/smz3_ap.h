@@ -22,6 +22,8 @@ typedef struct {
     int deathlink;            /* -1: as the ROM says */
 } ApSettings;
 void smz_ap_settings_parse(const char *text, ApSettings *s);
+/* How far the run was: its checks and the goal */
+void smz_ap_progress(const char *text, int *found, int *total, int *goal);
 /* text (the kept file, or NULL) with these settings in place of its own; malloc'd */
 char *smz_ap_settings_text(const char *text, const ApSettings *s);
 
@@ -59,4 +61,5 @@ int smz_ap_deathlink(SmzAp *a);                                   /* -1: this ga
 void smz_ap_set_deathlink(SmzAp *a, int on);
 /* What Archipelago wrote in a ROM's name: 1 when it is one of its ROMs for mode. */
 int smz_ap_rom(int mode, const uint8_t *rom, size_t len);
+int smz_ap_rom_deathlink(int mode, const uint8_t *rom, size_t len);   /* the player's option, 0 or 1 */
 #endif

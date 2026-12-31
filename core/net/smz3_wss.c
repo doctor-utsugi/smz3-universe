@@ -297,9 +297,9 @@ static smz3_wss *open_one(const char *host, int port, int tls, int timeout_ms, c
 {
     uint32_t end = smz3_ws_ms() + (uint32_t)timeout_ms;
 #if defined(__3DS__)
-    sock_t s = dial(host, port, AF_INET, timeout_ms, err, errlen);
+    sock_t s = dial(host, port, AF_INET, timeout_ms, stop, err, errlen);
 #else
-    sock_t s = dial(host, port, AF_UNSPEC, timeout_ms, err, errlen);
+    sock_t s = dial(host, port, AF_UNSPEC, timeout_ms, stop, err, errlen);
 #endif
     if (s == BAD_SOCK) return NULL;
     *reached = 1;

@@ -81,7 +81,7 @@ static void base64(const uint8_t *in, size_t n, char *out)
 }
 
 /* family: AF_INET for IPv4 only (the 3DS has nothing else), AF_UNSPEC to try every address the name has */
-static sock_t dial(const char *host, int port, int family, int timeout_ms, char *err, size_t errlen)
+static sock_t dial(const char *host, int port, int family, int timeout_ms, const volatile int *stop, char *err, size_t errlen)
 {
     char service[8];
     snprintf(service, sizeof service, "%d", port);
@@ -96,12 +96,14 @@ static sock_t dial(const char *host, int port, int family, int timeout_ms, char 
         if (s == BAD_SOCK) continue;
 #if defined(__3DS__)
         /* soc:u's non-blocking connect gives no reliable SO_ERROR: connect blocking, then switch */
-        (void)timeout_ms;
+        (void)timeout_ms; (void)stop;
         int ok = connect(s, a->ai_addr, a->ai_addrlen) == 0;
 #else
         set_nonblocking(s);
         int ok = connect(s, a->ai_addr, (int)a->ai_addrlen) == 0;
-        if (!ok && IN_PROGRESS() && wait_for(s, POLLOUT, timeout_ms)) {
+        int left = !ok && IN_PROGRESS() ? timeout_ms : 0, up = 0;
+        for (; left > 0 && !up && !(stop && *stop); left -= 100) up = wait_for(s, POLLOUT, left < 100 ? left : 100);
+        if (up) {
             int e = 0;
             socklen_t el = sizeof e;
             ok = getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&e, &el) == 0 && e == 0;

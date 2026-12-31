@@ -146,7 +146,7 @@ smz3_ws *smz3_ws_open(const char *host, int port, const char *path, int timeout_
 {
     sock_start();
     srand(smz3_ws_ms() ^ (uint32_t)(uintptr_t)&err);
-    sock_t s = dial(host, port, AF_INET, timeout_ms, err, errlen);
+    sock_t s = dial(host, port, AF_INET, timeout_ms, NULL, err, errlen);
     if (s == BAD_SOCK) return NULL;
     smz3_ws *ws = calloc(1, sizeof *ws);
     if (!ws) { sock_close(s); snprintf(err, errlen, "no memory"); return NULL; }

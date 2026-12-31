@@ -86,6 +86,7 @@ struct SmzAp {
     double last_death_time;
     int frame;
     volatile int stop;
+    int gone, orphan;         /* the thread ended / it is to free the session, closed while it was still resolving a name */
 #if defined(__3DS__)
     Thread th;
 #elif !defined(__EMSCRIPTEN__)
@@ -163,6 +164,16 @@ static void line_get(const char *text, const char *key, char *out, size_t cap)
     snprintf(out, cap, "%.*s", v ? (int)strcspn(v, "\r\n") : 0, v ? v : "");
 }
 
+void smz_ap_progress(const char *text, int *found, int *total, int *goal)
+{
+    char t[24];
+    line_get(text, "checks", t, sizeof t);
+    *found = atoi(t);
+    *total = strchr(t, '/') ? atoi(strchr(t, '/') + 1) : 0;
+    line_get(text, "goal", t, sizeof t);
+    *goal = t[0] == '1';
+}
+
 void smz_ap_settings_parse(const char *text, ApSettings *s)
 {
     char d[8];
@@ -192,6 +203,9 @@ char *smz_ap_settings_text(const char *text, const ApSettings *s)
     return b.p;
 }
 
+static int by_num(const void *x, const void *y) { int64_t a = *(const int64_t *)x, b = *(const int64_t *)y; return a < b ? -1 : a > b; }
+static int in_room(SmzAp *a, int64_t id) { return !a->room || bsearch(&id, a->room, (size_t)a->nroom, sizeof id, by_num); }
+
 static Loc *loc_find(SmzAp *a, int64_t id) { for (int i = 0; i < a->nlocs; i++) if (a->locs[i].id == id) return &a->locs[i]; return NULL; }
 
 static Loc *loc_add(SmzAp *a, int64_t id)
@@ -212,9 +226,6 @@ static Loc *loc_add(SmzAp *a, int64_t id)
 /* Loc.sent: made here and not told yet, made here and told, or only the room says it was made */
 enum { FOUND, KNOWN, REMOTE };
 
-static int by_num(const void *x, const void *y) { int64_t a = *(const int64_t *)x, b = *(const int64_t *)y; return a < b ? -1 : a > b; }
-static int in_room(SmzAp *a, int64_t id) { return !a->room || bsearch(&id, a->room, (size_t)a->nroom, sizeof id, by_num); }
-
 static void found(SmzAp *a, int64_t id)
 {
     Loc *l = loc_find(a, id);
@@ -229,7 +240,9 @@ static char *kept_text(SmzAp *a, size_t *n)
 {
     SjBuf b = {0};
     settings_lines(&b, &a->set);
-    sj_fmt(&b, "seed=%s\nuuid=%s\ngoal=%d\nfound=", a->seed, a->uuid, a->goal);
+    int n_found = 0;
+    for (int i = 0; i < a->nlocs; i++) n_found += in_room(a, a->locs[i].id);
+    sj_fmt(&b, "seed=%s\nuuid=%s\ngoal=%d\nchecks=%d/%d\nfound=", a->seed, a->uuid, a->goal, n_found, a->total);
     for (int i = 0; i < a->nlocs; i++) if (a->locs[i].sent != REMOTE) sj_fmt(&b, "%lld ", (long long)a->locs[i].id);
     sj_add(&b, "\n", 2);
     if (b.failed) { sj_free(&b); return NULL; }
@@ -495,6 +508,7 @@ static void take_checked(SmzAp *a, const char *list)
         if (!l) return;
         if (!had) l->sent = REMOTE;
         if (l->sent == FOUND) l->sent = KNOWN;
+        a->ver += !l->checked;
         l->checked = 1;
         a->scout |= l->sent == REMOTE;
     }
@@ -548,6 +562,7 @@ static void on_connected(SmzAp *a, const char *m)
     a->goal_sent = a->playing_sent = 0;
     a->nitems = 0;
     a->state = AP_CONNECTED; a->field = 0; a->why[0] = 0;
+    a->ver++;
     if (a->npl <= 200) {   /* how far each player is */
         for (int set = 0; set < 2; set++) {
             SjBuf b = {0};
@@ -817,8 +832,28 @@ static void step(SmzAp *a)
     }
 }
 
+static void finish(SmzAp *a)
+{
+    smz3_wss_close(a->ws);
+    out_clear(a);
+    names_free(a);
+    free(a->pl); free(a->items); free(a->locs); free(a->room);
+    free(a);
+}
+
+#if !defined(__EMSCRIPTEN__)
+static void thread_end(SmzAp *a)
+{
+    lock(a);
+    int mine = a->orphan;
+    a->gone = 1;
+    unlock(a);
+    if (mine) finish(a);
+}
+#endif
+
 #if defined(__3DS__)
-static void run(void *p) { SmzAp *a = p; while (!a->stop) { step(a); svcSleepThread(30000000LL); } }
+static void run(void *p) { SmzAp *a = p; while (!a->stop) { step(a); svcSleepThread(30000000LL); } thread_end(a); }
 #elif !defined(__EMSCRIPTEN__)
 static void *run(void *p)
 {
@@ -828,6 +863,7 @@ static void *run(void *p)
         struct timespec t = {0, 10000000};
         nanosleep(&t, NULL);
     }
+    thread_end(a);
     return NULL;
 }
 #endif
@@ -850,6 +886,11 @@ int smz_ap_rom(int mode, const uint8_t *rom, size_t len)
     if (!rom || len < 0x200000 || mode < 0 || mode >= SMZ_MODE_COUNT) return 0;
     const char *n = (const char *)rom + name_at(mode);
     return mode == SMZ_MODE_SM ? len >= 0x278000 && !memcmp(n, "SM", 2) && n[2] >= '0' && n[2] <= '9' : !memcmp(n, mode == SMZ_MODE_SMZ3 ? "ZSM" : "AP", mode == SMZ_MODE_SMZ3 ? 3 : 2);
+}
+
+int smz_ap_rom_deathlink(int mode, const uint8_t *r, size_t n)
+{
+    return smz_ap_rom(mode, r, n) && mode != SMZ_MODE_SMZ3 && (r[mode == SMZ_MODE_SM ? 0x277f04 : 0x18008d] & 1);
 }
 
 static void encode64(const uint8_t *p, char *out)
@@ -891,7 +932,9 @@ SmzAp *smz_ap_open(const ApOpen *o)
     line_get(o->kept, "seed", a->seed, sizeof a->seed);
     line_get(o->kept, "uuid", a->uuid, sizeof a->uuid);
     if (!a->uuid[0]) { snprintf(a->uuid, sizeof a->uuid, "%08x%08x", (unsigned)time(NULL), (unsigned)(smz3_ws_ms() * 2654435761u ^ (unsigned)(uintptr_t)a)); a->ver++; }
-    char g[8];
+    char g[16];
+    line_get(o->kept, "checks", g, sizeof g);
+    if (strchr(g, '/')) a->total = atoi(strchr(g, '/') + 1);
     line_get(o->kept, "goal", g, sizeof g);
     a->goal = g[0] == '1';
     for (const char *p = line_of(o->kept, "found"); p && *p >= '0' && *p <= '9';) {
@@ -906,12 +949,12 @@ SmzAp *smz_ap_open(const ApOpen *o)
     s32 prio = 0x30;
     svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
     a->th = threadCreate(run, a, 64 * 1024, prio + 1, -2, false);
-    if (!a->th) { smz_ap_close(a); return NULL; }
+    if (!a->th) { finish(a); return NULL; }
 #elif !defined(__EMSCRIPTEN__)
     pthread_attr_t at;
     pthread_attr_init(&at);
     pthread_attr_setstacksize(&at, 512 * 1024);
-    if (pthread_create(&a->th, &at, run, a)) { pthread_attr_destroy(&at); free(a->locs); free(a); return NULL; }
+    if (pthread_create(&a->th, &at, run, a)) { pthread_attr_destroy(&at); finish(a); return NULL; }
     pthread_attr_destroy(&at);
 #endif
     return a;
@@ -920,18 +963,33 @@ SmzAp *smz_ap_open(const ApOpen *o)
 void smz_ap_close(SmzAp *a)
 {
     if (!a) return;
+    keep(a);
     a->stop = 1;
+#if !defined(__EMSCRIPTEN__)
+    for (int i = 0; i < 100; i++) {   /* a name being resolved can hold the thread for long: then it is left to end alone */
+        lock(a);
+        int gone = a->gone;
+        if (!gone && i == 99) a->orphan = 1;
+        unlock(a);
+        if (gone) break;
 #if defined(__3DS__)
-    if (a->th) { threadJoin(a->th, U64_MAX); threadFree(a->th); }
-#elif !defined(__EMSCRIPTEN__)
+        if (i == 99) { threadDetach(a->th); return; }
+        svcSleepThread(15000000LL);
+#else
+        if (i == 99) { pthread_detach(a->th); return; }
+        nanosleep(&(struct timespec){0, 15000000}, NULL);
+#endif
+    }
+#if defined(__3DS__)
+    threadJoin(a->th, U64_MAX);
+    threadFree(a->th);
+#else
     pthread_join(a->th, NULL);
 #endif
-    if (a->ws) { step(a); if (a->ws) hang_up(a); }   /* what the last frames found still goes out */
+#endif
+    if (a->ws) step(a);   /* what the last frames found still goes out */
     keep(a);
-    out_clear(a);
-    names_free(a);
-    free(a->pl); free(a->items); free(a->locs); free(a->room);
-    free(a);
+    finish(a);
 }
 
 /* ---- each frame ---- */

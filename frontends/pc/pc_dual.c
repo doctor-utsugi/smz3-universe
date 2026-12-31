@@ -4,6 +4,7 @@
 #include <string.h>
 #include "pc_coop.h"
 #include "pc_dual.h"
+#include "pc_ap.h"
 #include "pc_gfx.h"
 #include "pc_hints.h"
 #include "pc_hotkeys.h"
@@ -30,7 +31,7 @@ static const char *const TAB_NAMES[TAB_COUNT] = {"RUN", "ITEMS", "CHECKS", "MAP"
 
 enum { HIT_TAB, HIT_ZOOM, HIT_SLOT, HIT_SHORTCUT, HIT_PICK, HIT_PICK_CLEAR, HIT_PICK_CLOSE, HIT_REGION, HIT_HINT, HIT_REVEAL, HIT_REVEAL_REGION, HIT_CENTER, HIT_FOLLOW, HIT_DUNGEONS, HIT_AREA,
        HIT_CHIP, HIT_MINI_CHIP, HIT_PING, HIT_CONFIG, HIT_HOTKEY, HIT_RESET, HIT_LEAVE, HIT_FIN_MENU, HIT_FIN_KEEP,
-       HIT_PHRASE, HIT_CHAT_OFF, HIT_MUTE, HIT_ROUTE_SHOW, HIT_ROUTE_ROOMS, HIT_ASK_PAUSE };
+       HIT_PHRASE, HIT_CHAT_OFF, HIT_AP, HIT_MUTE, HIT_ROUTE_SHOW, HIT_ROUTE_ROOMS, HIT_ASK_PAUSE };
 enum { DRAG_NONE, DRAG_SCROLL, DRAG_PAN };
 
 typedef struct { float x, y, w, h; int id, arg; } Hit;
@@ -727,6 +728,20 @@ static void page_chat(float top)
     page_end(TAB_CHAT, top, y + 8 * u);
 }
 
+/* An Archipelago run: its players and log, and the lines to send (a hint for each item among them) */
+static void page_ap(float top)
+{
+    float x = 12 * u, w = W - 24 * u, bh = 32 * u, gap = 6 * u, y = H - bh - 10 * u, side = 40 * u, dl = ap_deathlink() < 0 ? 0 : 120 * u;
+    ap_tab(x, top + 10 * u, w, y - gap, u * 0.8f, 1);
+    float pw = w - 2 * (side + gap) - (dl ? dl + gap : 0);
+    button(x, y, side, bh, "<", 1, HIT_AP, -1);
+    char s[64];
+    snprintf(s, sizeof s, "Send: %s", ap_phrase());
+    button_lit(x + side + gap, y, pw, bh, s, 1, 1, HIT_AP, 0);
+    button(x + side + gap + pw + gap, y, side, bh, ">", 1, HIT_AP, 1);
+    if (dl) button_lit(x + w - dl, y, dl, bh, ap_deathlink() ? "DeathLink on" : "DeathLink off", 1, ap_deathlink(), HIT_AP, 2);
+}
+
 /* ---------- ROUTE (a Map Rando run) ---------- */
 
 /* 0 a dot (not yet), 1 an arrow (under way), 2 a check mark (done), drawn from boxes as the font has none of them */
@@ -938,13 +953,13 @@ static void portal_check(void)
 static void draw_tabs(void)
 {
     int shown[TAB_COUNT], n = 0, help = hints_mode() != HELP_NONE || F.daily;
-    if ((tab == TAB_HELP && !help) || (tab == TAB_CHAT && !F.race && !F.chat) || (tab == TAB_ROUTE && !route_get())) tab = TAB_RUN;
-    for (int i = 0; i < TAB_COUNT; i++) if ((i != TAB_HELP || help) && (i != TAB_CHAT || F.race || F.chat) && (i != TAB_ROUTE || route_get())) shown[n++] = i;
+    if ((tab == TAB_HELP && !help) || (tab == TAB_CHAT && !F.race && !F.chat && !ap_on()) || (tab == TAB_ROUTE && !route_get())) tab = TAB_RUN;
+    for (int i = 0; i < TAB_COUNT; i++) if ((i != TAB_HELP || help) && (i != TAB_CHAT || F.race || F.chat || ap_on()) && (i != TAB_ROUTE || route_get())) shown[n++] = i;
     float tw = (float)W / n;
     tab_h = 30 * u;
     for (int i = 0; i < n; i++) {
         int on = shown[i] == tab;
-        const char *s = TAB_NAMES[shown[i]];
+        const char *s = shown[i] == TAB_CHAT && ap_on() ? "AP" : TAB_NAMES[shown[i]];
         float px = fit_px(s, tw - 6 * u, 15 * u, 9 * u);
         gfx_rect(i * tw, 0, tw, tab_h, on ? C(0x2E, 0x4A, 0x6B) : C(0x08, 0x0B, 0x11));
         gfx_text(i * tw + tw / 2, (tab_h - px) / 2, px, on ? AMBER : DIM, 1, s);
@@ -982,7 +997,7 @@ void dual_draw(SDL_Renderer *r, const DualFrame *f, int w, int h)
     else if (tab == TAB_MAP) page_map(top);
     else if (tab == TAB_HELP) page_help(top);
     else if (tab == TAB_ROUTE) page_route(top);
-    else if (tab == TAB_CHAT) page_chat(top);
+    else if (tab == TAB_CHAT) { if (ap_on()) page_ap(top); else page_chat(top); }
     else page_config(top);
     card_up = f->card != NULL;
     if (card_up) {
@@ -1073,6 +1088,7 @@ static void do_hit(const Hit *h)
         } else if (F.say) F.say(SMZ_DAILY_PHRASE[h->arg]);
         break;
     case HIT_CHAT_OFF: chat_off = !chat_off; break;
+    case HIT_AP: if (!h->arg) ap_phrase_send(); else if (h->arg == 2) ap_deathlink_flip(); else ap_phrase_step(h->arg); break;
     case HIT_ASK_PAUSE: action = DUAL_PAUSE; break;
     case HIT_MUTE:
         if (h->arg < RACE_LINES) {
