@@ -104,6 +104,7 @@ void welcome_added(void)
 }
 
 static void close_screen(void) { closing_since = SDL_GetTicks(); }
+void welcome_close(void) { if (active && !closing_since) close_screen(); }
 static void play(void) { if (hk.ready() == 3) close_screen(); else asking = 1; }
 
 void welcome_nav(UiButton b)

@@ -7,6 +7,8 @@
 #include <string.h>
 
 #define ROM_MAX (8u << 20)
+#define WORK_MAX (128u << 20)
+#define STEPS_MAX 16
 #define FAIL(...) do { snprintf(err, errcap, __VA_ARGS__); return -1; } while (0)
 
 static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -22,6 +24,13 @@ static int manifest(const uint8_t *z, size_t n, ApBuf *m, char *err, size_t errc
 static int mode_of(const char *game)
 {
     return !strcmp(game, "Super Metroid") ? SMZ_MODE_SM : !strcmp(game, "SMZ3") ? SMZ_MODE_SMZ3 : !strcmp(game, "A Link to the Past") ? SMZ_MODE_Z3 : -1;
+}
+
+static void tidy(char *s, size_t cap)
+{
+    char t[128];
+    ap_clean(s, t, cap < sizeof t ? cap : sizeof t);
+    snprintf(s, cap, "%s", t);
 }
 
 int ap_patch_info(const uint8_t *z, size_t n, ApPatchInfo *info, char *err, size_t errcap)
@@ -41,6 +50,7 @@ int ap_patch_info(const uint8_t *z, size_t n, ApPatchInfo *info, char *err, size
     }
     ap_buf_free(&m);
     if (!ok) FAIL("This patch file is damaged");
+    tidy(game, 61); tidy(info->player, sizeof info->player); tidy(info->server, sizeof info->server);
     if (info->mode < 0) FAIL("This patch is for %.60s, not for one of the games here", game);
     if (ver > 7) FAIL("This patch needs a newer version of SMZ3");
     return 0;
@@ -50,7 +60,7 @@ static int tokens(uint8_t *rom, size_t rn, const uint8_t *t, size_t n)
 {
     if (n < 4) return -1;
     uint32_t count = le32(t);
-    size_t at = 4;
+    size_t at = 4, work = 0;   /* a hostile file could ask for hours of copies */
     while (count--) {
         if (n - at < 9) return -1;
         int type = t[at];
@@ -64,7 +74,7 @@ static int tokens(uint8_t *rom, size_t rn, const uint8_t *t, size_t n)
         } else if (type == 1 || type == 2) {
             if (size != 8) return -1;
             size_t len = le32(d), v = le32(d + 4);
-            if (len > rn - off || (type == 1 ? v > rn || len > rn - v : v > 255)) return -1;
+            if (len > rn - off || (work += len) > WORK_MAX || (type == 1 ? v > rn || len > rn - v : v > 255)) return -1;
             if (type == 1) memmove(rom + off, rom + v, len);
             else memset(rom + off, (int)v, len);
         } else if (type <= 5) {
@@ -210,8 +220,11 @@ uint8_t *ap_patch_rom(const uint8_t *z, size_t n, const uint8_t *sm, size_t sm_n
         ap_buf_free(&d);
         if (rc) { snprintf(err, errcap, "This patch file is damaged"); goto bad; }
     }
-    for (const char *s = steps ? sj_first(steps) : NULL; s; s = sj_next(s))
+    int left = STEPS_MAX;
+    for (const char *s = steps ? sj_first(steps) : NULL; s; s = sj_next(s)) {
+        if (!left--) { snprintf(err, errcap, "This patch file is damaged"); goto bad; }
         if (run_step(z, n, s, &rom, &rn, err, errcap)) goto bad;
+    }
     if (rn != (in.mode == SMZ_MODE_SMZ3 ? 0x600000u : in.mode == SMZ_MODE_SM ? 0x300000u : 0x400000u) && !(in.mode == SMZ_MODE_Z3 && rn == 0x200000)) {
         snprintf(err, errcap, "This patch file is damaged");
         goto bad;

@@ -316,3 +316,19 @@ int ap_unzip(const uint8_t *z, size_t n, const char *name, ApBuf *out)
     }
     return -2;
 }
+
+/* s into out: control characters and halves of a surrogate pair become '?', and it is cut at a whole character */
+void ap_clean(const char *s, char *out, size_t cap)
+{
+    size_t n = 0;
+    for (const uint8_t *p = (const uint8_t *)s; *p;) {
+        int k = *p < 0x80 ? 1 : *p < 0xe0 ? 2 : *p < 0xf0 ? 3 : 4, ok = *p >= 32 && *p != 127 && !(*p >= 0x80 && *p < 0xc2) && *p < 0xf5;
+        for (int i = 1; i < k && ok; i++) ok = (p[i] & 0xc0) == 0x80;
+        if (ok && *p == 0xed && p[1] >= 0xa0) { p += 3; if (n + 1 >= cap) break; out[n++] = '?'; continue; }
+        if (!ok) k = 1;
+        if (n + (size_t)k >= cap) break;
+        if (ok) memcpy(out + n, p, (size_t)k); else out[n] = '?';
+        n += (size_t)k; p += k;
+    }
+    out[n] = 0;
+}

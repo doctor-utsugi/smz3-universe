@@ -1,3 +1,4 @@
+#include "smz3_ap_unpack.h"
 #include "smz3_ap.h"
 #include "smz3_ap_z3locs.h"
 #include "smz3_json.h"
@@ -99,26 +100,10 @@ static void w16(uint8_t *p, int v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8)
 
 /* ---- text ---- */
 
-/* s into out: control characters and halves of a surrogate pair become '?', and it is cut at a whole character */
-static void clean(const char *s, char *out, size_t cap)
-{
-    size_t n = 0;
-    for (const uint8_t *p = (const uint8_t *)s; *p;) {
-        int k = *p < 0x80 ? 1 : *p < 0xe0 ? 2 : *p < 0xf0 ? 3 : 4, ok = *p >= 32 && *p != 127 && !(*p >= 0x80 && *p < 0xc2) && *p < 0xf5;
-        for (int i = 1; i < k && ok; i++) ok = (p[i] & 0xc0) == 0x80;
-        if (ok && *p == 0xed && p[1] >= 0xa0) { p += 3; if (n + 1 >= cap) break; out[n++] = '?'; continue; }
-        if (!ok) k = 1;
-        if (n + (size_t)k >= cap) break;
-        if (ok) memcpy(out + n, p, (size_t)k); else out[n] = '?';
-        n += (size_t)k; p += k;
-    }
-    out[n] = 0;
-}
-
 static void jstr(const char *v, char *out, size_t cap)
 {
     char *s = sj_strdup(v);
-    clean(s ? s : "", out, cap);
+    ap_clean(s ? s : "", out, cap);
     free(s);
 }
 
@@ -263,7 +248,7 @@ static void notice(SmzAp *a, int kind, const char *fmt, ...)
     vsnprintf(t, sizeof t, fmt, v);
     va_end(v);
     if (a->nnotice == NOTICES) { memmove(a->notice, a->notice + 1, sizeof *a->notice * (NOTICES - 1)); a->nnotice--; }
-    clean(t, a->notice[a->nnotice].t, sizeof a->notice[0].t);
+    ap_clean(t, a->notice[a->nnotice].t, sizeof a->notice[0].t);
     a->notice[a->nnotice++].kind = kind;
 }
 
@@ -627,7 +612,7 @@ static void on_print(SmzAp *a, const char *m)
     lock(a);
     for (const char *p = sj_first(sj_get(m, "data")); p; p = sj_next(p)) {
         char *t = sj_strdup(sj_get(p, "text")), ct[AP_LINE];
-        clean(t ? t : "", ct, sizeof ct);
+        ap_clean(t ? t : "", ct, sizeof ct);
         int slot = (int)sj_int(sj_get(p, "player"), 0), flags = (int)sj_int(sj_get(p, "flags"), 0);
         jstr(sj_get(p, "type"), what, sizeof what);
         if (!strcmp(what, "player_id")) seg(line, atoi(ct) == a->slot ? AP_C_ME : AP_C_PLAYER, player_name(a, atoi(ct)));
@@ -1207,7 +1192,7 @@ int smz_ap_notice(SmzAp *a, char *out, size_t cap, int *kind)
 void smz_ap_say(SmzAp *a, const char *text)
 {
     char t[200];
-    clean(text, t, sizeof t);
+    ap_clean(text, t, sizeof t);
     if (!t[0]) return;
     SjBuf b = {0};
     sj_fmt(&b, "[{\"cmd\":\"Say\",\"text\":");

@@ -791,7 +791,13 @@ static const char *setup_path(const char *path)
 }
 
 /* An Archipelago patch opens its join screen; anything else is looked at as a ROM. "" says nothing. */
-static const char *accept_rom(const char *path) { return smz_ap_patch_name(path) ? ap_take_patch(&ui, path) : setup_path(path); }
+static const char *accept_rom(const char *path)
+{
+    if (!smz_ap_patch_name(path)) return setup_path(path);
+    const char *err = ap_take_patch(&ui, path);
+    if (welcome_active()) { if (err[0]) welcome_say(err); else welcome_close(); }   /* the first screen covers the menu and its notes */
+    return err;
+}
 
 static int cmd_flush(void) { online_flush(); printf("finished runs waiting were sent\n"); return 0; }
 

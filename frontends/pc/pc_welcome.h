@@ -18,6 +18,7 @@ void welcome_init(const WelcomeHooks *hooks);
 int welcome_active(void);
 /* Shows the screen. With ROMs already kept it opens ready, otherwise empty. */
 void welcome_open(void);
+void welcome_close(void);
 /* A line under the cards saying why the screen opened ("SMZ3 needs the ALttP ROM too"); gone once a ROM is added. */
 void welcome_say(const char *note);
 /* One judged file: kind as smz3_romsetup.h, md5 of the image, kept = 1 when it was copied into the data folder. */
