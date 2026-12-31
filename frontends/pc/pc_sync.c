@@ -227,10 +227,8 @@ static size_t unesc(char *t)
     return n;
 }
 
-static uint8_t *files_read(void *ctx, int kind, size_t *len)
+static uint8_t *files_read_in(RunFiles *f, int kind, size_t *len)
 {
-    RunFiles *f = ctx;
-    store_thread_mode(f->mode);
     if (kind == SMZ_SYNC_RACE) return NULL;
     if (kind != SMZ_SYNC_RUN) return store_read(kind_path(f, kind), len);
     size_t n;
@@ -256,10 +254,8 @@ static uint8_t *files_read(void *ctx, int kind, size_t *len)
     return (uint8_t *)b.p;
 }
 
-static int files_write(void *ctx, int kind, const uint8_t *data, size_t len)
+static int files_write_in(RunFiles *f, int kind, const uint8_t *data, size_t len)
 {
-    RunFiles *f = ctx;
-    store_thread_mode(f->mode);
     if (kind == SMZ_SYNC_RACE) return 0;
     if (kind != SMZ_SYNC_RUN) {
         const char *p = kind_path(f, kind);
@@ -295,6 +291,25 @@ static int files_write(void *ctx, int kind, const uint8_t *data, size_t len)
     sj_fmt(&run, "rom=%s\n", kind_path(f, SMZ_SYNC_ROM));
     int e = run.failed ? -1 : store_write(slot_file(f, "run"), run.p, run.n);
     sj_free(&run);
+    return e;
+}
+
+/* In the run's game, then back: sync_own calls these on the menu's thread, which must keep following the game entered */
+static uint8_t *files_read(void *ctx, int kind, size_t *len)
+{
+    RunFiles *f = ctx;
+    int was = store_thread_mode(f->mode);
+    uint8_t *d = files_read_in(f, kind, len);
+    store_thread_mode(was);
+    return d;
+}
+
+static int files_write(void *ctx, int kind, const uint8_t *data, size_t len)
+{
+    RunFiles *f = ctx;
+    int was = store_thread_mode(f->mode);
+    int e = files_write_in(f, kind, data, len);
+    store_thread_mode(was);
     return e;
 }
 
