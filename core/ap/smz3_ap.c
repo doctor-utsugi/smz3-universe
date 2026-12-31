@@ -995,6 +995,7 @@ static void deaths(SmzAp *a, int dead, int live, uint8_t *w)
     if (a->kill) {
         int sm = a->mode == SMZ_MODE_SM;
         if (dead) { a->kill = 0; a->dead = 1; a->last_death = smz3_ws_ms(); return; }
+        if (sm && a->survive && a->kill_frames && w[0x998] == 0x1b) { a->kill = 0; a->last_death = smz3_ws_ms(); return; }   /* her reserve is filling her up */
         if (!live) { a->kill_frames = 0; return; }
         if (a->kill_frames++ % 60 == 0) {
             if (a->kill_frames > 1 && sm && a->survive && rd16(w + 0x9c2) > 0) { a->kill = 0; a->last_death = smz3_ws_ms(); return; }
