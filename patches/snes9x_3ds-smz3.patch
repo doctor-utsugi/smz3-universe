@@ -4703,10 +4703,10 @@ index 0000000..bf701f2
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..846ab77
+index 0000000..269394f
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7999 @@
+@@ -0,0 +1,8001 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -5947,6 +5947,8 @@ index 0000000..846ab77
 +    snprintf(other, sizeof other, "%s/slot%d.xother", runDir(), slot);
 +    remove(other);
 +    remove(apPath(slot));
++    snprintf(other, sizeof other, "%s/slot%d.discovery", runDir(), slot);
++    remove(other);
 +    remove(path);
 +}
 +

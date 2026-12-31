@@ -28,6 +28,15 @@ Module.preRun.push(function () {
   setInterval(function () { if (!Module.smz3InPlay) Module.smz3Save(); }, 10000);   // in a run the game asks when it stands still
   document.addEventListener('visibilitychange', function () { if (document.hidden) Module.smz3Save(); });
   window.addEventListener('pagehide', Module.smz3Save);
+  // Ctrl+V (SDL has no clipboard here): the key is kept from the program so the browser pastes, and the text goes in as typed
+  window.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') e.stopImmediatePropagation(); }, true);
+  document.addEventListener('paste', function (e) {
+    var t = e.clipboardData && e.clipboardData.getData('text/plain').trim();
+    if (!t || !Module._web_paste) return;
+    e.preventDefault();
+    new TextEncoder().encode(t.slice(0, 200)).forEach(function (b) { Module._web_paste(b); });
+    Module._web_paste(0);
+  });
 });
 
 // The page hands over File objects (picked or dropped): each is copied into /incoming

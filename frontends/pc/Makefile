@@ -180,6 +180,7 @@ $(OUT)/sprites.data: $(wildcard $(ROOT)/assets/sprites/*/*)
 $(OUT)/maprando.data: $(wildcard $(ROOT)/assets/maprando/*) $(if $(MAPRANDO),$(wildcard $(ROOT)/build/maprando-data/rust/gamedata.bin))
 	cd $(ROOT) && $(PACKAGER) $@ --preload assets/maprando@/maprando-pool $(if $(MAPRANDO),--preload build/maprando-data@/maprando-data) \
 	  --use-preload-cache --js-output=$(OUT)/maprando.js >/dev/null
+$(OUT)/smz3$(EXE): $(WEBDIR)/pre.js
 # the build's id in the page's links, so a browser never mixes an old smz3.js with a new smz3.wasm
 $(OUT)/index.html: $(ROOT)/frontends/web/index.html $(OUT)/smz3$(EXE) $(OUT)/sprites.data $(OUT)/maprando.data
 	sed "s/@BUILD@/$$(cat $(OUT)/smz3.wasm $(OUT)/smz3.js $(OUT)/sprites.js $(OUT)/maprando.js | sha1sum | cut -c1-12)/g" $< > $@

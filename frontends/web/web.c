@@ -7,6 +7,7 @@
 #include <emscripten.h>
 #include <emscripten/heap.h>
 #include "web.h"
+#include <SDL.h>
 
 /* A synchronous XMLHttpRequest: the app's requests run on worker threads, where that is allowed. The reply stays in this
  * thread's JS global until web_http_take copies it. */
@@ -70,6 +71,20 @@ long web_meminfo_mb(const char *key)
 
 /* Browsers open a file picker only shortly after a key press or click, which is when the menu calls this */
 void web_pick_files(void) { MAIN_THREAD_ASYNC_EM_ASM({ var i = document.getElementById('roms'); if (i) i.click(); }); }
+
+/* The page's pasted text (pre.js), a UTF-8 byte at a time and a 0 to end it, as if it had been typed */
+EMSCRIPTEN_KEEPALIVE void web_paste(int c)
+{
+    static SDL_Event e;
+    static int n;
+    if (n && (!c || (n > 26 && (c & 0xC0) != 0x80))) {
+        e.type = SDL_TEXTINPUT;
+        e.text.text[n] = 0;
+        n = 0;
+        SDL_PushEvent(&e);
+    }
+    if (c && n < (int)sizeof e.text.text - 1) e.text.text[n++] = (char)c;
+}
 
 void web_store_save(void) { MAIN_THREAD_ASYNC_EM_ASM({ if (Module.smz3Save) Module.smz3Save(); }); }
 void web_in_play(int on) { MAIN_THREAD_ASYNC_EM_ASM({ Module.smz3InPlay = $0; }, on); }
