@@ -1,5 +1,5 @@
 diff --git a/Makefile b/Makefile
-index 31fa536..7928d43 100644
+index 31fa536..3e17452 100644
 --- a/Makefile
 +++ b/Makefile
 @@ -90,13 +90,17 @@ LDFLAGS     = -specs=3dsx.specs $(ARCH) -Wl,-Map,$(notdir $*.map)
@@ -51,7 +51,7 @@ index 31fa536..7928d43 100644
  			3dsconfig.cpp 3dsfiles.cpp 3dsinput.cpp 3dslcd.cpp \
  			3dsimpl.cpp 3dsimpl_tilecache.cpp 3dsimpl_gpu.cpp 3dsthemes.cpp 3dssettings.cpp \
 -			3dslog.cpp 3dsra.cpp 3dsra_http.cpp 3dsra_ui.cpp
-+			3dslog.cpp 3dsra.cpp 3dsra_http.cpp 3dsra_ui.cpp smz3run.cpp smz3online.cpp smz3music.cpp smz3sync.cpp smz3coop.cpp
++			3dslog.cpp 3dsra.cpp 3dsra_http.cpp 3dsra_ui.cpp smz3run.cpp smz3online.cpp smz3music.cpp smz3sync.cpp smz3coop.cpp smz3ap.cpp
  SFILES             := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
  PICAFILES          := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.v.pica)))
  SHLISTFILES        := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.shlist)))
@@ -65,7 +65,7 @@ index 31fa536..7928d43 100644
  
  ifeq ($(OS),Windows_NT)
 diff --git a/resources/AppInfo b/resources/AppInfo
-index 1cbed11..cdfd311 100644
+index 1cbed11..2f57ca7 100644
 --- a/resources/AppInfo
 +++ b/resources/AppInfo
 @@ -1,8 +1,8 @@
@@ -74,15 +74,18 @@ index 1cbed11..cdfd311 100644
 -APP_AUTHOR = bubble2k16, matbo87
 -APP_PRODUCT_CODE = CTR-P-SNSX
 -APP_UNIQUE_ID = 0x3849
+-APP_VERSION_MAJOR = 1
+-APP_VERSION_MINOR = 61
+-APP_VERSION_MICRO = 0
+\ No newline at end of file
 +APP_TITLE = SMZ3 Universe
 +APP_DESCRIPTION = SMZ3 Universe
 +APP_AUTHOR = doctor-utsugi
 +APP_PRODUCT_CODE = CTR-P-SMZ3
 +APP_UNIQUE_ID = 0xFF5A3
- APP_VERSION_MAJOR = 1
--APP_VERSION_MINOR = 61
-+APP_VERSION_MINOR = 0
- APP_VERSION_MICRO = 0
++APP_VERSION_MAJOR = 0
++APP_VERSION_MINOR = 21
++APP_VERSION_MICRO = 1
 \ No newline at end of file
 diff --git a/resources/app.rsf b/resources/app.rsf
 index fb9ddab..6eb2edd 100644
@@ -1562,9 +1565,175 @@ index 3004c87..4e0cc82 100644
      // returns bytes written
      size_t write(const void* ptr, size_t count) {
          if (!RawFilePointer) return 0;
+diff --git a/source/smz3ap.cpp b/source/smz3ap.cpp
+new file mode 100644
+index 0000000..077e19f
+--- /dev/null
++++ b/source/smz3ap.cpp
+@@ -0,0 +1,127 @@
++#include "smz3ap.h"
++#include <3ds.h>
++#include <malloc.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include "smz3run.h"
++
++#define AP_SOC 0x100000   // as the co-op's (smz3coop.cpp)
++#define NAMES_DIR SMZ_DIR "/apnames"
++
++static SmzAp *ap;
++static int apSlot = -1;
++static char keptPath[128];
++static LightLock keptLock;
++static char *keptWaits;   // the kept text a game's session wrote, until smzApFlush
++static size_t keptLen;
++static bool holding;
++static u32 *soc;
++static bool socOwn;
++
++char *smzApRead(const char *path)
++{
++    FILE *f = fopen(path, "rb");
++    if (!f) return NULL;
++    fseek(f, 0, SEEK_END);
++    long n = ftell(f);
++    rewind(f);
++    char *t = n >= 0 ? (char *)malloc((size_t)n + 1) : NULL;
++    if (t) t[fread(t, 1, (size_t)n, f)] = 0;
++    fclose(f);
++    return t;
++}
++
++bool smzApWrite(const char *path, const char *text, size_t n)
++{
++    char tmp[160];
++    snprintf(tmp, sizeof tmp, "%s.tmp", path);
++    FILE *f = fopen(tmp, "wb");
++    if (!f) return false;
++    bool ok = fwrite(text, 1, n, f) == n;
++    ok = fclose(f) == 0 && ok;
++    if (!ok) { remove(tmp); return false; }
++    remove(path);   // rename does not replace a file on the SD card
++    return rename(tmp, path) == 0;
++}
++
++static int keptSave(void *, const char *text, size_t n)
++{
++    LightLock_Lock(&keptLock);
++    bool ok = true;
++    if (holding) {
++        char *copy = (char *)malloc(n + 1);
++        if (copy) { memcpy(copy, text, n); free(keptWaits); keptWaits = copy; keptLen = n; } else ok = false;
++    } else ok = smzApWrite(keptPath, text, n);
++    LightLock_Unlock(&keptLock);
++    return ok ? 0 : -1;
++}
++
++static char *namesRead(void *, const char *key)
++{
++    char p[128];
++    snprintf(p, sizeof p, NAMES_DIR "/%s.json", key);
++    return smzApRead(p);
++}
++
++static void namesWrite(void *, const char *key, const char *text, size_t n)
++{
++    char p[128];
++    mkdir(NAMES_DIR, 0777);
++    snprintf(p, sizeof p, NAMES_DIR "/%s.json", key);
++    smzApWrite(p, text, n);
++}
++
++void smzApFlush(void)
++{
++    if (!keptWaits) return;
++    LightLock_Lock(&keptLock);
++    if (keptWaits && smzApWrite(keptPath, keptWaits, keptLen)) { free(keptWaits); keptWaits = NULL; }
++    LightLock_Unlock(&keptLock);
++}
++
++void smzApHold(bool hold)
++{
++    if (ap) { LightLock_Lock(&keptLock); holding = hold; LightLock_Unlock(&keptLock); }
++    if (!hold) smzApFlush();
++}
++
++void smzApNet(void)
++{
++    if (!ap || socOwn || smz_ap_state(ap, NULL, 0, NULL) == AP_CONNECTED) return;
++    if (!soc) soc = (u32 *)memalign(0x1000, AP_SOC);
++    socOwn = soc && R_SUCCEEDED(socInit(soc, AP_SOC));   // it fails while another part of the app has it up
++}
++
++bool smzApBegin(int slot, int mode, const uint8_t *rom, size_t len, const char *kept)
++{
++    smzApEnd();
++    static bool lockReady;
++    if (!lockReady) { LightLock_Init(&keptLock); lockReady = true; }
++    snprintf(keptPath, sizeof keptPath, "%s", kept);
++    if (!soc) soc = (u32 *)memalign(0x1000, AP_SOC);
++    socOwn = soc && R_SUCCEEDED(socInit(soc, AP_SOC));
++    char *text = smzApRead(keptPath);
++    ApOpen o = {mode, rom, len, text, keptSave, namesRead, namesWrite, NULL};
++    ap = smz_ap_open(&o);
++    free(text);
++    if (ap) apSlot = slot; else smzApEnd();
++    return ap != NULL;
++}
++
++void smzApEnd(void)
++{
++    if (ap) smz_ap_close(ap);   // the last checks go out and are kept first
++    ap = NULL;
++    apSlot = -1;
++    holding = false;
++    smzApFlush();
++    if (socOwn) socExit();
++    socOwn = false;
++    free(soc);
++    soc = NULL;
++}
++
++SmzAp *smzApSession(void) { return ap; }
++int smzApSlot(void) { return apSlot; }
+diff --git a/source/smz3ap.h b/source/smz3ap.h
+new file mode 100644
+index 0000000..52f119a
+--- /dev/null
++++ b/source/smz3ap.h
+@@ -0,0 +1,27 @@
++#ifndef SMZ3AP_H
++#define SMZ3AP_H
++
++// An Archipelago run on the 3DS (docs/PLAN_ARCHIPELAGO.md): the session of core/ap between the menu's join screen and the
++// game, its kept text beside the run and its network. The menu and the tracker draw it (smz3run.cpp).
++
++#include <stddef.h>
++#include <stdint.h>
++
++extern "C" {
++#include "smz3_ap_run.h"
++}
++
++// Opens the run's session; kept: the text beside the run, whose path must stay the same until smzApEnd.
++bool smzApBegin(int slot, int mode, const uint8_t *rom, size_t len, const char *kept);
++void smzApEnd(void);
++SmzAp *smzApSession(void);   // NULL while there is none
++int smzApSlot(void);         // its run, or -1
++// While a game runs, what changes in the kept text waits for smzApFlush: a write to the SD card holds the emulation.
++void smzApHold(bool hold);
++void smzApFlush(void);
++// About once a second: takes the socket service when another part of the app let it go.
++void smzApNet(void);
++char *smzApRead(const char *path);   // a text file, malloc'd, or NULL
++bool smzApWrite(const char *path, const char *text, size_t n);
++
++#endif
 diff --git a/source/smz3coop.cpp b/source/smz3coop.cpp
 new file mode 100644
-index 0000000..c4e7190
+index 0000000..63b115c
 --- /dev/null
 +++ b/source/smz3coop.cpp
 @@ -0,0 +1,463 @@
@@ -2033,7 +2202,7 @@ index 0000000..c4e7190
 +}
 diff --git a/source/smz3coop.h b/source/smz3coop.h
 new file mode 100644
-index 0000000..4184fa3
+index 0000000..442206c
 --- /dev/null
 +++ b/source/smz3coop.h
 @@ -0,0 +1,56 @@
@@ -4534,10 +4703,10 @@ index 0000000..bf701f2
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..57f066c
+index 0000000..846ab77
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,7678 @@
+@@ -0,0 +1,7999 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -4608,6 +4777,7 @@ index 0000000..57f066c
 +#include "smz3online.h"
 +#include "smz3sync.h"
 +#include "smz3coop.h"
++#include "smz3ap.h"
 +
 +#define OLD_DIR "sdmc:/SMZ3"   // the data folder of older builds
 +#define RUN_DIR SMZ_DIR "/runs"
@@ -4667,6 +4837,17 @@ index 0000000..57f066c
 +
 +static const int PALETTE[UI_COLORS] = {0x10141C, 0x1D2430, 0x2E4A6B, 0xE8ECF2, 0x8793A6, 0xE9A23B, 0xE05A4F, 0x4CC38A, 0x4FC3F7, 0x14504A, 0x1B2F6B, 0x4B2A7A, 0x8A6414,
 +                                      0xFFF1F8, 0xFF9AD0, 0xE0559B, 0x8E2E68, 0x5A2A86, 0xFFC2E4, 0xF07AB6, 0xA8407E, 0x7A3AAE};   // the rupeergy's colours
++
++// An Archipelago run (smz3ap.h): its kept text is slot<N>.ap. gApPlay: the menu starts one, whose session the first frame
++// takes or opens; gApJoined: it was begun at the join screen, where the menu comes back.
++#define AP_DIR SMZ_DIR "/archipelago"
++static bool gApPlay, gApRun, gApJoined;
++static const char *apPath(int slot)
++{
++    static char path[96];
++    snprintf(path, sizeof path, "%s/slot%d.ap", runDir(), slot);
++    return path;
++}
 +
 +static bool readFileNoMemory;   // the last readFile failed for want of memory, not of the file
 +
@@ -4762,6 +4943,7 @@ index 0000000..57f066c
 +
 +static void runFlush()
 +{
++    smzApFlush();
 +    dailyFlush();
 +    if (pendRunPath[0]) smz_run_save(pendRunPath, &pendRun);
 +    pendRunPath[0] = 0;
@@ -5541,13 +5723,30 @@ index 0000000..57f066c
 +    gpu3dsWaitForVBlank(settings3DS.SecondScreen);
 +}
 +
++// What the lists show of an Archipelago run
++static void apSlotFill(SmzUi *u, int i, const SmzRun *r)
++{
++    ApSettings a;
++    char *kept = smzApRead(apPath(i)), where[80], day[24] = "";
++    int found, total, goal;
++    smz_ap_settings_parse(kept, &a);
++    smz_ap_progress(kept, &found, &total, &goal);
++    free(kept);
++    time_t t = (time_t)(r->last_played / 1000), now = time(NULL);
++    struct tm d = *localtime(&t), n = *localtime(&now);
++    if (d.tm_year == n.tm_year && d.tm_yday == n.tm_yday) snprintf(day, sizeof day, "played today");
++    else strftime(day, sizeof day, d.tm_year == n.tm_year ? "%d %B" : "%d %B %Y", &d);
++    snprintf(where, sizeof where, "%.36s%s%s", a.address, a.address[0] ? "  -  " : "", day);
++    ui_set_slot_ap(u, i, where, found, total, goal);
++}
++
 +static void refreshSlots(SmzUi *u)
 +{
 +    for (int i = 0; i < UI_SLOTS; i++) {
 +        char path[96], sum[64];
 +        snprintf(path, sizeof path, "%s/slot%d.run", runDir(), i);
 +        SmzRun r;
-+        if (runLoad(path, &r) == 0) { smz_run_summary(&r, sum, sizeof sum); ui_set_slot(u, i, 1, r.name, sum); ui_set_slot_stats(u, i, r.zelda_cleared, r.zelda_total, r.metroid_cleared, r.metroid_total, r.play_ms, r.game, r.boss_mask, r.crystal_mask); ui_set_slot_rules(u, i, r.settings); ui_set_slot_online(u, i, smzOnlineSlotKind(i)); }
++        if (runLoad(path, &r) == 0) { smz_run_summary(&r, sum, sizeof sum); ui_set_slot(u, i, 1, r.name, sum); ui_set_slot_stats(u, i, r.zelda_cleared, r.zelda_total, r.metroid_cleared, r.metroid_total, r.play_ms, r.game, r.boss_mask, r.crystal_mask); ui_set_slot_rules(u, i, r.settings); ui_set_slot_online(u, i, smzOnlineSlotKind(i)); if (smz_ap_run_is(&r)) apSlotFill(u, i, &r); }
 +        else ui_set_slot(u, i, 0, "", "");
 +    }
 +}
@@ -5747,6 +5946,7 @@ index 0000000..57f066c
 +    remove(other);
 +    snprintf(other, sizeof other, "%s/slot%d.xother", runDir(), slot);
 +    remove(other);
++    remove(apPath(slot));
 +    remove(path);
 +}
 +
@@ -6133,6 +6333,161 @@ index 0000000..57f066c
 +
 +static void raceLiveSave();
 +
++// ---- Archipelago in the menu: the patch files of the SD card, a run from one, the join screen
++
++static char apFiles[UI_AP_FILES_MAX][256];
++
++static void apListFiles(SmzUi *u)
++{
++    ui_ap_file(u, NULL, 0);
++    mkdir(AP_DIR, 0777);
++    DIR *d = opendir(AP_DIR);
++    int n = 0;
++    while (struct dirent *e = d ? readdir(d) : NULL) {
++        if (n >= UI_AP_FILES_MAX || !smz_ap_patch_name(e->d_name)) continue;
++        const char *ext = strrchr(e->d_name, '.');
++        snprintf(apFiles[n], sizeof apFiles[0], "%s", e->d_name);
++        ui_ap_file(u, apFiles[n++], !strcasecmp(ext, ".apsm") ? SMZ_MODE_SM : !strcasecmp(ext, ".aplttp") ? SMZ_MODE_Z3 : SMZ_MODE_SMZ3);
++    }
++    if (d) closedir(d);
++}
++
++static void apJoinScreen(SmzUi *u, int slot)
++{
++    SmzRun r;
++    char path[96];
++    snprintf(path, sizeof path, "%s/slot%d.run", runDir(), slot);
++    if (runLoad(path, &r)) { ui_ap_note(u, "That run cannot be read"); return; }
++    ApSettings a;
++    char *kept = smzApRead(apPath(slot));
++    smz_ap_settings_parse(kept, &a);
++    free(kept);
++    int dl = -1;
++    if (r.mode != SMZ_MODE_SMZ3) {
++        size_t n = 0;
++        unsigned char *rom = a.deathlink < 0 ? readFile(r.rom_path, &n) : NULL;
++        dl = a.deathlink >= 0 ? a.deathlink : rom ? smz_ap_rom_deathlink(r.mode, rom, n) : 0;
++        free(rom);
++    }
++    ui_ap_join(u, slot, r.name, a.address, a.password, dl);
++}
++
++struct ApJob { unsigned char *patch, *sm, *z3, *rom; size_t n, len; SmzRun run; char *kept, err[160]; };
++static void apMakeThread(void *arg)
++{
++    ApJob *j = (ApJob *)arg;
++    j->rom = smz_ap_run_make(j->patch, j->n, j->sm, 0x300000, j->z3, 0x100000, &j->run, &j->len, &j->kept, j->err, sizeof j->err);
++}
++
++// The run of a patch file, or the one it made before, and its join screen; what went wrong is noted on the list.
++static void apTakePatch(SmzUi *u, const char *name)
++{
++    static ApJob j;
++    static SmzRun old;
++    ApPatchInfo info;
++    char path[320];
++    memset(&j, 0, sizeof j);
++    snprintf(path, sizeof path, AP_DIR "/%s", name);
++    ui_busy(u, "Opening the patch ...");
++    drawUi(u);
++    smz3MusicStop();
++    freePreviews();
++    // the base ROMs wait in the emulator's idle ROM buffer: the heap is for the new ROM
++    unsigned char *scratch = romScratch(), *sm = NULL;
++    int slot = -1;
++    bool found = false;
++    if (!(j.patch = readFile(path, &j.n))) snprintf(j.err, sizeof j.err, "Cannot read that file");
++    else if (!ap_patch_info(j.patch, j.n, &info, j.err, sizeof j.err)) {
++        bool needSm = info.mode != SMZ_MODE_Z3, needZ3 = info.mode != SMZ_MODE_SM;
++        if (needSm && loadBaseRom(0, &sm, NULL)) { memcpy(scratch, sm, 0x300000); free(sm); j.sm = scratch; }
++        if (needZ3 && loadBaseRom(1, &sm, scratch + SMZ_HOST_ROM_SIZE)) j.z3 = scratch + SMZ_HOST_ROM_SIZE;
++        if ((needSm && !j.sm) || (needZ3 && !j.z3))
++            snprintf(j.err, sizeof j.err, "%s", needSm && needZ3 ? "Add both ROMs first" : needSm ? "Add your Super Metroid ROM first" : "Add your A Link to the Past ROM first");
++        else {
++            Thread t = threadCreate(apMakeThread, &j, 256 * 1024, 0x30, -2, false);
++            if (t) { threadJoin(t, U64_MAX); threadFree(t); } else apMakeThread(&j);
++        }
++    }
++    if (j.rom) {
++        if (smzRunMode != info.mode) { ui_game_enter(u, info.mode); smzRunMode = info.mode; smzOnlineSeedsFor(smzRunMode); }
++        mkdir(RUN_DIR, 0777); mkdir(runDir(), 0777); mkdir(SMZ_DIR "/saves", 0777); mkdir(SMZ_DIR "/savestates", 0777);
++        for (int i = 0; i < UI_SLOTS && !found; i++) {
++            snprintf(path, sizeof path, "%s/slot%d.run", runDir(), i);
++            if (runLoad(path, &old)) { if (slot < 0) slot = i; }
++            else if (smz_ap_run_is(&old) && !strcmp(old.settings, j.run.settings)) { slot = i; found = true; }
++        }
++        if (slot < 0) snprintf(j.err, sizeof j.err, "No free slot: delete a run first");
++        else {
++            char rom[96];
++            smz_run_rom_name(j.run.settings, j.run.seed, rom, sizeof rom);
++            if (found) snprintf(j.run.rom_path, sizeof j.run.rom_path, "%s", old.rom_path);   // the same patch again: its ROM comes back, its saves stay
++            else { deleteRun(slot); snprintf(j.run.rom_path, sizeof j.run.rom_path, "%s/%s", runDir(), rom); }
++            FILE *f = fopen(j.run.rom_path, "wb");
++            bool ok = f && fwrite(j.rom, 1, j.len, f) == j.len;
++            if (f) fclose(f);
++            if (ok && !found) {
++                j.run.created = j.run.last_played = (int64_t)time(NULL) * 1000;
++                if (!j.run.id[0]) smz3SyncNewId(j.run.id);
++                snprintf(path, sizeof path, "%s/slot%d.run", runDir(), slot);
++                ok = smzApWrite(apPath(slot), j.kept, strlen(j.kept)) && runSave(path, &j.run) == 0;
++                if (ok) smzOnlineMarkRun(slot, 0, 1, "");
++            }
++            if (!ok) snprintf(j.err, sizeof j.err, "Cannot write the run to the SD card");
++        }
++    }
++    free(j.patch); free(j.rom); free(j.kept);
++    smz3MusicStart();
++    u->screen = UI_AP_FILES;
++    refreshSlots(u);
++    if (j.err[0]) ui_ap_note(u, j.err); else apJoinScreen(u, slot);
++}
++
++// ACT_AP's AP_DO_*: the slot to play, or -1.
++static int apAction(SmzUi *u, int what)
++{
++    int slot = u->ap.slot;
++    if (what == AP_DO_OPEN) apListFiles(u);
++    else if (what == AP_DO_FILE) { if (u->ap.cursor < u->ap.nfiles) apTakePatch(u, apFiles[u->ap.cursor]); }
++    else if (what == AP_DO_PICK) apJoinScreen(u, slot);
++    else if (what == AP_DO_CANCEL) smzApEnd();
++    if (what != AP_DO_JOIN && what != AP_DO_OFFLINE) return -1;
++    smzApEnd();
++    char *kept = smzApRead(apPath(slot)), path[96];
++    ApSettings a;
++    snprintf(a.address, sizeof a.address, "%s", u->ap.address);
++    snprintf(a.password, sizeof a.password, "%s", u->ap.password);
++    a.deathlink = u->ap.deathlink;
++    char *t = smz_ap_settings_text(kept, &a);
++    if (t) smzApWrite(apPath(slot), t, strlen(t));
++    free(t); free(kept);
++    if (what == AP_DO_OFFLINE) return slot;
++    SmzRun r;
++    size_t n = 0;
++    snprintf(path, sizeof path, "%s/slot%d.run", runDir(), slot);
++    unsigned char *rom = runLoad(path, &r) ? NULL : readFile(r.rom_path, &n);
++    if (!rom || !smzApBegin(slot, r.mode, rom, n, apPath(slot))) ui_ap_fail(u, 0, "The run's ROM is missing: open its patch again");
++    free(rom);
++    return -1;
++}
++
++// The join screen while it connects: the slot to play once the room took the player in, or -1.
++static int apMenuTick(SmzUi *u)
++{
++    if (!smzApSession() || u->screen != UI_AP_JOIN || u->ap.state != 1) return -1;
++    char why[160];
++    int field, s = smz_ap_state(smzApSession(), why, sizeof why, &field);
++    if (s == AP_CONNECTED) { u->ap.state = 0; return smzApSlot(); }
++    if (s == AP_CONNECTING) {
++        static u64 next;
++        if (osGetTime() >= next) { next = osGetTime() + 1000; smzApNet(); }
++        svcSleepThread(50000000LL);   // drawing the menu left a secure handshake next to no CPU: over 9 s of it
++        return -1;
++    }
++    smzApEnd();
++    ui_ap_fail(u, field == AP_WHY_ADDRESS ? 1 : field == AP_WHY_PASSWORD ? 2 : 0, why);
++    return -1;
++}
++
 +static bool runMenu(char *romPathOut, size_t cap)
 +{
 +    static SmzUi ui;
@@ -6143,6 +6498,8 @@ index 0000000..57f066c
 +    if (cg.on) { raceLiveSave(); liveWait(); }   // where the co-op run goes on
 +    bool fromRace = raceLeave();
 +    if (coopLeave()) fromRace = true;
++    smzApEnd();
++    gApPlay = gApRun = false;
 +    trackerRelease();   // the game's map pictures (about 4 MB) wait on the heap otherwise, through the next generation
 +    rewindFree();
 +    gRewindRun = false;
@@ -6199,6 +6556,7 @@ index 0000000..57f066c
 +    ui_mr_where(&ui, smzMapRandoWhere());
 +    ui_race_enable(&ui, 1);
 +    ui.race.coop_ok = 1;   // co-op rooms (smz3coop.h)
++    ui_ap_enable(&ui, 1, 1);
 +    if (boot) smz3BootProgress(6);
 +    smz3SyncMenu(&ui, ui.slot_count);
 +    gMenuUi = &ui;
@@ -6230,6 +6588,8 @@ index 0000000..57f066c
 +        else { ui.daily_sel = 0; ui.slot_cursor = (left + ui.slot_count - 1) % ui.slot_count; }
 +        ui_input(&ui, BTN_DOWN);
 +    }
++    if (gApJoined && left >= 0) { ui.screen = UI_AP_JOIN; ui_ap_left(&ui, left); }   // back to the Archipelago runs
++    gApJoined = false;
 +
 +    bool chosen = false;
 +    char note[64] = "";
@@ -6391,9 +6751,12 @@ index 0000000..57f066c
 +            static int tunicWas = -1;
 +            if (coopLook(0) != tunicWas) ui.race.tunic = tunicWas = coopLook(0);
 +        }
-+        if (ui.action != ACT_NONE) {
++        int apGo = apMenuTick(&ui);
++        if (ui.action != ACT_NONE || apGo >= 0) {
 +            int act = ui.action, slot = ui.action_slot;
 +            ui.action = ACT_NONE;
++            if (act == ACT_AP) apGo = apAction(&ui, slot);
++            if (apGo >= 0) { act = ACT_CONTINUE; slot = apGo; }
 +            if (act == ACT_COOP_LOOK) {   // the look picked in the co-op room: kept as the co-op tunic, and the room hears it
 +                char f[160], l[72];
 +                coopLookSet(0, ui.race.tunic);
@@ -6468,7 +6831,11 @@ index 0000000..57f066c
 +                    // shape and filter are the Thor's and the PC's).
 +                    applyScreen();
 +                    smz3_set_mode(r.mode | smz3_mode_flags(r.settings));   // the tracker reads memory the way the run's ROM keeps it
-+                    mkdir(SMZ_DIR "/saves", 0777); mkdir(SMZ_DIR "/savestates", 0777); addShortcutHooks(r.rom_path); snprintf(romPathOut, cap, "%s", r.rom_path); gPlaySlot = slot; chosen = true; break; }
++                    mkdir(SMZ_DIR "/saves", 0777); mkdir(SMZ_DIR "/savestates", 0777); gApPlay = smz_ap_run_is(&r);
++                    gApJoined = gApPlay && ui.screen == UI_AP_JOIN;
++                    if (!gApPlay) addShortcutHooks(r.rom_path);   // an Archipelago ROM stays as it was made
++                    if (!gApPlay || smzApSlot() != slot) smzApEnd();
++                    snprintf(romPathOut, cap, "%s", r.rom_path); gPlaySlot = slot; chosen = true; break; }
 +            }
 +        }
 +        if (menuFadeIn) {
@@ -6594,8 +6961,8 @@ index 0000000..57f066c
 +static const TrkTheme THEME_ZELDA = {0x14231A, 0x1F3A24, 0xE8C14A, 0xF3EBC8, 0xA8A27A, 0x5BBF6A, 0x2B4A30, 0xFFD54A, 0x7BE08A};
 +static const TrkTheme THEME_METROID = {0x05080C, 0x0C1A24, 0xFF9A1F, 0xD8F6FF, 0x5E8DA0, 0x19D3C5, 0x13303F, 0xFF9A1F, 0x19D3C5};
 +
-+enum { TAB_RUN, TAB_ITEMS, TAB_CHECKS, TAB_MAP, TAB_ROUTE, TAB_HELP, TAB_CHAT, TAB_COUNT };
-+static const char *const TAB_NAMES[TAB_COUNT] = {"RUN", "ITEMS", "CHECKS", "MAP", "ROUTE", "HELP", "CHAT"};
++enum { TAB_RUN, TAB_ITEMS, TAB_CHECKS, TAB_MAP, TAB_ROUTE, TAB_HELP, TAB_CHAT, TAB_AP, TAB_COUNT };
++static const char *const TAB_NAMES[TAB_COUNT] = {"RUN", "ITEMS", "CHECKS", "MAP", "ROUTE", "HELP", "CHAT", "AP"};
 +
 +#define TAB_H 20
 +#define STRIP_H 30
@@ -7172,6 +7539,7 @@ index 0000000..57f066c
 +{
 +    if (t == TAB_HELP) return daily || help.mode != 2;
 +    if (t == TAB_ROUTE) return routeOn;
++    if (t == TAB_AP) return gApRun;
 +    if (t == TAB_CHAT) return rg.on || daily;   // an online race's, or the daily window's
 +    return true;
 +}
@@ -9632,6 +10000,7 @@ index 0000000..57f066c
 +// A server time as this 3DS's day and hour: its clock is local time.
 +static void raceWhen(int64_t ms, char *out, size_t cap) { smz_race_when(ms - rg.room.offset, out, cap); }
 +
++static int apTell;   // the connection's state (AP_*) told last
 +static char newsIcon[40];   // the news's picture ("item/hookshot.png", a co-op partner's find), "" for none
 +static void raceNews(const char *text) { snprintf(rg.news, sizeof rg.news, "%.95s", text); rg.newsUntil = osGetTime() + 4000; rg.newsSeq++; newsIcon[0] = 0; uiCueSound(UI_CUE_OPEN); }
 +
@@ -9763,6 +10132,37 @@ index 0000000..57f066c
 +    for (int k; (k = smzRaceTake(ans, sizeof ans)) >= 0;) {
 +        if (k != SMZ_RACE_ERROR) { smz_race_read(&room, ans, smzDailyNowMs()); smzRaceSetSince(room.since); cg.err[0] = 0; }
 +        else if (strcmp(ans, cg.err)) { snprintf(cg.err, sizeof cg.err, "%.63s", ans); raceNews(cg.err); }   // once, not every poll
++    }
++}
++
++// An Archipelago run has been loaded: the join screen's session goes on, or its own opens.
++static void apStart()
++{
++    gApRun = true;
++    if (!smzApSession() && Memory.ROM) smzApBegin(gPlaySlot, curMode, Memory.ROM, Memory.CalculatedSize, apPath(gPlaySlot));
++    smzApHold(true);
++    apTell = AP_CONNECTED;
++    rg.kb = false; rg.typed[0] = 0;
++}
++
++// Every frame of an Archipelago run: the checks and the items on the memory, the notices and the connection as news.
++static void apInGame(bool tick)
++{
++    SmzAp *a = smzApSession();
++    if (!a) return;
++    if (!rwOpen && !pvOpen) smz_ap_frame(a, Memory.RAM, 0x20000, Memory.SRAM, 0x20000);
++    if (tick) smzApNet();
++    static unsigned frames, seq;
++    if (++frames % 10) return;
++    if (tab == TAB_AP && smz_ap_log_seq(a) != seq) { seq = smz_ap_log_seq(a); dirty = true; }
++    if (rg.newsUntil > osGetTime() + 2200) return;   // each stays 1.8 s at least when more wait
++    char m[96], t[112], why[96];
++    int kind, state = smz_ap_state(a, why, sizeof why, NULL);
++    if (smz_ap_notice(a, m, sizeof m, &kind)) { snprintf(t, sizeof t, "%s%s", kind == 1 ? "Got " : kind == 2 ? "Sent " : "", m); raceNews(t); }
++    else if (state != apTell && state != AP_CONNECTING) {
++        apTell = state;
++        if (state == AP_REFUSED) snprintf(t, sizeof t, "Archipelago: %s", why);
++        raceNews(state == AP_CONNECTED ? "Connected again" : state == AP_REFUSED ? t : "No connection: your checks are kept");
 +    }
 +}
 +
@@ -10116,7 +10516,7 @@ index 0000000..57f066c
 +// (the system keyboard stops the game)
 +
 +struct ChatHit { short x0, y0, x1, y1, id, arg; };
-+enum { CH_PHRASE, CH_KB, CH_OFF, CH_MUTE, CH_KEY, CH_SHIFT, CH_SPACE, CH_DEL, CH_SEND, CH_CLOSE };
++enum { CH_PHRASE, CH_KB, CH_OFF, CH_MUTE, CH_KEY, CH_SHIFT, CH_SPACE, CH_DEL, CH_SEND, CH_CLOSE, CH_AP_STEP, CH_AP_SEND, CH_AP_DEATH };
 +static ChatHit chatHits[80];
 +static int nChatHits;
 +static const char *const KB_ROWS[4] = {"1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.?"};
@@ -10154,34 +10554,45 @@ index 0000000..57f066c
 +static void chatButton(int x0, int y0, int x1, int y1, int bg, int ink, const char *label, int id, int arg)
 +{
 +    fill(x0, y0, x1, y1, bg);
-+    textFit(x0 + 2, y0 + (y1 - y0 - 13) / 2, x1 - x0 - 4, ink, label);
++    int y = y0 + (y1 - y0 - 13) / 2;
++    if (textW(label) <= x1 - x0 - 4) text(x0, y, ink, label, HALIGN_CENTER, x1); else textFit(x0 + 2, y, x1 - x0 - 4, ink, label);
 +    if (nChatHits < (int)(sizeof chatHits / sizeof chatHits[0])) chatHits[nChatHits++] = {(short)x0, (short)y0, (short)x1, (short)y1, (short)id, (short)arg};
++}
++
++// A key as typed: shift also gives the signs an Archipelago command needs.
++static char kbChar(char c)
++{
++    if (!rg.kbUpper) return c;
++    if (c >= 'a' && c <= 'z') return (char)(c - 32);
++    return tab != TAB_AP ? c : c == ',' ? '!' : c == '.' ? ':' : c == '?' ? '_' : c == '\'' ? '-' : c;
++}
++
++static void drawKeyboard(int y0, int y1)
++{   // the line, four rows of keys, then shift, space, delete, send and close
++    char line[96];
++    snprintf(line, sizeof line, "%s_", rg.typed);
++    fill(4, y0 + 3, 316, y0 + 19, theme.panel);
++    bool note = chatNoteUntil && osGetTime() < chatNoteUntil;
++    textFit(8, y0 + 5, 304, note ? theme.dim : theme.text, note ? chatNote : line);
++    int ky = y0 + 23, kh = (y1 - ky - 4) / 5;
++    for (int row = 0; row < 4; row++)
++        for (int i = 0; i < 10; i++) {
++            char c = KB_ROWS[row][i], s[2] = {kbChar(c), 0};
++            int x = 4 + i * 31;
++            chatButton(x, ky + row * kh, x + 29, ky + row * kh + kh - 2, theme.tab, theme.text, s, CH_KEY, (unsigned char)s[0]);
++        }
++    int by = ky + 4 * kh;
++    chatButton(4, by, 54, by + kh - 2, rg.kbUpper ? theme.accent : theme.tab, rg.kbUpper ? 0x10161F : theme.text, "Aa", CH_SHIFT, 0);
++    chatButton(56, by, 160, by + kh - 2, theme.tab, theme.text, "space", CH_SPACE, 0);
++    chatButton(162, by, 206, by + kh - 2, theme.tab, theme.text, "Del", CH_DEL, 0);
++    chatButton(208, by, 262, by + kh - 2, theme.accent, 0x10161F, "Send", CH_SEND, 0);
++    chatButton(264, by, 316, by + kh - 2, theme.panel, theme.dim, "Close", CH_CLOSE, 0);
 +}
 +
 +static void drawChat(int y0, int y1)
 +{
 +    nChatHits = 0;
-+    if (rg.kb) {   // the keyboard: the line, four rows of keys, then shift, space, delete, send and close
-+        char line[96];
-+        snprintf(line, sizeof line, "%s_", rg.typed);
-+        fill(4, y0 + 3, 316, y0 + 19, theme.panel);
-+        bool note = chatNoteUntil && osGetTime() < chatNoteUntil;
-+        textFit(8, y0 + 5, 304, note ? theme.dim : theme.text, note ? chatNote : line);
-+        int ky = y0 + 23, kh = (y1 - ky - 4) / 5;
-+        for (int row = 0; row < 4; row++)
-+            for (int i = 0; i < 10; i++) {
-+                char c = KB_ROWS[row][i], s[2] = {(char)(rg.kbUpper && c >= 'a' && c <= 'z' ? c - 32 : c), 0};
-+                int x = 4 + i * 31;
-+                chatButton(x, ky + row * kh, x + 29, ky + row * kh + kh - 2, theme.tab, theme.text, s, CH_KEY, (unsigned char)s[0]);
-+            }
-+        int by = ky + 4 * kh;
-+        chatButton(4, by, 54, by + kh - 2, rg.kbUpper ? theme.accent : theme.tab, rg.kbUpper ? 0x10161F : theme.text, "Aa", CH_SHIFT, 0);
-+        chatButton(56, by, 160, by + kh - 2, theme.tab, theme.text, "space", CH_SPACE, 0);
-+        chatButton(162, by, 206, by + kh - 2, theme.tab, theme.text, "Del", CH_DEL, 0);
-+        chatButton(208, by, 262, by + kh - 2, theme.accent, 0x10161F, "Send", CH_SEND, 0);
-+        chatButton(264, by, 316, by + kh - 2, theme.panel, theme.dim, "Close", CH_CLOSE, 0);
-+        return;
-+    }
++    if (rg.kb) { drawKeyboard(y0, y1); return; }
 +    int py = y1 - 2 * 20 - 22;   // the phrases at the bottom, two rows of four, and a row of controls above them
 +    bool mute = rg.chatOff || chatClosed();
 +    for (int i = 0; i < N_PHRASES; i++) {   // the daily has its own, emotes among them
@@ -10219,6 +10630,78 @@ index 0000000..57f066c
 +    if (y == py - 4) text(6, y0 + 6, theme.dim, rg.chatOff ? "Chat is off" : chatClosed() ? "The window is closed" : "No messages yet");
 +}
 +
++// ---- the AP tab: the connection, the other players, the room's log, and what can be sent
++
++static int apPhrase;
++
++static void apSend(const char *line)
++{
++    SmzAp *a = smzApSession();
++    if (!a) return;
++    if (smz_ap_state(a, NULL, 0, NULL) == AP_CONNECTED) smz_ap_say(a, line); else smz_ap_retry(a);
++}
++
++static float apTextW(void *, const char *s) { return (float)textW(s); }
++
++static void drawAp(int y0, int y1)
++{
++    static const int INK[8] = {0xE8ECF2, 0xE8ECF2, 0x4FC3F7, 0x4CC38A, 0x9AA6B8, 0xE9A23B, 0xE8ECF2, 0x9AA6B8};
++    nChatHits = 0;
++    if (rg.kb) { drawKeyboard(y0, y1); return; }
++    SmzAp *a = smzApSession();
++    if (!a) { text(8, y0 + 8, theme.dim, "This run's ROM is not Archipelago's: open its patch again"); return; }
++    static ApPlayer pl[16];
++    char why[160], t[200];
++    int s = smz_ap_state(a, why, sizeof why, NULL), found, total, points, cost, np = smz_ap_players(a, pl, 16), dl = smz_ap_deathlink(a);
++    smz_ap_counts(a, &found, &total, &points, &cost);
++    fill(4, y0 + 4, 316, y0 + 38, 0x141B27);
++    fillDisc(14, y0 + 13, 3.5f, s == AP_CONNECTED ? INK[3] : s == AP_REFUSED ? 0xF07A70 : INK[5]);
++    text(22, y0 + 6, INK[0], s == AP_CONNECTED ? "Connected" : s == AP_REFUSED ? "Not connected" : s == AP_RETRYING ? "Reconnecting" : "Connecting");
++    snprintf(t, sizeof t, total ? "%d / %d" : "%d", found, total);
++    text(310, y0 + 6, INK[0], t, HALIGN_RIGHT);
++    int k = 0;
++    t[0] = 0;
++    for (int i = 0; i < np && i < 16 && k < (int)sizeof t - 1; i++)
++        if (!pl[i].me) k += snprintf(t + k, sizeof t - k, "%s%.24s%s", k ? "   " : "", pl[i].name, pl[i].status == 30 ? " goal" : pl[i].status == 20 ? " playing" : "");
++    textFit(10, y0 + 21, 300, s == AP_CONNECTED ? INK[4] : s == AP_REFUSED ? 0xF07A70 : INK[4], s == AP_CONNECTED ? t : why);
++
++    int by = y1 - 44, top = y0 + 42, y = by - 6;
++    fill(4, top, 316, by - 4, 0x141B27);
++    bool any = false;
++    for (int i = 0; i < 32; i++) {   // the newest line at the bottom
++        char l[AP_LINE], rows[5][AP_LINE];
++        if (!smz_ap_log(a, i, l, sizeof l)) break;
++        int n = smz_ap_wrap(l, 300, apTextW, NULL, rows, 5);
++        if (y - n * 14 < top) break;
++        y -= n * 14;
++        for (int r = 0; r < n; r++) {
++            int x = 10, c = AP_C_TEXT;
++            for (const char *p = rows[r]; *p;) {
++                if ((unsigned char)*p < 8) { c = *p++; continue; }
++                int m = 0;
++                while ((unsigned char)p[m] >= 8) m++;
++                snprintf(t, sizeof t, "%.*s", m, p);
++                text(x, y + r * 14, INK[c], t);
++                x += textW(t);
++                p += m;
++            }
++        }
++        any = true;
++    }
++    if (!any) text(10, top + 5, INK[4], "Items, hints and messages show here");
++
++    int nph;
++    const char *const *ph = smz_ap_phrases(curMode, &nph);
++    snprintf(t, sizeof t, s == AP_CONNECTED ? "Send: %s" : "Try again now", ph[apPhrase % nph]);
++    chatButton(4, by, 30, by + 19, theme.tab, theme.text, "<", CH_AP_STEP, -1);
++    chatButton(33, by, 287, by + 19, theme.tab, theme.accent, t, CH_AP_SEND, 0);
++    chatButton(290, by, 316, by + 19, theme.tab, theme.text, ">", CH_AP_STEP, 1);
++    chatButton(4, by + 22, 70, by + 41, theme.tab, theme.text, "Keyboard", CH_KB, 0);
++    if (dl >= 0) chatButton(73, by + 22, 159, by + 41, theme.tab, dl ? theme.accent : theme.text, dl ? "DeathLink on" : "DeathLink off", CH_AP_DEATH, 0);
++    snprintf(t, sizeof t, "%d hint points", points);
++    text(310, by + 25, theme.dim, t, HALIGN_RIGHT);
++}
++
 +static void chatTap(int x, int y)
 +{
 +    for (int i = 0; i < nChatHits; i++) {
@@ -10237,7 +10720,11 @@ index 0000000..57f066c
 +        case CH_SHIFT: rg.kbUpper = !rg.kbUpper; break;
 +        case CH_SPACE: if (n && n + 1 < sizeof rg.typed - 4) { rg.typed[n] = ' '; rg.typed[n + 1] = 0; } break;
 +        case CH_DEL: if (n) rg.typed[n - 1] = 0; break;
++        case CH_AP_STEP: { int k; smz_ap_phrases(curMode, &k); apPhrase = (apPhrase % k + k + h.arg) % k; break; }
++        case CH_AP_SEND: { int k; const char *const *ph = smz_ap_phrases(curMode, &k); apSend(ph[apPhrase % k]); break; }
++        case CH_AP_DEATH: if (smzApSession()) smz_ap_set_deathlink(smzApSession(), !smz_ap_deathlink(smzApSession())); break;
 +        case CH_SEND:
++            if (tab == TAB_AP) { if (rg.typed[0]) apSend(rg.typed); rg.typed[0] = 0; rg.kb = false; break; }
 +            if (rg.typed[0] && (rg.chatOff || chatClosed())) {   // kept, with why it went nowhere
 +                chatNote = rg.chatOff ? "Not sent: the chat is off" : "Not sent: the window is closed";
 +                chatNoteUntil = osGetTime() + 2500;
@@ -10375,7 +10862,7 @@ index 0000000..57f066c
 +    bool news = overlayNews(), chat = overlayChat();
 +    unsigned said = chat ? (unsigned)(rg.sayAt % 100000) + 1 : 0;
 +    unsigned wgs = wgUp() ? wgSeq % 1000 + 1 : 0;
-+    if (!rg.on) return ((daily || cg.on) && (news || chat)) || wgs ? (int)((((unsigned)(news ? rg.newsSeq % 1000 + 1 : 0) * 31 + said) * 31 + wgs) << 1 | 1) : 0;   // the daily: only the news and chat
++    if (!rg.on) return ((daily || cg.on || gApRun) && (news || chat)) || wgs ? (int)((((unsigned)(news ? rg.newsSeq % 1000 + 1 : 0) * 31 + said) * 31 + wgs) << 1 | 1) : 0;   // the daily: only the news and chat
 +    int64_t go = raceGoIn();
 +    int count = go > 0 ? (int)((go + 999) / 1000) : go > -1000 && rg.room.state == RACE_RUNNING ? 0 : -1;
 +    if (count != rg.lastCount) {
@@ -10758,6 +11245,7 @@ index 0000000..57f066c
 +    case TAB_HELP: drawHelp(y0, y1); break;
 +    case TAB_ROUTE: drawRoute(y0, y1); break;
 +    case TAB_CHAT: drawChat(y0, y1); break;
++    case TAB_AP: drawAp(y0, y1); break;
 +    }
 +    clampScroll(tab);
 +    if (tab == TAB_CHECKS || tab == TAB_HELP || tab == TAB_ROUTE) {   // the tabs that scroll: a thin bar on the right while the list is longer than the screen
@@ -10840,7 +11328,7 @@ index 0000000..57f066c
 +            return;
 +        }
 +    }
-+    if (tab == TAB_CHAT) { chatTap(x, y); return; }
++    if (tab == TAB_CHAT || tab == TAB_AP) { chatTap(x, y); return; }
 +    if (tab == TAB_MAP && dungeonShowing(dv) && dungeonFloorTap(x, y, y0)) return;
 +    if (tab == TAB_ROUTE && routeButtonY >= 0) {
 +        int by = routeButtonY - scrollY[TAB_ROUTE];
@@ -11154,6 +11642,7 @@ index 0000000..57f066c
 +        bigMap = {mapHomeX(), mapHomeY(), mapHomeZoom(), smz3_z3_alone() != 0};   // and there it follows Link
 +        miniMap = {mapHomeX(), 479, 0.45f, true};
 +    }
++    if (gApPlay) { gApPlay = false; apStart(); }
 +    if (goalsPending) { goalsPending = false; smz_counters_load(&goalc, goalsLoaded); }
 +    u64 nowMs = osGetTime();
 +    int dt = (int)(nowMs - lastMs);
@@ -11201,7 +11690,7 @@ index 0000000..57f066c
 +        }
 +        if (have) smz_counters_text(&goalc, r1.goals, sizeof r1.goals);
 +        // in play the counters go at the finish and on leaving only (a player saw a short stutter every 5 minutes)
-+        if (have && finGoals == 1) { finGoals = 2; smzOnlineGoalsReport(curSlot + 1, r1.created, r1.id, slotOnline > 0, r1.goals); }
++        if (have && finGoals == 1) { finGoals = 2; if (!gApRun) smzOnlineGoalsReport(curSlot + 1, r1.created, r1.id, slotOnline > 0, r1.goals); }
 +        if (have && nowMs >= nextPlaying && (slotOnline == 2 || slotOnline == 3)) nextPlaying = nowMs + (smzOnlinePlaying(curSlot) ? 240000 : 15000);   // no token yet: soon again
 +        if (have && finishedBefore) {   // it keeps its result; its rewards only add up
 +            r1.boss_mask |= trk.boss_mask; r1.crystal_mask |= trk.crystal_mask;
@@ -11372,11 +11861,11 @@ index 0000000..57f066c
 +        if (trk.save_ms > 0) { r.save_ms = trk.save_ms; r.save_zelda = trk.save_zelda; r.save_metroid = trk.save_metroid; }
 +    }
 +    if (runSave(rp, &r) == 0) smz_tracker_commit(&trk);
-+    smzOnlineGoalsReport(curSlot + 1, r.created, r.id, smzOnlineSlotKind(curSlot) > 0, r.goals, closing);
++    if (!gApRun) smzOnlineGoalsReport(curSlot + 1, r.created, r.id, smzOnlineSlotKind(curSlot) > 0, r.goals, closing);
 +}
 +
 +// Closed from the menu the run was already left: smzRunMode and runDir() may be another game's by then.
-+void smz3RunClosing(void) { if (smz3IsRun() && runOpen) goalsLeave(true); runOpen = false; raceLiveSave(); liveWait(); coopLeave(); smzOnlineQuit(); smz3SyncQuit(); }
++void smz3RunClosing(void) { if (smz3IsRun() && runOpen) goalsLeave(true); runOpen = false; raceLiveSave(); liveWait(); coopLeave(); smzApEnd(); smzOnlineQuit(); smz3SyncQuit(); }
 +
 +// The game menu by buttons in a race (docs/BUTTONS.md): Select + Start in either order, the emulator's own menu hotkey, or
 +// a button bound to it.
@@ -11490,6 +11979,7 @@ index 0000000..57f066c
 +    previewFrame();
 +    if (rg.on) raceInGame();
 +    if (cg.on && curSlot == gPlaySlot) coopInGame();
++    if (gApRun && curSlot == gPlaySlot) apInGame(tick);
 +    raceHold(raceFrozen() || raceWaiting() || askState >= 0 || (rg.on && rg.card && !rg.paused));   // also while a state question or the race's card takes A and B
 +    if (tick || curSlot != gPlaySlot) { trackerUpdate(); debugTouches(); dirty = true; }
 +    // the game saved (its SRAM changed): to the SD card at its next black screen, where the hold is not seen
@@ -11499,7 +11989,7 @@ index 0000000..57f066c
 +    static unsigned frames;
 +    if (++frames % 6 == 0 && curSlot >= 0 && curSlot == gPlaySlot && !goalsPending && !rwOpen && !pvOpen) {   // ~100 ms: an enemy's death is short
 +        smz_counters_tick(&goalc, trk.started ? (int)trk.game : 0, Memory.RAM, 0x20000, Memory.SRAM, 0x20000, (int)(trk.zelda_cleared + trk.metroid_cleared));
-+        wgAfterTick(&goalc);
++        if (!gApRun) wgAfterTick(&goalc);
 +    }
 +    runPendingState();
 +    if (barNoteUntil && now >= barNoteUntil) { barNoteUntil = 0; dirty = true; }
@@ -11646,7 +12136,7 @@ index 0000000..57f066c
 +    int kind = have ? smzOnlineRunMode(slot) : 0, tab = kind >= 1 && kind <= 3 ? kind - 1 : 0;
 +    bool online = u->ladder[0].loaded == 1 || u->ladder[1].loaded == 1 || u->ladder[2].loaded == 1;
 +    char key[160];
-+    snprintf(key, sizeof key, "%d|%d|%d|%d|%d|%s|%lld|%d|%d|%lld", slot, have, tab, u->ladder[tab].loaded, u->ladder[tab].n, have ? r.name : "",
++    snprintf(key, sizeof key, "%d|%d|%d|%d|%d|%d|%s|%lld|%d|%d|%lld", (int)(launchDark * 16), slot, have, tab, u->ladder[tab].loaded, u->ladder[tab].n, have ? r.name : "",
 +             have ? (long long)r.play_ms : 0LL, online, u->fin.n, (long long)(u->fin.n ? u->fin.row[0].at : 0));
 +    if (!strcmp(key, idleKey)) return;
 +    snprintf(idleKey, sizeof idleKey, "%s", key);

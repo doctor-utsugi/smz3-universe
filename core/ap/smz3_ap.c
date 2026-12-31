@@ -94,7 +94,7 @@ struct SmzAp {
 #endif
 };
 
-static int u16(const uint8_t *p) { return p[0] | p[1] << 8; }
+static int rd16(const uint8_t *p) { return p[0] | p[1] << 8; }
 static void w16(uint8_t *p, int v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 
 /* ---- text ---- */
@@ -948,7 +948,7 @@ SmzAp *smz_ap_open(const ApOpen *o)
 #if defined(__3DS__)
     s32 prio = 0x30;
     svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
-    a->th = threadCreate(run, a, 64 * 1024, prio + 1, -2, false);
+    a->th = threadCreate(run, a, 128 * 1024, prio + 1, -2, false);
     if (!a->th) { finish(a); return NULL; }
 #elif !defined(__EMSCRIPTEN__)
     pthread_attr_t at;
@@ -1012,7 +1012,7 @@ static void deaths(SmzAp *a, int dead, int live, uint8_t *w)
         if (dead) { a->kill = 0; a->dead = 1; a->last_death = smz3_ws_ms(); return; }
         if (!live) { a->kill_frames = 0; return; }
         if (a->kill_frames++ % 60 == 0) {
-            if (a->kill_frames > 1 && sm && a->survive && u16(w + 0x9c2) > 0) { a->kill = 0; a->last_death = smz3_ws_ms(); return; }
+            if (a->kill_frames > 1 && sm && a->survive && rd16(w + 0x9c2) > 0) { a->kill = 0; a->last_death = smz3_ws_ms(); return; }
             a->kill_hp = w[0xf36d];
             if (sm) {
                 w16(w + 0x9c2, 1);
@@ -1043,16 +1043,16 @@ static void deaths(SmzAp *a, int dead, int live, uint8_t *w)
 static void sm_frame(SmzAp *a, uint8_t *w, uint8_t *s, size_t sn)
 {
     int mode = w[0x998];
-    if (sn < 0x4000 || u16(s + 0x3064) != 0xcafe) return;   /* the ROM has not set its queues up */
+    if (sn < 0x4000 || rd16(s + 0x3064) != 0xcafe) return;   /* the ROM has not set its queues up */
     a->playing |= mode == 8;
     deaths(a, mode >= 0x13 && mode <= 0x1a, mode == 8, w);
     if (mode == 0x26 || mode == 0x27) { goal(a); return; }
-    int rd = u16(s + 0x2680), wr = u16(s + 0x2682);
+    int rd = rd16(s + 0x2680), wr = rd16(s + 0x2682);
     if (wr <= 288 && rd < wr) {
-        for (int i = rd; i < wr; i++) found(a, SM_LOC + (u16(s + 0x2700 + i * 8 + 4) >> 3));
+        for (int i = rd; i < wr; i++) found(a, SM_LOC + (rd16(s + 0x2700 + i * 8 + 4) >> 3));
         if (a->saved == a->ver || !a->save) w16(s + 0x2680, wr);
     }
-    int n = u16(s + 0x2602);
+    int n = rd16(s + 0x2602);
     if (n >= a->nitems || a->state != AP_CONNECTED) return;
     if (n >= 384) { full(a); return; }
     const Item *it = &a->items[n];
@@ -1071,17 +1071,17 @@ static void smz3_frame(SmzAp *a, uint8_t *w, uint8_t *s, size_t sn)
     a->playing |= metroid ? w[0x998] == 8 : w[0x10] == 7 || w[0x10] == 9;
     if (metroid ? w[0x998] == 0x26 || w[0x998] == 0x27 : w[0x10] == 0x19 || w[0x10] == 0x1a) { goal(a); return; }
     uint8_t *q = s + 0x4000, *ptr = q + (a->new_queue ? 0xd3c : 0x680), *got = q + (a->new_queue ? 0xd38 : 0x602);
-    int rd = u16(ptr), wr = u16(ptr + 2);
+    int rd = rd16(ptr), wr = rd16(ptr + 2);
     if (wr <= (a->new_queue ? 1216 : 256) && rd < wr) {
         for (int i = rd; i < wr; i++) {
             size_t at = a->new_queue ? 0xda0 + (size_t)i * 2 : 0x704 + (size_t)i * 8;
             if (0x4000 + at + 2 > sn) break;
-            int v = u16(q + at), id = ((v & 0x7fff) >> 3) + (v & 0x8000 ? 256 : 0);
+            int v = rd16(q + at), id = ((v & 0x7fff) >> 3) + (v & 0x8000 ? 256 : 0);
             found(a, SMZ3_LOC + (id >= 486 && id <= 492 ? id - 34 : id));
         }
         if (a->saved == a->ver || !a->save) w16(ptr, wr);
     }
-    int n = u16(got);
+    int n = rd16(got);
     if (n >= a->nitems || a->state != AP_CONNECTED) return;
     if (n >= (a->new_queue ? 0xd36 / 2 : 0x600 / 4)) { full(a); return; }
     const Item *it = &a->items[n];
@@ -1101,7 +1101,7 @@ static void z3_frame(SmzAp *a, uint8_t *w, uint8_t *s, size_t sn)
     if (!play && mode != 0x19 && mode != 0x1a) return;
     if (sv[0x443]) goal(a);
     if (!play) return;
-    int n = u16(sv + 0x4d0);
+    int n = rd16(sv + 0x4d0);
     if (n < a->nitems && !sv[0x4d2] && a->state == AP_CONNECTED) {
         const Item *it = &a->items[n];
         w16(sv + 0x4d0, n + 1);
@@ -1109,17 +1109,17 @@ static void z3_frame(SmzAp *a, uint8_t *w, uint8_t *s, size_t sn)
         sv[0x4d2] = (uint8_t)it->item;
     }
     if (a->frame % 8) return;
-    int room = u16(sv + 0x4d4), now = sv[0x4d6] << 4;
+    int room = rd16(sv + 0x4d4), now = sv[0x4d6] << 4;
     for (int i = 0; i < AP_Z3_LOCS_N; i++) {
         const ApZ3Loc *l = &AP_Z3_LOCS[i];
-        int v = u16(sv + l->off) & l->mask;
+        int v = rd16(sv + l->off) & l->mask;
         if (l->kind == 1 && l->off / 2 == room) v |= now & l->mask;
         if (v) found(a, l->id);
         else if (a->collect && !l->no_collect) {
             Loc *k = loc_find(a, l->id);
             if (!k || k->sent != REMOTE || !k->checked || !k->other) continue;
             if (l->kind == 2) sv[l->off]++;
-            else w16(sv + l->off, u16(sv + l->off) | l->mask);
+            else w16(sv + l->off, rd16(sv + l->off) | l->mask);
         }
     }
 }

@@ -38,6 +38,11 @@ sed -i "s/#define SMZ3_VERSION \"dev\"/#define SMZ3_VERSION \"$VER\"/" source/sm
 for f in smz3_ui smz3_ui_opts smz3_run smz3_host smz3_preview smz3_tracker smz3_goal smz3_daily smz3_race smz3_proof smz3_runlogic smz3_discovery smz3_shortcuts smz3_counters smz3_autorun smz3_rewind smz3_sm smz3_z3 smz3_smmap smz3_json smz3_romm smz3_sync smz3_route smz3_wgnotice smz3_cave; do cp "$ROOT/core/ui/$f.c" source/; done
 cp "$ROOT"/core/ui/smz3_*.h source/
 cp "$ROOT"/core/net/smz3_ws.[ch] source/
+# Archipelago (core/ap) and its secure connection, over the image's own Mbed TLS
+cp "$ROOT"/core/net/smz3_wss.[ch] "$ROOT"/core/net/smz3_sock.h source/
+cp "$ROOT"/core/ap/smz3_ap*.[ch] source/
+python3 "$ROOT"/tools/ap/gen_ap_data_c.py "$ROOT"/patches/archipelago_smz3.ips "$ROOT"/assets/cacert.pem source/smz3_ap_data.c
+sed -i 's#"\.\./[a-z]*/#"#' source/smz3_ap*.[ch] source/smz3_wss.[ch] source/smz3_sock.h
 # online co-op: the shared progress and the partners' puppets (core/coop)
 cp "$ROOT"/core/coop/smz3_coop*.[ch] source/
 cp "$ROOT"/vendor/Lemuroid/lemuroid-app/src/main/assets/smz3/ips/*.ips romfs/smz3/ips/

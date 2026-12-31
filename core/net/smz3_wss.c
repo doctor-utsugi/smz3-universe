@@ -217,9 +217,9 @@ static int tls_start(smz3_wss *w, const char *host, uint32_t end, const volatile
     if (!r) return 0;
     uint32_t v = mbedtls_ssl_get_verify_result(&t->ssl);
     if (r == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED)
-        snprintf(err, errlen, v & MBEDTLS_X509_BADCERT_EXPIRED ? "the room's certificate has expired (or this device's clock is wrong)"
+        snprintf(err, errlen, v & MBEDTLS_X509_BADCERT_EXPIRED ? "expired certificate, or this device's clock is wrong"
                               : v & MBEDTLS_X509_BADCERT_FUTURE ? "this device's clock is wrong"
-                              : v & MBEDTLS_X509_BADCERT_CN_MISMATCH ? "the certificate is for another name, not %s" : "the certificate of %s is not trusted", host);
+                              : v & MBEDTLS_X509_BADCERT_CN_MISMATCH ? "certificate for another name, not %s" : "the certificate is not trusted: %s", host);
     else snprintf(err, errlen, "no secure connection with %s", host);
     return -1;
 }
@@ -307,6 +307,9 @@ static smz3_wss *open_one(const char *host, int port, int tls, int timeout_ms, c
     if (!w) { sock_close(s); snprintf(err, errlen, "no memory"); return NULL; }
     w->s = s;
     w->rx.max = SMZ3_WSS_MAX + 65536; w->tx.max = 4u << 20; w->msg.max = SMZ3_WSS_MAX; w->win.max = SMZ3_WSS_MAX + WINDOW;
+#if defined(__3DS__)
+    if (tls) end += 25000;   /* its CPU takes seconds over the certificates */
+#endif
     if (tls && tls_start(w, host, end, stop, err, errlen)) { drop(w); return NULL; }
     uint8_t raw[16];
     char key[32], req[640], ext[160];
