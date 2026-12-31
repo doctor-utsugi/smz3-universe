@@ -1773,6 +1773,13 @@ static void name_back(SmzUi *u)
     u->name[u->name_len] = 0;
 }
 
+/* The space key; in a room's address, where no space goes, most of it at once */
+static void name_space(SmzUi *u)
+{
+    if (u->name_for == 8) { snprintf(u->name, sizeof u->name, "archipelago.gg:"); u->name_len = (int)strlen(u->name); }
+    else if (u->name_len < name_cap(u)) { u->name[u->name_len++] = ' '; u->name[u->name_len] = 0; }
+}
+
 static void name_input(SmzUi *u, UiButton b)
 {
     int c = u->key_cursor;
@@ -1780,7 +1787,7 @@ static void name_input(SmzUi *u, UiButton b)
     if (b == BTN_B) { u->screen = back; return; }
     if (b == BTN_START) { u->key_cursor = KEY_COUNT + 2; return; }   /* to Save */
     if (b == BTN_L) { name_back(u); return; }
-    if (b == BTN_R) { if (u->name_len < name_cap(u)) { u->name[u->name_len++] = ' '; u->name[u->name_len] = 0; } return; }
+    if (b == BTN_R) { name_space(u); return; }
     if (b == BTN_LEFT || b == BTN_RIGHT) {
         int d = b == BTN_LEFT ? -1 : 1;
         if (c < KEY_COUNT) u->key_cursor = c / KEY_COLS * KEY_COLS + (c % KEY_COLS + d + KEY_COLS) % KEY_COLS;
@@ -1797,7 +1804,7 @@ static void name_input(SmzUi *u, UiButton b)
     } else if (b == BTN_A) {
         if (c < KEY_COUNT) { if (u->name_len < name_cap(u)) { u->name[u->name_len++] = KEY_CHARS[c]; u->name[u->name_len] = 0; } }
         else switch (c - KEY_COUNT) {
-        case 0: if (u->name_for == 9) { u->key_set = (u->key_set + 1) % 3; break; } if (u->name_len < name_cap(u)) { u->name[u->name_len++] = ' '; u->name[u->name_len] = 0; } break;
+        case 0: if (u->name_for == 9) { u->key_set = (u->key_set + 1) % 3; break; } name_space(u); break;
         case 1: name_back(u); break;
         case 2: {
             char spec[UI_SPEC_LEN];
@@ -3746,14 +3753,14 @@ void ui_draw(SmzUi *u)
             hit(u, H_KEY, k, x, y, 28, 28);
             text(u, x + 14, y + 8, C_TEXT, 1, ch);
         }
-        const char *const CTRL[KEY_CTRL] = {u->name_for != 9 ? "Space" : u->key_set == 0 ? "ABC" : u->key_set == 1 ? "#$%" : "abc", "Delete", u->name_for == 2 || u->name_for == 4 ? "Join" : u->name_for == 7 ? "Use" : "Save", "Cancel"};
+        const char *const CTRL[KEY_CTRL] = {u->name_for == 8 ? "archipelago" : u->name_for != 9 ? "Space" : u->key_set == 0 ? "ABC" : u->key_set == 1 ? "#$%" : "abc", "Delete", u->name_for == 2 || u->name_for == 4 ? "Join" : u->name_for == 7 ? "Use" : "Save", "Cancel"};
         for (int k = 0; k < KEY_CTRL; k++) {
             int x = 10 + k * 75;
             rect(u, x, 186, 73, 26, KEY_COUNT + k == u->key_cursor ? C_SEL : C_PANEL);
             hit(u, H_KEY, KEY_COUNT + k, x, 186, 73, 26);
             text(u, x + 36, 192, k == 2 ? C_ACCENT : C_TEXT, 1, CTRL[k]);
         }
-        legend(u, "A Type  L Delete  R Space  B Back");
+        legend(u, u->name_for == 8 ? "A Type  L Delete  B Back" : "A Type  L Delete  R Space  B Back");
         break;
     }
     case UI_RULES: {

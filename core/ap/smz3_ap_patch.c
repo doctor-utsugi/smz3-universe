@@ -14,7 +14,7 @@ static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | 
 static int manifest(const uint8_t *z, size_t n, ApBuf *m, char *err, size_t errcap)
 {
     int rc = ap_unzip(z, n, "archipelago.json", m);
-    if (rc == -2) FAIL("This is not an Archipelago patch file");
+    if (rc == -2 || n < 4 || memcmp(z, "PK", 2)) FAIL("This is not an Archipelago patch file");
     if (rc || ap_buf_add(m, "", 1)) FAIL("This patch file is damaged");
     return 0;
 }

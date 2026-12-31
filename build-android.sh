@@ -24,6 +24,7 @@ if ! grep -q 'smz3_\*' "$s9x/libretro/link.T"; then   # link.T decides what the 
     git -C "$s9x" apply "$root/patches/snes9x-libretro-smz3.patch"
     rm -rf "$root/build/android-snes9x"
 fi
+"$root/tools/fetch-mbedtls.sh"   # wss:// for Archipelago rooms
 ndk="${ANDROID_NDK_HOME:-$(ls -d "$sdk"/ndk/* | sort -V | tail -1)}"
 s9x_out="$root/build/android-snes9x"
 "$ndk/ndk-build" -s -C "$s9x/libretro/jni" APP_ABI=arm64-v8a NDK_OUT="$s9x_out/obj" NDK_LIBS_OUT="$s9x_out/libs" -j"$(getconf _NPROCESSORS_ONLN)"

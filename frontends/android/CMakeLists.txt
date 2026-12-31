@@ -63,12 +63,28 @@ add_library(smz3core SHARED
     ../../core/ui/smz3_z3.c
     ../../core/ui/smz3_cave.c
     ../../core/coop/smz3_coop.c ../../core/coop/smz3_coop_pose.c ../../core/coop/smz3_coop_draw.c ../../core/coop/smz3_coop_live.c ../../core/coop/smz3_coop_tunic.c ../../core/coop/smz3_coop_font.c ../../core/coop/smz3_coop_z3map.c ../../core/coop/smz3_coop_sm.c ../../core/coop/smz3_coop_smz3.c ../../core/coop/smz3_coop_smz3map.c
-    ../../core/net/smz3_ws.c
+    ../../core/net/smz3_ws.c ../../core/net/smz3_wss.c
+    jni/smz3_ap_jni.c ../../core/ap/smz3_ap.c ../../core/ap/smz3_ap_run.c ../../core/ap/smz3_ap_patch.c ../../core/ap/smz3_ap_unpack.c ../../core/ap/smz3_ap_z3locs.c
+    ${CMAKE_CURRENT_BINARY_DIR}/ap_data.c
     ${Z3GEN_SRC}
     ${CMAKE_CURRENT_BINARY_DIR}/z3_ips_data.c)
-target_include_directories(smz3core PRIVATE ../../core ../../core/gen ../../core/gen/redux ../../core/smgen ../../core/z3gen ../../core/ui ../../core/common ../../core/coop ../../core/net)
-# the Super Metroid base patch as a C array, made at build time like the PC build does
+target_include_directories(smz3core PRIVATE ../../core ../../core/gen ../../core/gen/redux ../../core/smgen ../../core/z3gen ../../core/ui ../../core/common ../../core/coop ../../core/net ../../core/ap)
 find_program(PYTHON3 python3 REQUIRED)
+# Mbed TLS (tools/fetch-mbedtls.sh) for Archipelago's secure rooms, and its patch and certificate list as C arrays
+set(MBED ${CMAKE_CURRENT_SOURCE_DIR}/../../vendor/mbedtls)
+file(GLOB MBED_SRC CONFIGURE_DEPENDS ${MBED}/library/*.c)
+if(NOT MBED_SRC)
+    message(FATAL_ERROR "vendor/mbedtls is missing: run tools/fetch-mbedtls.sh")
+endif()
+add_library(smz3mbed STATIC ${MBED_SRC})
+target_include_directories(smz3mbed PUBLIC ${MBED}/include)
+target_compile_options(smz3mbed PRIVATE -O2 -w "-ffile-prefix-map=$ENV{HOME}=~")
+target_link_libraries(smz3core PRIVATE smz3mbed)
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ap_data.c
+    COMMAND ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/ap/gen_ap_data_c.py ${CMAKE_CURRENT_SOURCE_DIR}/../../patches/archipelago_smz3.ips ${CMAKE_CURRENT_SOURCE_DIR}/../../assets/cacert.pem ${CMAKE_CURRENT_BINARY_DIR}/ap_data.c
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/ap/gen_ap_data_c.py ${CMAKE_CURRENT_SOURCE_DIR}/../../patches/archipelago_smz3.ips
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../assets/cacert.pem)
+# the Super Metroid base patch as a C array, made at build time like the PC build does
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/sm_ips_data.c
     COMMAND ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/gen_sm_ips_c.py ${CMAKE_CURRENT_SOURCE_DIR}/../../patches/sm_randomizer.ips ${CMAKE_CURRENT_BINARY_DIR}/sm_ips_data.c
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/gen_sm_ips_c.py ${CMAKE_CURRENT_SOURCE_DIR}/../../patches/sm_randomizer.ips

@@ -15,6 +15,7 @@ git -C "$S9X" checkout -q "$S9X_COMMIT"
 # the co-op overlay reads the PPU's colours and depths through smz3_s9x_extra (patches/snes9x-libretro-smz3.patch)
 grep -q smz3_s9x_extra "$S9X/libretro/libretro.cpp" || git -C "$S9X" apply "$ROOT/patches/snes9x-libretro-smz3.patch"
 [ -d "$ROOT/vendor/Lemuroid/lemuroid-app/src/main/assets/smz3/ips" ] || { echo "the IPS patches are expected in vendor/Lemuroid (see build-android.sh)" >&2; exit 1; }
+"$ROOT/tools/fetch-mbedtls.sh"   # wss:// for Archipelago rooms
 if [ "${1:-}" = windows ]; then
     W="$ROOT/build/win"
     mkdir -p "$W"

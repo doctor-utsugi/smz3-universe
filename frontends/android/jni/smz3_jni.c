@@ -2392,6 +2392,53 @@ JNIEXPORT jstring JNICALL NATIVE(coopSettingsJson)(JNIEnv *env, jclass cls)
     return (*env)->NewStringUTF(env, buf);
 }
 
+/* The Archipelago screens; texts of a room come as UTF-8 bytes (smz3_ap_jni.c) */
+JNIEXPORT void JNICALL NATIVE(uiApEnable)(JNIEnv *env, jclass cls, jboolean on) { ui_ap_enable(&g_ui, on, 0); }
+JNIEXPORT void JNICALL NATIVE(uiSetSlotAp)(JNIEnv *env, jclass cls, jint i, jstring where, jint found, jint total, jboolean goal)
+{
+    const char *w = (*env)->GetStringUTFChars(env, where, NULL);
+    ui_set_slot_ap(&g_ui, i, w, found, total, goal);
+    (*env)->ReleaseStringUTFChars(env, where, w);
+}
+JNIEXPORT void JNICALL NATIVE(uiApJoin)(JNIEnv *env, jclass cls, jint slot, jstring who, jstring address, jstring password, jint deathlink)
+{
+    const char *w = (*env)->GetStringUTFChars(env, who, NULL), *a = (*env)->GetStringUTFChars(env, address, NULL), *p = (*env)->GetStringUTFChars(env, password, NULL);
+    ui_ap_join(&g_ui, slot, w, a, p, deathlink);
+    (*env)->ReleaseStringUTFChars(env, who, w);
+    (*env)->ReleaseStringUTFChars(env, address, a);
+    (*env)->ReleaseStringUTFChars(env, password, p);
+}
+JNIEXPORT void JNICALL NATIVE(uiApFail)(JNIEnv *env, jclass cls, jint field, jbyteArray why)
+{
+    char t[160];
+    jsize n = (*env)->GetArrayLength(env, why);
+    if (n > (jsize)sizeof t - 1) n = sizeof t - 1;
+    (*env)->GetByteArrayRegion(env, why, 0, n, (jbyte *)t);
+    t[n] = 0;
+    for (char *c = t; *c; c++) if ((unsigned char)*c >= 0x80) *c = '?';   /* uiDraw makes JNI strings of it */
+    if (field < 0) ui_ap_note(&g_ui, t); else ui_ap_fail(&g_ui, field, t);
+}
+JNIEXPORT void JNICALL NATIVE(uiApLeft)(JNIEnv *env, jclass cls) { ui_ap_left(&g_ui, g_ui.ap.slot); }
+/* Slot, address, password and DeathLink of the join screen */
+JNIEXPORT jobjectArray JNICALL NATIVE(uiApForm)(JNIEnv *env, jclass cls)
+{
+    char slot[12], dl[12];
+    snprintf(slot, sizeof slot, "%d", g_ui.ap.slot);
+    snprintf(dl, sizeof dl, "%d", g_ui.ap.deathlink);
+    const char *v[4] = {slot, g_ui.ap.address, g_ui.ap.password, dl};
+    jobjectArray out = (*env)->NewObjectArray(env, 4, (*env)->FindClass(env, "java/lang/String"), NULL);
+    for (int i = 0; i < 4; i++) (*env)->SetObjectArrayElement(env, out, i, (*env)->NewStringUTF(env, v[i]));
+    return out;
+}
+/* Characters from a real keyboard while a name, an address or a password is written; true when the menu took them */
+JNIEXPORT jboolean JNICALL NATIVE(uiTyped)(JNIEnv *env, jclass cls, jstring text)
+{
+    const char *t = (*env)->GetStringUTFChars(env, text, NULL);
+    int ok = g_ui.screen == UI_NAME && ui_typed(&g_ui, t);
+    (*env)->ReleaseStringUTFChars(env, text, t);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL NATIVE(uiCoopEnable)(JNIEnv *env, jclass cls, jboolean on) { g_ui.race.coop_ok = on; }
 /* A Link sprite's .pv bytes in a co-op tunic colour (a room tunic value), in place: the room's cards. */
 JNIEXPORT void JNICALL NATIVE(tunicPreview)(JNIEnv *env, jclass cls, jstring sprite, jbyteArray pv, jint tunic)

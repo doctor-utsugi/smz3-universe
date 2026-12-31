@@ -216,6 +216,7 @@ static void box(float x, float y, float w, float h, float u)
 void ap_hud(float gx, float gw, int wh, float top, int over)
 {
     if (!g_ap) return;
+    smz_ap_pump(g_ap);   /* with the game paused too */
     float u = wh / 720.0f, px = 20 * u;
     Uint32 now = SDL_GetTicks();
     while (g_toasts && now >= g_toast[0].until) memmove(g_toast, g_toast + 1, sizeof *g_toast * (size_t)--g_toasts);
