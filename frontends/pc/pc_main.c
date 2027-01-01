@@ -3748,8 +3748,8 @@ static int race_build(char *err, size_t cap, int coop)
     else {
         if (!coop) smz_race_mark_settings(j.run.settings, sizeof j.run.settings, ui.race.room.settings);   /* checked above to fit */
         if (!coop && smz_race_apply_start(j.rom, ui.race.room.settings)) { snprintf(err, cap, "the Draft's start does not fit this ROM"); goto done; }
-        static const char *const OLD[] = {"srm", "proof", "discovery", "state", "costate", "room"};
-        for (int i = 0; i < 6; i++) remove(store_path("runs/slot%d.%s", dest, OLD[i]));
+        static const char *const OLD[] = {"coop", "srm", "proof", "discovery", "state", "costate", "room"};   /* the room's code first: cut here, the old room must not take the new run */
+        for (int i = 0; i < 7; i++) remove(store_path("runs/slot%d.%s", dest, OLD[i]));
         rom_file(&j.run, j.run.rom_path, sizeof j.run.rom_path);
         j.run.created = j.run.last_played = (int64_t)time(NULL) * 1000;
         if (store_keep(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) || store_run_save(dest, &j.run)) snprintf(err, cap, "cannot write the run files");

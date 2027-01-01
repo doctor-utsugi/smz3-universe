@@ -2589,10 +2589,10 @@ index 0000000..1f7a621
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 new file mode 100644
-index 0000000..2eb02f8
+index 0000000..9f598b3
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
-@@ -0,0 +1,1521 @@
+@@ -0,0 +1,1522 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Ap
@@ -3478,6 +3478,7 @@ index 0000000..2eb02f8
 +                val (rom, usedSeed, raw) = onlineGame(sm, z3, made)
 +                if (!Smz3Native.coopRom(rom, RunStore.mode == "sm")) error("This co-op run cannot be played")
 +                val settings = JSONObject(raw)
++                RaceClient.coopFile(context).delete()   // first: cut here, the old room must not take the new run
 +                RunStore.delete(context, RaceClient.COOP_SLOT)
 +                RunStore.goalsFile(context, RaceClient.COOP_SLOT).delete()
 +                RaceClient.coopRoomFile(context).delete()

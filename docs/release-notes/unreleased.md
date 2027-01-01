@@ -42,5 +42,7 @@ Changes on main since v0.21.0, for the next release's notes.
 - 3DS and Android: a crash or an empty battery while saving no longer breaks a run, its save or a save state.
 - PC: a run and its saves are on the disk itself before the old ones go, so a power cut no longer empties them. A save
   that fails (a full disk) is now told.
+- PC, browser and Android: closed by force just as a new co-op room's game was made, going back to the room before could
+  open the new room's game.
 - 3DS: the clock kept on HOME, on closing the lid and in the game menu is the exact one, not that of up to ten seconds before.
 - Choosing a sprite in a co-op room or before a race leaves the cursor on its row (it jumped to the top).
