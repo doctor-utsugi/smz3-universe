@@ -24,6 +24,8 @@ Changes on main since v0.21.0, for the next release's notes.
 - With Share progress off, cut bushes and lit torches are no longer shared.
 - After a crash or a forced close the run's clock goes on with the game (PC, browser and Android went back to the time of
   the last normal exit).
+- SMZ3: rupees shared while you are in Super Metroid reach Link's save at once, so a closed game no longer loses them.
+- 3DS: a co-op run or race keeps its place about every two minutes and with the game's own save, so a crash costs little.
 - Android: a partner's bombs, arrows and other things have their colours (they were black), partners go behind what covers
   them, and the tracker's cards show each player's own sprite.
 - A Link to the Past co-op with someone still on v0.21.0 works as before; they do not see the partners' kills, and they
@@ -37,4 +39,5 @@ Changes on main since v0.21.0, for the next release's notes.
 - SMZ3: an item found for the other game shows in the tracker at once, not when that game saves.
 - Android: a new run no longer starts with the world goal counts of the run deleted from its slot.
 - Android with two screens: the keyboard no longer covers the chat's line on the bottom screen (Android 15).
+- 3DS and Android: a crash or an empty battery while saving no longer breaks a run, its save or a save state.
 - Choosing a sprite in a co-op room or before a race leaves the cursor on its row (it jumped to the top).

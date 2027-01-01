@@ -570,6 +570,30 @@ static int new_file(SmzCoop *c, const uint8_t *w)
     return 1;
 }
 
+/* SMZ3 in Super Metroid: the purse is in Link's save (0x360) and in the copy the finds go to (0x3B60), which a death takes
+ * back to the save. Partners' rupees go in both; the player's own count once saved there, or back in Zelda. */
+static void parked_purse(SmzCoop *c)
+{
+    if (c->sram_len < 0x3B62) return;
+    uint8_t *s = c->sram;
+    int saved = get16(s, 0x360), copy = get16(s, 0x3B60);
+    if (saved > 999 || copy > 999) return;
+    if (c->have_rup && c->rupees_shared && saved != c->rup_base && !push(c, SMZ_COOP_RUP, saved - c->rup_base, 0, NULL)) return;
+    if (c->rup_in) {
+        int now = saved + c->rup_in, both = copy + c->rup_in;
+        now = now < 0 ? 0 : now > 999 ? 999 : now;
+        both = both < 0 ? 0 : both > 999 ? 999 : both;
+        int sum = get16(s, 0x4FE) - (now - saved);   /* the save's checksum stays as right as it was */
+        s[0x360] = (uint8_t)now; s[0x361] = (uint8_t)(now >> 8);
+        s[0x3B60] = (uint8_t)both; s[0x3B61] = (uint8_t)(both >> 8);
+        s[0x4FE] = (uint8_t)sum; s[0x4FF] = (uint8_t)(sum >> 8);
+        saved = now;
+        c->rup_in = 0;
+    }
+    c->rup_base = saved;
+    c->have_rup = 1;
+}
+
 /* SMZ3: each game's flags only while it runs (the other one's are parked behind checksums), items through the queue */
 static void smz3_frame(SmzCoop *c, uint8_t *w, size_t wl, const SmzTracker *t)
 {
@@ -588,9 +612,7 @@ static void smz3_frame(SmzCoop *c, uint8_t *w, size_t wl, const SmzTracker *t)
         if (c->settle >= SETTLE_FRAMES) apply(c, w, t);
     } else if (g == SMZ3_GAME_METROID && smz_coop_sm_safe(w)) {
         c->settle = 0;
-        int rup = !c->have_rup && c->sram_len >= 0x3B62 ? get16(c->sram, 0x3B60) : 1000;   /* Link's parked purse: rupees found here count from it */
-        if (rup <= 999) { c->rup_base = rup; c->have_rup = 1; }
-        if (++c->frame % TICK_FRAMES == 0) smz_coop_sm_scan(c, w, t);
+        if (++c->frame % TICK_FRAMES == 0) { smz_coop_sm_scan(c, w, t); parked_purse(c); }
         smz_coop_sm_apply_flags(c, w);
     } else c->settle = 0;
     smz_coop_smz3_queue(c, w, wl, g);

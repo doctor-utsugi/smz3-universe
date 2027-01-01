@@ -1764,10 +1764,10 @@ index 0000000..6bf54b9
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/CloudSync.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/CloudSync.kt
 new file mode 100644
-index 0000000..72342ba
+index 0000000..d74f8d6
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/CloudSync.kt
-@@ -0,0 +1,448 @@
+@@ -0,0 +1,446 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -1844,9 +1844,7 @@ index 0000000..72342ba
 +    private fun put(f: File, data: ByteArray?) {
 +        if (data == null) { f.delete(); return }
 +        f.parentFile?.mkdirs()
-+        val tmp = File(f.path + ".part")
-+        tmp.writeBytes(data)
-+        if (!tmp.renameTo(f)) { f.writeBytes(data); tmp.delete() }
++        f.putBytes(data)
 +    }
 +
 +    private fun gunzip(b: ByteArray): ByteArray = runCatching { GZIPInputStream(b.inputStream()).use { it.readBytes() } }.getOrDefault(b)
@@ -1904,11 +1902,11 @@ index 0000000..72342ba
 +            game,
 +        )
 +        val goals = fields["goals"].orEmpty()
-+        if (goals.isNotEmpty()) RunStore.goalsFile(context, slot, game).writeText(goals) else RunStore.goalsFile(context, slot, game).delete()
-+        for ((name, f) in commonSides()) sides[name]?.let { f.writeText(it) } ?: f.delete()
-+        sides["discovery"]?.let { RunStore.discoveryFile(context, slot, game).writeText(discoveryFromText(it)) } ?: RunStore.discoveryFile(context, slot, game).delete()
-+        sides["marks"]?.let { RunStore.marksFile(context, slot, game).writeText(it) }
-+        sides["mode"]?.let { side("mode").writeText(it) }
++        if (goals.isNotEmpty()) RunStore.goalsFile(context, slot, game).putText(goals) else RunStore.goalsFile(context, slot, game).delete()
++        for ((name, f) in commonSides()) sides[name]?.let { f.putText(it) } ?: f.delete()
++        sides["discovery"]?.let { RunStore.discoveryFile(context, slot, game).putText(discoveryFromText(it)) } ?: RunStore.discoveryFile(context, slot, game).delete()
++        sides["marks"]?.let { RunStore.marksFile(context, slot, game).putText(it) }
++        sides["mode"]?.let { side("mode").putText(it) }
 +    }
 +
 +    /** Smz3Help's JSON as the PC's help file: seed, used, fixed, revealed and the hints given. */
@@ -1937,7 +1935,7 @@ index 0000000..72342ba
 +            line.startsWith("hint=") -> hints.put(line.substring(5))
 +            line.startsWith("revealed=") -> line.substring(9).split(',').mapNotNull { it.toIntOrNull() }.forEach { revealed.put(it) }
 +        }
-+        f.writeText(JSONObject().put("used", used).put("hints", hints).put("revealed", revealed).toString())
++        f.putText(JSONObject().put("used", used).put("hints", hints).put("revealed", revealed).toString())
 +    }
 +
 +    companion object {
@@ -2031,7 +2029,7 @@ index 0000000..72342ba
 +    }
 +
 +    private fun save(context: Context) {
-+        runCatching { configFile(context).writeText("romm=$base\ntoken=$token\ndevice=$device\nuser=$user\n") }
++        runCatching { configFile(context).putText("romm=$base\ntoken=$token\ndevice=$device\nuser=$user\n") }
 +    }
 +
 +    fun signedIn() = token.isNotEmpty()
@@ -2218,7 +2216,7 @@ index 0000000..72342ba
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt
 new file mode 100644
-index 0000000..932a502
+index 0000000..11473cc
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt
 @@ -0,0 +1,217 @@
@@ -2289,7 +2287,7 @@ index 0000000..932a502
 +    private fun save(context: Context, a: DailyAttempt) {
 +        val h = JSONArray(a.hints.map { JSONArray().put(it.first).put(it.second) })
 +        runCatching {
-+            attemptFile(context).writeText(JSONObject().put("window", a.window).put("token", a.token).put("goal", a.goal).put("check", a.check)
++            attemptFile(context).putText(JSONObject().put("window", a.window).put("token", a.token).put("goal", a.goal).put("check", a.check)
 +                .put("startedAt", a.startedAt).put("closesAt", a.closesAt).put("nextHintAt", a.nextHintAt).put("hints", h).put("beganAt", a.beganAt).toString())
 +        }
 +    }
@@ -2392,7 +2390,7 @@ index 0000000..932a502
 +    @Synchronized
 +    fun queueFinish(context: Context, timeMs: Long) {
 +        resultFile(context).delete()
-+        runCatching { finishFile(context).writeText(timeMs.toString()) }
++        runCatching { finishFile(context).putText(timeMs.toString()) }
 +    }
 +
 +    /** What the server answered to the finish, a line for the player; null while nothing came back. */
@@ -2421,7 +2419,7 @@ index 0000000..932a502
 +            j.optBoolean("late") -> "After the window closed: on the late list, no prize"
 +            else -> "Rank ${j.optInt("rank").takeIf { it > 0 } ?: "?"} for now  -  +${j.optInt("tokens")} rupeergies (${j.optInt("balance")})"
 +        }
-+        runCatching { File(dir(context, game), "daily.result").writeText(line) }
++        runCatching { File(dir(context, game), "daily.result").putText(line) }
 +        finishFile(context, game).delete()
 +    }
 +
@@ -2441,7 +2439,7 @@ index 0000000..932a502
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/Leaderboard.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/Leaderboard.kt
 new file mode 100644
-index 0000000..5004db1
+index 0000000..15041e9
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/Leaderboard.kt
 @@ -0,0 +1,49 @@
@@ -2486,7 +2484,7 @@ index 0000000..5004db1
 +        for (e in trimmed) {
 +            json.put(JSONObject().put("name", e.name).put("seed", e.seed).put("timeMs", e.timeMs).put("finishedAt", e.finishedAt).put("default", e.isDefault).put("game", e.game))
 +        }
-+        file(context).writeText(json.toString())
++        file(context).putText(json.toString())
 +    }
 +
 +    fun format(ms: Long): String {
@@ -2591,7 +2589,7 @@ index 0000000..1f7a621
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 new file mode 100644
-index 0000000..9889c75
+index 0000000..2eb02f8
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 @@ -0,0 +1,1521 @@
@@ -3184,7 +3182,7 @@ index 0000000..9889c75
 +        val prefs = com.swordfish.lemuroid.lib.preferences.SharedPreferencesHelper.getLegacySharedPreferences(context)
 +        prefs.edit().putString(context.getString(com.swordfish.lemuroid.R.string.pref_key_shader_filter), json.optString("screenFilter", "sharp")).apply()
 +        RunStore.clearExtras(context, slot)
-+        runCatching { RunStore.routeFile(context, slot).writeText(Smz3Native.routeNewFile()) }
++        runCatching { RunStore.routeFile(context, slot).putText(Smz3Native.routeNewFile()) }
 +        RunStore.save(
 +            context,
 +            Run(
@@ -3495,7 +3493,7 @@ index 0000000..9889c75
 +                        logic = "Vanilla", romPath = romFile.path, seed = usedSeed, settings = raw, mapMode = settings.optString("mapMode", "all"),
 +                    ),
 +                )
-+                RaceClient.coopFile(context).writeText(code)
++                RaceClient.coopFile(context).putText(code)
 +            }.onFailure { android.util.Log.e("NativeMenu", "co-op build failed", it) }
 +            val failed = outcome.exceptionOrNull()
 +            if (failed != null) Smz3Native.uiRaceFail((failed.message ?: "Cannot make the co-op run").take(31)) else then()
@@ -3613,14 +3611,14 @@ index 0000000..9889c75
 +                val kept = Smz3Ap.kept(context, slot)
 +                val was = Smz3Native.apKept(kept)
 +                val room = Smz3Native.apKept(made[3])[0]
-+                if (room.isNotEmpty() && room != was[0]) Smz3Native.apKeptWith(kept, room, was[1], was[2].toInt())?.let { Smz3Ap.keptFile(context, slot).writeBytes(it) }
++                if (room.isNotEmpty() && room != was[0]) Smz3Native.apKeptWith(kept, room, was[1], was[2].toInt())?.let { Smz3Ap.keptFile(context, slot).putBytes(it) }
 +                return@withContext
 +            }
 +            Smz3Native.setMode(mode)
 +            val totals = Smz3Native.summarize(ByteArray(0), ByteArray(0))
 +            RunStore.clearExtras(context, slot)
 +            RunStore.goalsFile(context, slot).delete()
-+            Smz3Ap.keptFile(context, slot).writeBytes(made[3])
++            Smz3Ap.keptFile(context, slot).putBytes(made[3])
 +            val now = System.currentTimeMillis()
 +            RunStore.save(context, Run(slot = slot, name = name, gameId = 0, createdAt = now, lastPlayedAt = now, zeldaTotal = totals[3], metroidTotal = totals[5], logic = "Vanilla", romPath = romFile.path, seed = "AP", settings = settings))
 +            OnlineLadder.markRun(context, slot, false, "original", "")
@@ -3658,7 +3656,7 @@ index 0000000..9889c75
 +    fun apAction(what: Int) {
 +        val form = Smz3Native.uiApForm()
 +        val slot = form[0].toInt()
-+        fun keep() = Smz3Native.apKeptWith(Smz3Ap.kept(context, slot), form[1], form[2], form[3].toInt())?.let { Smz3Ap.keptFile(context, slot).writeBytes(it) }
++        fun keep() = Smz3Native.apKeptWith(Smz3Ap.kept(context, slot), form[1], form[2], form[3].toInt())?.let { Smz3Ap.keptFile(context, slot).putBytes(it) }
 +        when (what) {
 +            AP_DO_OPEN -> askRoms { uris ->
 +                val uri = uris.firstOrNull() ?: return@askRoms
@@ -3678,7 +3676,7 @@ index 0000000..9889c75
 +            pendingWeekly[m].getAndSet(null)?.let { (label, seed) -> Smz3Native.uiSetWeekly(m, label, seed, daysLeftInWeek()); Smz3Native.uiSetPlaying(m, 1, OnlineLadder.playing(game, true)); version++ }
 +            pendingMonthly[m].getAndSet(null)?.let { (label, seed) -> Smz3Native.uiSetMonthly(m, label, seed, daysLeftInMonth()); Smz3Native.uiSetPlaying(m, 0, OnlineLadder.playing(game, false)); version++ }
 +        }
-+        Smz3Native.uiSavedChanged()?.let { runCatching { savedCustoms.writeText(it) } }
++        Smz3Native.uiSavedChanged()?.let { runCatching { savedCustoms.putText(it) } }
 +        Smz3Native.uiMemoryText().let { m ->   // the game and slots picked last, for the next start
 +            val prefs = context.getSharedPreferences("smz3_menu", Context.MODE_PRIVATE)
 +            if (prefs.getString("memory", null) != m) prefs.edit().putString("memory", m).apply()
@@ -4118,7 +4116,7 @@ index 0000000..9889c75
 +private fun Color.toArgb(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
 new file mode 100644
-index 0000000..a503692
+index 0000000..348dfbd
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
 @@ -0,0 +1,418 @@
@@ -4166,7 +4164,7 @@ index 0000000..a503692
 +    private fun installId(context: Context): String {
 +        val f = File(dir(context), "install_id")
 +        return runCatching { f.readText().trim() }.getOrNull()?.takeIf { it.length in 16..40 }
-+            ?: UUID.randomUUID().toString().also { runCatching { f.writeText(it) } }
++            ?: UUID.randomUUID().toString().also { runCatching { f.putText(it) } }
 +    }
 +
 +    fun installIdFor(context: Context) = installId(context)
@@ -4177,7 +4175,7 @@ index 0000000..a503692
 +    fun profileText(context: Context): String? = runCatching { profileFile(context).readText() }.getOrNull()
 +
 +    fun saveProfile(context: Context, text: String) {
-+        runCatching { profileFile(context).writeText(text) }
++        runCatching { profileFile(context).putText(text) }
 +    }
 +
 +    private fun profile(context: Context): Pair<String, String> {
@@ -4248,14 +4246,14 @@ index 0000000..a503692
 +     *  the race preset's table it counts on (Smz3Native.uiRunPreset), "" for Original. */
 +    fun markRun(context: Context, slot: Int, online: Boolean, kind: String, preset: String = "") {
 +        presetFile(context, slot).delete()
-+        if (online && kind == "original" && preset.isNotEmpty()) runCatching { presetFile(context, slot).writeText(preset) }
++        if (online && kind == "original" && preset.isNotEmpty()) runCatching { presetFile(context, slot).putText(preset) }
 +        tokenFile(context, slot).delete()
 +        finishFile(context, slot).delete()
 +        proofFile(context, slot).delete()
 +        synchronized(this) { if (proofSlot == slot && proofGame == RunStore.mode) { proofPending.setLength(0); proofSlot = -1 } }   // another run's checks still go to its file
 +        if (playSlot == slot) playSlot = -1
-+        if (online) runCatching { onlineFile(context, slot).writeText(kind) } else onlineFile(context, slot).delete()
-+        runCatching { modeFile(context, slot).writeText(kind) }
++        if (online) runCatching { onlineFile(context, slot).putText(kind) } else onlineFile(context, slot).delete()
++        runCatching { modeFile(context, slot).putText(kind) }
 +    }
 +
 +    /** Like [slotKind] but online or not: 2 for a monthly seed run, 3 for a weekly run, 0 otherwise. Runs made before the mode was kept fall back to their ladder kind. */
@@ -4287,7 +4285,7 @@ index 0000000..a503692
 +            val text = c.inputStream.bufferedReader().use { it.readText() }
 +            c.disconnect()
 +            JSONObject(text).getString("seed").toInt()
-+            f.writeText(text)
++            f.putText(text)
 +            playingNow["$game:monthly"] = JSONObject(text).optInt("playing")
 +        }
 +        return runCatching {
@@ -4307,7 +4305,7 @@ index 0000000..a503692
 +            val text = c.inputStream.bufferedReader().use { it.readText() }
 +            c.disconnect()
 +            JSONObject(text).getString("seed").toInt()
-+            f.writeText(text)
++            f.putText(text)
 +            playingNow["$game:weekly"] = JSONObject(text).optInt("playing")
 +        }
 +        return runCatching {
@@ -4344,7 +4342,7 @@ index 0000000..a503692
 +        runCatching { presetFile(context, slot).readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { body.put("preset", it) }
 +        val r = call("/api/start", body) ?: return false
 +        val token = r.optString("token").takeIf { it.isNotEmpty() } ?: return false
-+        tokenFile(context, slot).writeText(token)
++        tokenFile(context, slot).putText(token)
 +        if (playSlot == slot) playToken = true
 +        return true
 +    }
@@ -4353,8 +4351,8 @@ index 0000000..a503692
 +    @Synchronized
 +    fun queueFinish(context: Context, slot: Int, timeMs: Long, seed: String) {
 +        resultFile(context, slot).delete()
-+        if (!tokenFile(context, slot).exists()) { if (slotKind(context, slot) != 0) runCatching { resultFile(context, slot).writeText("Not on the ladder: no connection during the run") }; return }
-+        finishFile(context, slot).writeText("$timeMs $seed")
++        if (!tokenFile(context, slot).exists()) { if (slotKind(context, slot) != 0) runCatching { resultFile(context, slot).putText("Not on the ladder: no connection during the run") }; return }
++        finishFile(context, slot).putText("$timeMs $seed")
 +    }
 +
 +    /** What the server answered to the slot's finish, a line for the player; null while nothing came back. */
@@ -4390,7 +4388,7 @@ index 0000000..a503692
 +                    j.optInt("rank") > 0 -> "Rank ${j.optInt("rank")} on the online ladder"
 +                    else -> "Sent to the online ladder"
 +                }
-+                runCatching { resultFile(context, slot, game).writeText(line) }
++                runCatching { resultFile(context, slot, game).putText(line) }
 +                finishFile(context, slot, game).delete()
 +                tokenFile(context, slot, game).delete()
 +                proofFile(context, slot, game).delete()
@@ -4492,7 +4490,7 @@ index 0000000..a503692
 +        val body = JSONObject().put("install", installId(context)).put("run", runId).put("online", online).put("counts", counts).put("player", name)
 +        if (country.length == 2) body.put("country", country)
 +        if (counts.has("runs")) com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Native.countersTime(counters).let { if (it > 0) body.put("timeMs", it) }
-+        synchronized(goalsLock) { runCatching { pendingGoalsDir(context).mkdirs(); File(pendingGoalsDir(context), "$runId.txt").writeText("${System.currentTimeMillis()}\n$body") } }
++        synchronized(goalsLock) { runCatching { pendingGoalsDir(context).mkdirs(); File(pendingGoalsDir(context), "$runId.txt").putText("${System.currentTimeMillis()}\n$body") } }
 +    }
 +
 +    /** Sends the reports kept; a 200 or a refusal (400) takes one away, the others wait for the next try. Call off the main thread. */
@@ -4519,7 +4517,7 @@ index 0000000..a503692
 +        val id = RunStore.load(context, slot, game)?.id?.takeIf { it.isNotEmpty() } ?: return
 +        if (!refused(context, id)) runCatching {
 +            val f = refusedFile(context)
-+            f.writeText(((if (f.exists()) f.readLines().filter { it.isNotEmpty() }.takeLast(40) else emptyList()) + id).joinToString("\n") + "\n")
++            f.putText(((if (f.exists()) f.readLines().filter { it.isNotEmpty() }.takeLast(40) else emptyList()) + id).joinToString("\n") + "\n")
 +        }
 +        val text = runCatching { RunStore.goalsFile(context, slot, game).readText().trim() }.getOrDefault("")
 +        reportGoals(context, id, slotKind(context, slot, game) != 0, text, evenEmpty = true)
@@ -4542,7 +4540,7 @@ index 0000000..a503692
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt
 new file mode 100644
-index 0000000..babf82c
+index 0000000..c9b3e62
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt
 @@ -0,0 +1,285 @@
@@ -4579,7 +4577,7 @@ index 0000000..babf82c
 +    }.getOrNull()
 +    /** Written beside and moved in place, so a crash while writing keeps the last one whole. */
 +    fun writeWhole(f: File, bytes: ByteArray) {
-+        runCatching { val tmp = File(f.path + ".tmp"); tmp.writeBytes(bytes); if (!tmp.renameTo(f)) tmp.delete() }
++        runCatching { f.putBytes(bytes) }
 +    }
 +
 +    private class Req(val what: String, val fields: JSONObject?, val withToken: Boolean, val back: JSONObject? = null)
@@ -4629,8 +4627,8 @@ index 0000000..babf82c
 +    }.getOrNull()
 +
 +    fun keepPaused(context: Context, code: String, resumeAt: Long, state: ByteArray?) {
-+        if (state != null) stateFile(context).writeBytes(state)
-+        File(File(context.filesDir, "runs").apply { mkdirs() }, "race.paused").writeText("${synchronized(lock) { token }}\n$code\n$resumeAt\n")
++        if (state != null) stateFile(context).putBytes(state)
++        File(File(context.filesDir, "runs").apply { mkdirs() }, "race.paused").putText("${synchronized(lock) { token }}\n$code\n$resumeAt\n")
 +    }
 +
 +    fun forgetPaused(context: Context) { File(File(context.filesDir, "runs"), "race.paused").delete(); stateFile(context).delete() }
@@ -4645,7 +4643,7 @@ index 0000000..babf82c
 +    fun live(context: Context): Live? = runCatching { val l = liveFile(context).readLines(); Live(l[0]) }.getOrNull()?.takeIf { it.code.isNotEmpty() }
 +
 +    fun keepLive(context: Context, code: String) {
-+        runCatching { File(File(context.filesDir, "runs").apply { mkdirs() }, "race.live").writeText("$code\n") }
++        runCatching { File(File(context.filesDir, "runs").apply { mkdirs() }, "race.live").putText("$code\n") }
 +    }
 +
 +    /** The autosave, written beside and moved in place so a crash while writing keeps the last one whole. */
@@ -4714,7 +4712,7 @@ index 0000000..babf82c
 +        1
 +    }
 +
-+    private fun saveToken() { runCatching { if (token.isEmpty()) tokenFile?.delete() else tokenFile?.writeText(token) } }
++    private fun saveToken() { runCatching { if (token.isEmpty()) tokenFile?.delete() else tokenFile?.putText(token) } }
 +
 +    private fun answer(kind: Int, text: String) = synchronized(lock) {
 +        if (answers.size >= 16) answers.removeFirst()
@@ -5362,15 +5360,27 @@ index 0000000..91f0bba
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
 new file mode 100644
-index 0000000..17678c8
+index 0000000..2496d76
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,212 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
 +import org.json.JSONObject
 +import java.io.File
++import java.io.FileOutputStream
++
++private val putLock = Any()
++
++/** Written beside and moved in place, so a crash or an empty battery while writing keeps the last one whole. */
++fun File.putBytes(data: ByteArray) = synchronized(putLock) {
++    val tmp = File("$path.tmp")
++    FileOutputStream(tmp).use { it.write(data); it.fd.sync() }
++    if (!tmp.renameTo(this)) { tmp.delete(); throw java.io.IOException("cannot replace $name") }
++}
++
++fun File.putText(text: String) = putBytes(text.toByteArray())
 +
 +/** One saved SMZ3 run. [gameId] points at the ROM in the Lemuroid library; the summary is refreshed while the run is played. */
 +data class Run(
@@ -5437,7 +5447,7 @@ index 0000000..17678c8
 +    /** Slot of the run being played; the tracker (which runs in the game process) writes its progress into it. */
 +    fun setActiveSlot(context: Context, slot: Int?) {
 +        val f = File(File(context.filesDir, "runs").apply { mkdirs() }, "active")
-+        if (slot == null) f.delete() else f.writeText("$slot $mode")
++        if (slot == null) f.delete() else f.putText("$slot $mode")
 +        activeMemo = slot
 +    }
 +
@@ -5515,7 +5525,7 @@ index 0000000..17678c8
 +            .put("logic", run.logic).put("keysanity", run.keysanity)
 +            .put("romPath", run.romPath).put("seed", run.seed).put("settings", run.settings).put("mapMode", run.mapMode).put("completedAt", run.completedAt)
 +            .put("saveMs", run.saveMs).put("saveZelda", run.saveZelda).put("saveMetroid", run.saveMetroid).put("id", id)
-+        file(context, run.slot, game).writeText(json.toString())
++        file(context, run.slot, game).putText(json.toString())
 +    }
 +
 +    fun discoveryFile(context: Context, slot: Int, game: String = mode) = File(runsDir(context, game), "slot$slot.disc.json")
@@ -9087,10 +9097,10 @@ index 0000000..6bf12f4
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Help.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Help.kt
 new file mode 100644
-index 0000000..8d8e48f
+index 0000000..31f5dbd
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Help.kt
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,140 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.content.Context
@@ -9099,6 +9109,7 @@ index 0000000..8d8e48f
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RaceClient
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RunGenerator
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RunStore
++import com.swordfish.lemuroid.app.mobile.feature.runs.putText
 +import org.json.JSONArray
 +import org.json.JSONObject
 +import java.io.File
@@ -9187,7 +9198,7 @@ index 0000000..8d8e48f
 +    private fun persist(context: Context) {
 +        val s = slot ?: return
 +        val json = JSONObject().put("used", info.used).put("hints", JSONArray(info.hints)).put("revealed", JSONArray(info.revealed.toList()))
-+        file(context, s).writeText(json.toString())
++        file(context, s).putText(json.toString())
 +    }
 +
 +    private val textsLock = Any()
@@ -10751,12 +10762,13 @@ index 0000000..81fa5c5
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Marks.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Marks.kt
 new file mode 100644
-index 0000000..494a59b
+index 0000000..50f7cbe
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Marks.kt
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,27 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
++import com.swordfish.lemuroid.app.mobile.feature.runs.putText
 +import org.json.JSONArray
 +import org.json.JSONObject
 +import java.io.File
@@ -10778,7 +10790,7 @@ index 0000000..494a59b
 +    fun save(file: File, marks: List<UserMark>) {
 +        val a = JSONArray()
 +        for (m in marks) a.put(JSONObject().put("id", m.id).put("x", m.x.toDouble()).put("y", m.y.toDouble()).put("game", m.game).put("name", m.name).put("icon", m.icon).put("note", m.note))
-+        file.writeText(a.toString())
++        file.putText(a.toString())
 +    }
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3MenuMusic.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3MenuMusic.kt
@@ -14141,10 +14153,10 @@ index 0000000..f5b88e6
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Route.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Route.kt
 new file mode 100644
-index 0000000..3e112e1
+index 0000000..32472f6
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Route.kt
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,68 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.content.Context
@@ -14153,6 +14165,7 @@ index 0000000..3e112e1
 +import com.swordfish.lemuroid.app.mobile.feature.runs.OnlineLadder
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RaceClient
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RunStore
++import com.swordfish.lemuroid.app.mobile.feature.runs.putText
 +
 +/** One row of the ROUTE tab, as smz_route_lines gives it (core/ui/smz3_route.h). */
 +data class RouteLine(val kind: Int, val step: Int, val left: String, val right: String)
@@ -14195,7 +14208,7 @@ index 0000000..3e112e1
 +    fun reveal(context: Context) {
 +        val s = slot ?: return
 +        if (!on) return
-+        Smz3Native.routeReveal(wram)?.let { runCatching { RunStore.routeFile(context, s).writeText(it) } }
++        Smz3Native.routeReveal(wram)?.let { runCatching { RunStore.routeFile(context, s).putText(it) } }
 +        wram?.let { lines = parse(Smz3Native.routeLines(it)) }
 +    }
 +
@@ -14203,7 +14216,7 @@ index 0000000..3e112e1
 +    fun rooms(context: Context) {
 +        val s = slot ?: return
 +        if (!on) return
-+        Smz3Native.routeRooms()?.let { runCatching { RunStore.routeFile(context, s).writeText(it) } }
++        Smz3Native.routeRooms()?.let { runCatching { RunStore.routeFile(context, s).putText(it) } }
 +        wram?.let { lines = parse(Smz3Native.routeLines(it)) }
 +    }
 +
@@ -14653,10 +14666,10 @@ index 0000000..f2da9c3
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 new file mode 100644
-index 0000000..0dafcd4
+index 0000000..c7be154
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
-@@ -0,0 +1,610 @@
+@@ -0,0 +1,611 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Presentation
@@ -14682,6 +14695,7 @@ index 0000000..0dafcd4
 +import com.swordfish.lemuroid.app.mobile.feature.runs.LeaderboardEntry
 +import com.swordfish.lemuroid.app.mobile.feature.runs.Run
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RunStore
++import com.swordfish.lemuroid.app.mobile.feature.runs.putText
 +import com.swordfish.libretrodroid.GLRetroView
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.Dispatchers
@@ -14799,7 +14813,7 @@ index 0000000..0dafcd4
 +
 +    /** Keeps the world goal counters beside a save state, and puts them back when that state is loaded (repeating a stretch adds nothing). */
 +    fun saveGoalsAt(context: Context, index: Int) {
-+        RunStore.activeSlot(context)?.let { RunStore.goalsStateFile(context, it, index).writeText(Smz3Native.countersText()) }
++        RunStore.activeSlot(context)?.let { RunStore.goalsStateFile(context, it, index).putText(Smz3Native.countersText()) }
 +        requestFlush()   // a save: the run's files go with it
 +    }
 +
@@ -14830,9 +14844,9 @@ index 0000000..0dafcd4
 +    @Synchronized
 +    private fun writePending(context: Context) {
 +        pendingRun?.let { (_, run) -> RunStore.save(context, run); pendingRun = null }
-+        pendingGoals?.let { (slot, text) -> runCatching { RunStore.goalsFile(context, slot).writeText(text) }; pendingGoals = null }
-+        pendingRecent?.let { (f, text) -> runCatching { f.writeText(text) }; pendingRecent = null }
-+        pendingDisc?.let { (f, text) -> runCatching { f.writeText(text) }; pendingDisc = null }
++        pendingGoals?.let { (slot, text) -> runCatching { RunStore.goalsFile(context, slot).putText(text) }; pendingGoals = null }
++        pendingRecent?.let { (f, text) -> runCatching { f.putText(text) }; pendingRecent = null }
++        pendingDisc?.let { (f, text) -> runCatching { f.putText(text) }; pendingDisc = null }
 +        OnlineLadder.flushProof(context)
 +        com.swordfish.lemuroid.app.mobile.feature.runs.DailyChallenge.flushAttempt(context)
 +    }

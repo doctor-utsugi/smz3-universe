@@ -166,7 +166,7 @@ index 591688c..9dc0168 100644
  
      TEX_COUNT,
 diff --git a/source/3dsimpl.cpp b/source/3dsimpl.cpp
-index d4fca8e..2f2c7b0 100644
+index d4fca8e..d977d62 100644
 --- a/source/3dsimpl.cpp
 +++ b/source/3dsimpl.cpp
 @@ -8,6 +8,7 @@
@@ -360,15 +360,19 @@ index d4fca8e..2f2c7b0 100644
      // Ensure that the timer is reset
      //
      //CPU.AccumulatedAutoSaveTimer = 0;
-@@ -1345,6 +1420,7 @@ void S9xAutoSaveSRAM (void)
+@@ -1344,7 +1419,10 @@ void S9xAutoSaveSRAM (void)
+ 	file3dsGetRelatedPath(Memory.ROMFilename, path, sizeof(path), ".srm", "saves");
  
  	if (path[0] != '\0') {
- 		Memory.SaveSRAM (path);
+-		Memory.SaveSRAM (path);
++		char tmp[PATH_MAX + 8];
++		snprintf(tmp, sizeof tmp, "%s.tmp", path);
++		if (Memory.SaveSRAM (tmp)) smz3SwapSave(tmp, path);   // a power cut never leaves half a save
 +		smz3SramSaved(path);
  	}
  
      // instead of starting NDSP, we continue to mix 
-@@ -1583,5 +1659,5 @@ uint32 S9xReadJoypad (int which1_0_to_4)
+@@ -1583,5 +1661,5 @@ uint32 S9xReadJoypad (int which1_0_to_4)
  
      prevConsoleJoyPad = consoleJoyPad;
  
@@ -1442,10 +1446,36 @@ index 661daba..7e8cfa8 100644
  
      if (newScreenColor != oldScreenColor)
 diff --git a/source/Snes9x/snapshot.cpp b/source/Snes9x/snapshot.cpp
-index 76fb448..4769b2e 100644
+index 76fb448..86ba7d9 100644
 --- a/source/Snes9x/snapshot.cpp
 +++ b/source/Snes9x/snapshot.cpp
-@@ -510,6 +510,33 @@ bool8 S9xFreezeGame (const char *filename)
+@@ -31,6 +31,7 @@
+ 
+ #include "3dsimpl.h"
+ #include "3dsra.h"
++#include "smz3run.h"
+ 
+ extern uint8 *SRAM;
+ 
+@@ -492,8 +493,10 @@ bool8 Snapshot (const char *filename)
+ bool8 S9xFreezeGame (const char *filename)
+ {
+     BufferedFileWriter stream;
++    char tmp[PATH_MAX + 8];
++    snprintf (tmp, sizeof tmp, "%s.tmp", filename);
+ 
+-    if (stream.open(filename, "wb"))
++    if (stream.open(tmp, "wb"))
+     {
+         S9xPrepareSoundForSnapshotSave (FALSE);
+         
+@@ -505,11 +508,38 @@ bool8 S9xFreezeGame (const char *filename)
+ 
+         S9xPrepareSoundForSnapshotSave (TRUE);
+         
+-        return (TRUE);
++        return (smz3SwapSave (tmp, filename));
+     }
      return (FALSE);
  }
  
@@ -1567,10 +1597,10 @@ index 3004c87..4e0cc82 100644
          if (!RawFilePointer) return 0;
 diff --git a/source/smz3ap.cpp b/source/smz3ap.cpp
 new file mode 100644
-index 0000000..077e19f
+index 0000000..67a26a0
 --- /dev/null
 +++ b/source/smz3ap.cpp
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,120 @@
 +#include "smz3ap.h"
 +#include <3ds.h>
 +#include <malloc.h>
@@ -1579,6 +1609,7 @@ index 0000000..077e19f
 +#include <string.h>
 +#include <sys/stat.h>
 +#include "smz3run.h"
++#include "smz3_run.h"
 +
 +#define AP_SOC 0x100000   // as the co-op's (smz3coop.cpp)
 +#define NAMES_DIR SMZ_DIR "/apnames"
@@ -1608,15 +1639,7 @@ index 0000000..077e19f
 +
 +bool smzApWrite(const char *path, const char *text, size_t n)
 +{
-+    char tmp[160];
-+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-+    FILE *f = fopen(tmp, "wb");
-+    if (!f) return false;
-+    bool ok = fwrite(text, 1, n, f) == n;
-+    ok = fclose(f) == 0 && ok;
-+    if (!ok) { remove(tmp); return false; }
-+    remove(path);   // rename does not replace a file on the SD card
-+    return rename(tmp, path) == 0;
++    return smz_file_put(path, text, n) == 0;
 +}
 +
 +static int keptSave(void *, const char *text, size_t n)
@@ -2430,10 +2453,10 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..270892c
+index 0000000..2bb8773
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,2091 @@
+@@ -0,0 +1,2090 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
@@ -2529,8 +2552,7 @@ index 0000000..270892c
 +{
 +    mkdir(SMZ_DIR, 0777);
 +    mkdir(ONLINE_DIR, 0777);
-+    FILE *f = fopen(path, "wb");
-+    if (f) { fwrite(text, 1, n, f); fclose(f); }
++    smz_file_put(path, text, n);
 +}
 +
 +static bool exists(const char *path) { struct stat st; return stat(path, &st) == 0; }
@@ -4704,10 +4726,10 @@ index 0000000..bf701f2
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..fc5a5f4
+index 0000000..01e107b
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,8006 @@
+@@ -0,0 +1,8073 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -4950,7 +4972,7 @@ index 0000000..fc5a5f4
 +    pendRunPath[0] = 0;
 +    for (PendText &t : pendTexts) {
 +        if (!t.data) continue;
-+        if (FILE *f = fopen(t.path, "wb")) { fwrite(t.data, 1, t.len, f); fclose(f); }
++        smz_file_put(t.path, t.data, t.len);
 +        free(t.data);
 +        t.data = NULL;
 +    }
@@ -6194,10 +6216,13 @@ index 0000000..fc5a5f4
 +    liveThread = NULL;
 +}
 +
++static void liveDiscard();
++
 +// Left or done: nothing for the menu to bring back.
 +static void liveDrop()
 +{
 +    liveWait();
++    liveDiscard();
 +    pendForget(RACE_LIVE_FILE);
 +    remove(RACE_LIVE_FILE); remove(RACE_LIVE_STATE); remove(RACE_LIVE_STATE ".goals"); remove(RACE_LIVE_TMP);
 +    rg.liveOn = false;
@@ -6496,8 +6521,24 @@ index 0000000..fc5a5f4
 +    return -1;
 +}
 +
++// What a power cut left half swapped, once, before anything is read.
++static void swapSweep()
++{
++    static bool done;
++    if (done) return;
++    done = true;
++    smz_swap_sweep(SMZ_DIR); smz_swap_sweep(RUN_DIR); smz_swap_sweep(SMZ_DIR "/online"); smz_swap_sweep(SMZ_DIR "/online/goals");
++    smz_swap_sweep(SMZ_DIR "/saves"); smz_swap_sweep(SMZ_DIR "/savestates");
++    for (int m = 1; m < SMZ_MODE_COUNT; m++) {
++        char d[96];
++        snprintf(d, sizeof d, RUN_DIR "/%s", smz_mode_id(m)); smz_swap_sweep(d);
++        snprintf(d, sizeof d, SMZ_DIR "/online/%s", smz_mode_id(m)); smz_swap_sweep(d);
++    }
++}
++
 +static bool runMenu(char *romPathOut, size_t cap)
 +{
++    swapSweep();
 +    static SmzUi ui;
 +    static char linkNames[UI_MAX_SPRITES][32], samusNames[UI_MAX_SPRITES][32];
 +    int left = smz3IsRun() ? gPlaySlot : -1;   // the run just left keeps the cursor
@@ -10097,8 +10138,7 @@ index 0000000..fc5a5f4
 +    smzRaceToken(tok, sizeof tok);
 +    int n = snprintf(text, sizeof text, "%s\n%s\n%lld\n", tok, rg.room.code, (long long)(rg.room.resume_at - rg.room.offset));
 +    mkdir(RUN_DIR, 0777);
-+    FILE *f = fopen(RACE_PAUSED_FILE, "wb");
-+    if (f) { fwrite(text, 1, (size_t)n, f); fclose(f); }
++    smz_file_put(RACE_PAUSED_FILE, text, (size_t)n);
 +}
 +
 +// The run in the co-op slot has been loaded: the room's game goes on if the menu started it.
@@ -10131,7 +10171,7 @@ index 0000000..fc5a5f4
 +    char m[256];
 +    if (!cg.roomKept && smzCoopRoomJson(m, sizeof m)) {   // once, 100 bytes: the console may be switched off before the game stands still
 +        cg.roomKept = true;
-+        if (FILE *f = fopen(coopPath("room"), "wb")) { fputs(m, f); fclose(f); }
++        smz_file_put(coopPath("room"), m, strlen(m));
 +    }
 +    const char *icon = NULL;
 +    if (smzCoopNotice(m, sizeof m, &icon)) { raceNews(m); if (icon) snprintf(newsIcon, sizeof newsIcon, "item/%.32s", icon); }
@@ -10208,11 +10248,10 @@ index 0000000..fc5a5f4
 +{
 +    static char ans[32768];
 +    SmzRace *r = &rg.room;
-+    if (rg.loadPending && rg.rejoin) {   // the race the app closed in: its last state (a cut write left the new one whole in tmp)
++    if (rg.loadPending && rg.rejoin) {   // the race the app closed in: its last state
 +        rg.loadPending = false;
-+        const char *path = access(RACE_LIVE_STATE, F_OK) == 0 ? RACE_LIVE_STATE : RACE_LIVE_TMP;
 +        snd3dsDrainMixing();
-+        if (access(path, F_OK) == 0) impl3dsLoadState(path);   // none: the game goes on from its own save
++        if (access(RACE_LIVE_STATE, F_OK) == 0) impl3dsLoadState(RACE_LIVE_STATE);   // none: the game goes on from its own save
 +        snd3dsResumeMixing();
 +        rg.quiet = 5;   // what the state had was told before the crash
 +    }
@@ -10297,37 +10336,86 @@ index 0000000..fc5a5f4
 +}
 +
 +// The running race's state, for coming back to the race after the app closed (and a co-op run's, where it goes on): frozen to memory between two frames, as the
-+// rewind does, and written to the SD card by a thread. Only while the game stands still (game menu, HOME, sleep, closing):
-+// a write in play holds the emulation on the 3DS's SD card.
++// rewind does, and written to the SD card by a thread while the game stands still (game menu, HOME, sleep, closing) or at a
++// black screen: a write in play holds the emulation on the 3DS's SD card.
 +static struct { u8 *buf; size_t n; char goals[640], path[96], room[256]; int gn; } liveJob;   // room: a co-op run's .room, "" for a race
 +static void liveWrite(void *)
 +{
 +    char other[104];
 +    if (liveJob.room[0] && snprintf(other, sizeof other, "%.*s.room", (int)(strlen(liveJob.path) - 8), liveJob.path) > 0)
-+        if (FILE *f = fopen(other, "wb")) { fputs(liveJob.room, f); fclose(f); }
++        smz_file_put(other, liveJob.room, strlen(liveJob.room));
 +    snprintf(other, sizeof other, "%s.goals", liveJob.path);
-+    if (liveJob.gn >= 0) if (FILE *f = fopen(other, "wb")) { fwrite(liveJob.goals, 1, (size_t)liveJob.gn, f); fclose(f); }
++    if (liveJob.gn >= 0) smz_file_put(other, liveJob.goals, (size_t)liveJob.gn);
 +    FILE *f = fopen(RACE_LIVE_TMP, "wb");
 +    bool ok = f && fwrite(liveJob.buf, 1, liveJob.n, f) == liveJob.n;
 +    if (f) ok = fclose(f) == 0 && ok;
-+    if (ok) { remove(liveJob.path); rename(RACE_LIVE_TMP, liveJob.path); }   // the SD card's rename does not replace a file
++    if (ok) smz_swap_in(RACE_LIVE_TMP, liveJob.path);
 +    free(liveJob.buf);
 +    liveJob.buf = NULL;
 +}
 +
-+static void raceLiveSave()
++static u64 liveAt;      // when the last state was taken
++static bool liveTaken;  // one is in memory, for the next black screen
++
++static void liveDiscard()
++{
++    if (!liveTaken) return;
++    liveTaken = false;
++    free(liveJob.buf);
++    liveJob.buf = NULL;
++}
++
++static bool liveTake()
 +{
 +    bool coop = cg.on && !cg.loadPending && smzCoopStateOk();
-+    if (!coop && (!rg.on || !rg.liveOn || rg.card || rg.loadPending || raceFrozen() || raceWaiting() || holdBuf)) return;
++    if (!coop && (!rg.on || !rg.liveOn || rg.card || rg.loadPending || raceFrozen() || raceWaiting() || holdBuf)) return false;
 +    liveWait();
++    liveDiscard();   // one no black screen came for
 +    snprintf(liveJob.path, sizeof liveJob.path, "%s", coop ? coopPath("costate") : RACE_LIVE_STATE);
 +    if (!coop || !smzCoopRoomJson(liveJob.room, sizeof liveJob.room)) liveJob.room[0] = 0;
-+    if (!(liveJob.buf = (u8 *)malloc(RW_BUF_CAP))) return;
++    if (!(liveJob.buf = (u8 *)malloc(RW_BUF_CAP))) return false;
 +    LightLock_Lock(&snd3DS.snesAccessLock);
 +    liveJob.n = S9xFreezeToMemory(liveJob.buf, RW_BUF_CAP);
 +    LightLock_Unlock(&snd3DS.snesAccessLock);
 +    liveJob.gn = smz_counters_text(&goalc, liveJob.goals, sizeof liveJob.goals);
-+    if (!liveJob.n || !(liveThread = threadCreate(liveWrite, NULL, 32 * 1024, 0x38, -2, false))) { free(liveJob.buf); liveJob.buf = NULL; }
++    if (!liveJob.n) { free(liveJob.buf); liveJob.buf = NULL; return false; }
++    liveAt = osGetTime();
++    return liveTaken = true;
++}
++
++static void livePut()
++{
++    if (!liveTaken) return;
++    liveTaken = false;
++    if (!(liveThread = threadCreate(liveWrite, NULL, 32 * 1024, 0x38, -2, false))) { free(liveJob.buf); liveJob.buf = NULL; }
++}
++
++// A moment no co-op state can be taken at (the game's own pause map, say) keeps the one taken last.
++static void raceLiveSave()
++{
++    if (!liveTake() && !cg.on && !rg.liveOn) liveDiscard();
++    livePut();
++}
++
++// In play: a state every two minutes, and with the game's own save (an older one would undo it), so a crash or an empty battery costs little.
++#define LIVE_EVERY_MS 120000
++static bool liveSoon;
++static void liveInPlay(bool black)
++{
++    if (!cg.on && !rg.on) { liveSoon = false; return; }
++    u64 now = osGetTime();
++    if (now < liveAt || (cg.on ? cg.loadPending : rg.loadPending)) liveAt = now;   // a clock moved back, or a state still to load
++    if (black && liveTaken) { livePut(); runFlush(); }
++    else if (!black && !gTight && (now - liveAt > LIVE_EVERY_MS || (liveSoon && now - liveAt > 2000))) { if (liveTake()) liveSoon = false; }
++}
++
++bool smz3SwapSave(const char *tmp, const char *path)
++{
++    struct stat now, was;
++    bool whole = stat(tmp, &now) == 0 && now.st_size > 0 && (stat(path, &was) || now.st_size + 1024 >= was.st_size);
++    if (whole && smz_swap_in(tmp, path) == 0) return true;
++    remove(tmp);
++    return false;
 +}
 +
 +void smz3RunFlush(void) { runFlush(); raceLiveSave(); liveWait(); }   // HOME or sleep: on the card before the app may be closed
@@ -11717,7 +11805,7 @@ index 0000000..fc5a5f4
 +                static char ptxt[SMZ_PROOF_MAX * 24];
 +                size_t pl = smz_proof_format(&proof, ptxt, sizeof ptxt);
 +                if (bg) { pendText(smzOnlineProofPath(curSlot), ptxt, pl); proofDirty = 0; }
-+                else if (FILE *pf = fopen(smzOnlineProofPath(curSlot), "wb")) { fwrite(ptxt, 1, pl, pf); fclose(pf); proofDirty = 0; }
++                else if (smz_file_put(smzOnlineProofPath(curSlot), ptxt, pl) == 0) proofDirty = 0;
 +            }
 +            if (daily && trk.game == 3 && !queued && !dailyDoneMs) {   // the goal: the real time since the game's start goes to the server
 +                queued = 1;
@@ -11736,7 +11824,7 @@ index 0000000..fc5a5f4
 +            static char dtext[8192];
 +            int n = smz_disc_save(&disc, dtext, sizeof dtext);
 +            if (n > 0 && bg) { pendText(discPath, dtext, n); disc.dirty = 0; }
-+            else if (FILE *df = n > 0 ? fopen(discPath, "wb") : NULL) { fwrite(dtext, 1, n, df); fclose(df); disc.dirty = 0; }
++            else if (n > 0 && smz_file_put(discPath, dtext, (size_t)n) == 0) disc.dirty = 0;
 +        }
 +    }
 +    if (daily) {
@@ -11839,8 +11927,7 @@ index 0000000..fc5a5f4
 +    char gp[PATH_MAX], t[640];
 +    snprintf(gp, sizeof gp, "%s.goals", path);
 +    int n = smz_counters_text(&goalc, t, sizeof t);
-+    FILE *f = n >= 0 ? fopen(gp, "wb") : NULL;   // loading the state puts the counters back to this point
-+    if (f) { fwrite(t, 1, (size_t)n, f); fclose(f); }
++    if (n >= 0) smz_file_put(gp, t, (size_t)n);   // loading the state puts the counters back to this point
 +    size_t l = strlen(path);
 +    int q = l > 6 && !strcmp(path + l - 4, ".frz") && path[l - 6] == '.' ? path[l - 5] - '0' : 0;
 +    if (l > 9 && !strcmp(path + l - 9, ".auto.frz")) smz3SyncOwn(gPlaySlot, SMZ_SYNC_RESUME, path);
@@ -11992,8 +12079,10 @@ index 0000000..fc5a5f4
 +    if (tick || curSlot != gPlaySlot) { trackerUpdate(); debugTouches(); dirty = true; }
 +    // the game saved (its SRAM changed): to the SD card at its next black screen, where the hold is not seen
 +    static bool savePend;
-+    if (tick && trk.save_changed) savePend = true;
-+    if (savePend && (PPU.ForcedBlanking || PPU.Brightness == 0)) { savePend = false; if (CPU.SRAMModified) S9xAutoSaveSRAM(); runFlush(); }
++    if (tick && trk.save_changed) savePend = liveSoon = true;
++    bool black = PPU.ForcedBlanking || PPU.Brightness == 0;
++    if (savePend && black) { savePend = false; if (CPU.SRAMModified) S9xAutoSaveSRAM(); runFlush(); }
++    else liveInPlay(black);
 +    static unsigned frames;
 +    if (++frames % 6 == 0 && curSlot >= 0 && curSlot == gPlaySlot && !goalsPending && !rwOpen && !pvOpen) {   // ~100 ms: an enemy's death is short
 +        smz_counters_tick(&goalc, trk.started ? (int)trk.game : 0, Memory.RAM, 0x20000, Memory.SRAM, 0x20000, (int)(trk.zelda_cleared + trk.metroid_cleared));
@@ -12716,10 +12805,10 @@ index 0000000..fc5a5f4
 +}
 diff --git a/source/smz3run.h b/source/smz3run.h
 new file mode 100644
-index 0000000..4f444bc
+index 0000000..39314e5
 --- /dev/null
 +++ b/source/smz3run.h
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,90 @@
 +#ifndef SMZ3RUN_H
 +#define SMZ3RUN_H
 +
@@ -12780,6 +12869,8 @@ index 0000000..4f444bc
 +// The app is closing: the run being played keeps its world goal counters.
 +void smz3RunClosing(void);
 +// Writes the run's files kept in memory during play (HOME, sleep): the SD card is not written while the game runs.
++// A save or a state written whole as tmp takes path's place, unless the SD card was full and it came out short.
++bool smz3SwapSave(const char *tmp, const char *path);
 +void smz3RunFlush(void);
 +
 +// True while a generated run is loaded.
@@ -12810,10 +12901,10 @@ index 0000000..4f444bc
 +#endif
 diff --git a/source/smz3sync.cpp b/source/smz3sync.cpp
 new file mode 100644
-index 0000000..e556529
+index 0000000..19a4389
 --- /dev/null
 +++ b/source/smz3sync.cpp
-@@ -0,0 +1,837 @@
+@@ -0,0 +1,834 @@
 +// Cloud sync on the 3DS: frontends/pc/pc_sync.c over libcurl, with this emulator's paths and states.
 +#include "smz3sync.h"
 +#include "smz3online.h"
@@ -12947,13 +13038,10 @@ index 0000000..e556529
 +
 +static int writeFile(const char *path, const void *data, size_t len)
 +{
-+    char dir[256];
++    char dir[320];
 +    snprintf(dir, sizeof dir, "%s", path);
 +    for (char *p = strchr(dir + 6, '/'); p; p = strchr(p + 1, '/')) { *p = 0; mkdir(dir, 0777); *p = '/'; }
-+    FILE *f = fopen(path, "wb");
-+    if (!f) return -1;
-+    bool ok = fwrite(data, 1, len, f) == len;
-+    return fclose(f) == 0 && ok ? 0 : -1;
++    return smz_file_put(path, data, len);
 +}
 +
 +static char modeLetter(int mode) { return mode == SMZ_MODE_Z3 ? 'z' : mode == SMZ_MODE_SM ? 'm' : 's'; }

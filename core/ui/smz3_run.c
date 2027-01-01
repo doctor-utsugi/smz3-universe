@@ -1,3 +1,8 @@
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__3DS__)
+#include <dirent.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,14 +32,69 @@ int smz_settings_mode(const char *json)
     return smz_mode_of(id);
 }
 
+int smz_swap_in(const char *tmp, const char *path)
+{
+#if defined(_WIN32)
+    return MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ? 0 : -1;
+#elif defined(__3DS__)
+    char whole[1040];
+    if (snprintf(whole, sizeof whole, "%s.new", path) >= (int)sizeof whole) return -1;
+    remove(whole);
+    if (rename(tmp, whole)) return -1;
+    remove(path);
+    return rename(whole, path) ? -1 : 0;
+#else
+    return rename(tmp, path) ? -1 : 0;
+#endif
+}
+
+void smz_swap_sweep(const char *dir)
+{
+#if defined(__3DS__)
+    DIR *d = opendir(dir);
+    if (!d) return;
+    char left[8][600];   /* renamed after the listing; a cut leaves one, seldom two */
+    int n = 0;
+    for (struct dirent *e; n < 8 && (e = readdir(d));) {
+        size_t l = strlen(e->d_name);
+        if (l > 4 && !strcmp(e->d_name + l - 4, ".new") && snprintf(left[n], sizeof left[n], "%s/%s", dir, e->d_name) < (int)sizeof left[n]) n++;
+    }
+    closedir(d);
+    for (int i = 0; i < n; i++) {
+        char path[600];
+        snprintf(path, sizeof path, "%.*s", (int)strlen(left[i]) - 4, left[i]);
+        FILE *f = fopen(path, "rb");
+        if (f) { fclose(f); remove(path); }   /* the new one is whole: the old one was about to go */
+        rename(left[i], path);
+    }
+#else
+    (void)dir;
+#endif
+}
+
+int smz_file_put(const char *path, const void *data, size_t n)
+{
+    char tmp[1040];
+    if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return -1;
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return -1;
+    int ok = fwrite(data, 1, n, f) == n;
+    if (fclose(f) || !ok) { remove(tmp); return -1; }
+    return smz_swap_in(tmp, path);
+}
+
 int smz_run_save(const char *path, const SmzRun *r)
 {
-    FILE *f = fopen(path, "w");
+    char tmp[1040];
+    if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return -1;
+    FILE *f = fopen(tmp, "w");
     if (!f) return -1;
     fprintf(f, "SMZRUN1\nid=%s\nmode=%s\nname=%s\nseed=%s\nrom=%s\ncreated=%lld\nplayed=%lld\nplay_ms=%lld\ngame=%d\nzc=%d\nzt=%d\nmc=%d\nmt=%d\nbm=%d\ncm=%d\nsms=%lld\nsz=%d\nsm=%d\ngoals=%s\nsettings=%s\n",
             r->id, smz_mode_id(r->mode), r->name, r->seed, r->rom_path, (long long)r->created, (long long)r->last_played, (long long)r->play_ms, r->game,
             r->zelda_cleared, r->zelda_total, r->metroid_cleared, r->metroid_total, r->boss_mask, r->crystal_mask, (long long)r->save_ms, r->save_zelda, r->save_metroid, r->goals, r->settings);
-    return fclose(f) ? -1 : 0;
+    int bad = ferror(f);
+    if (fclose(f) || bad) { remove(tmp); return -1; }
+    return smz_swap_in(tmp, path);
 }
 
 static void copy(char *dst, size_t cap, const char *v) { snprintf(dst, cap, "%s", v); }

@@ -2,6 +2,7 @@
 #ifndef SMZ3_RUN_H
 #define SMZ3_RUN_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* Which randomizer made a run. SMZ3 is the default everywhere: a run file, settings JSON or server call without a game
@@ -26,6 +27,12 @@ typedef struct {
     char goals[640];             /* the world goal counters (smz_counters_text) */
 } SmzRun;
 
+/* A file written whole as tmp takes path's place: a power cut leaves the old one or the new one. 0 when done. The 3DS's SD
+ * card does not rename over a file, so there smz_swap_sweep, when the app starts, finishes what a cut left in a folder. */
+int smz_swap_in(const char *tmp, const char *path);
+void smz_swap_sweep(const char *dir);
+/* The two together: data written beside path, then in its place. */
+int smz_file_put(const char *path, const void *data, size_t n);
 /* 0 on success, -1 when the file is missing or unreadable. */
 int smz_run_save(const char *path, const SmzRun *r);
 int smz_run_load(const char *path, SmzRun *r);
