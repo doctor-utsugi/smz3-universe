@@ -686,6 +686,7 @@ void ui_race_update(SmzUi *u, const char *json, int64_t local_now)
     if (u->screen != UI_RACE_ROOM && u->screen != UI_RACE_READY) u->race.ask_leave = u->race.ask_start = 0;
     if (r->state != RACE_OPEN) u->race.ask_start = 0;
     if (u->screen == UI_RACE_ROOM && !u->race.coop && r->n != was_n && u->race.cursor == was_n) u->race.cursor = r->n;   /* Start race stays picked, not the newcomer */
+    if (u->screen == UI_SPRITES) return;   /* picking a look: the cursor goes back to its row */
     int rows = race_rows(u);
     if (u->race.cursor >= rows) u->race.cursor = rows ? rows - 1 : 0;
     if (race_hidden(u, u->race.cursor)) u->race.cursor++;

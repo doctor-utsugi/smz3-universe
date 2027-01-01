@@ -3273,17 +3273,18 @@ static void play(int slot, int game_save_only)
         }
         if ((now - last_save) * 1000 / freq >= 5000) {   /* in memory only: the files are written below, with the game still */
             last_save = now;
+            snapshot_run(&run, &trk, finished);
+            smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
             if (coop_run) {   /* on the disk at the start and every few turns: a closed tab or a power cut gives no time to write */
                 costate_keep();
                 if (g_costate_new && costate_turn++ % COSTATE_TURNS == 0) {
                     costate_write();
+                    store_run_save(slot + 1, &run);   /* the clock goes with the state */
 #ifdef __EMSCRIPTEN__
                     web_store_save();
 #endif
                 }
             }
-            snapshot_run(&run, &trk, finished);
-            smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
             if (SDL_GetTicks() >= next_goals) { next_goals = SDL_GetTicks() + 300000; if (!ap_run) goals_report(slot + 1, &run, slot_kind); }
             if (SDL_GetTicks() >= next_ping && (slot_kind == 2 || slot_kind == 3)) {   /* no token yet: asked again soon, not in 4 minutes */
                 next_ping = SDL_GetTicks() + (g_ping_ok ? 240000 : 15000);

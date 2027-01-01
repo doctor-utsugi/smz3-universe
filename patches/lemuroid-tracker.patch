@@ -7002,10 +7002,10 @@ index 0000000..6f340b0
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3CoopOverlay.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3CoopOverlay.kt
 new file mode 100644
-index 0000000..21c3f0f
+index 0000000..3860416
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3CoopOverlay.kt
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,204 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Activity
@@ -7112,6 +7112,7 @@ index 0000000..21c3f0f
 +                if (write) {
 +                    kept?.let { RaceClient.writeWhole(RaceClient.coopStateFile(activity), it) }
 +                    Smz3Native.coopRoomJson().takeIf { it.isNotEmpty() }?.let { RaceClient.writeWhole(RaceClient.coopRoomFile(activity), it.toByteArray()) }
++                    Smz3Tracker.requestFlush()   // the run's clock goes with the state
 +                }
 +            }
 +            busy = false

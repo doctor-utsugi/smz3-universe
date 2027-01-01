@@ -2251,6 +2251,8 @@ JNIEXPORT void JNICALL NATIVE(coopPollDone)(JNIEnv *env, jclass cls, jstring ans
         const char *o = strstr(a, "\"rupees\":\"");   /* the room's options: rupees shared or each player's own */
         if (o) g_co.rupees_shared = !strncmp(o + 10, "shared", 6);
         smz_coop_take_json(&g_co, a);
+        g_ui.game_mode = g_co.sm ? SMZ_MODE_SM : SMZ_MODE_SMZ3;   /* the game's own process: coopRows finds the looks in this room */
+        smz_race_read(&g_ui.race.room, a, 0);
     }
     g_co_sent = 0;
     pthread_mutex_unlock(&g_co_lock);

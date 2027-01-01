@@ -153,7 +153,8 @@ Designed first on a canvas in the app's own look, then drawn by `core/ui`, so PC
 ## What was tested
 
 With Archipelago 0.6.8's own generator and server, in simulators, emulators, a headless browser and a Mac, and in a room
-of archipelago.gg with the patches its page gives. Nothing ran on a real 3DS, phone or Windows PC yet.
+of archipelago.gg with the patches its page gives. An AYN Thor is the one real console it ran on:
+no real 3DS, phone or Windows PC yet.
 
 | Where | Done |
 |---|---|
@@ -162,6 +163,7 @@ of archipelago.gg with the patches its page gives. Nothing ran on a real 3DS, ph
 | PC | All of U1, N1 and S1, save states, two windows, a file dragged from another program, the AP tab with a gamepad, the three games one after another; the Windows build under Wine |
 | Mac | Apple silicon: the three games in archipelago.gg, with items from another player. Intel: it builds |
 | Android | Emulator: the three games, wrong file and password, damaged file, server down, offline, secure address, delete, two screens, copy and paste in the chat |
+| AYN Thor | The real console, in archipelago.gg: the three games, the file picker, items received, a chest opened by playing sent to another player, the AP tab by touch and the chat with its keyboard. Co-op against a PC in the three games |
 | 3DS | Azahar: the same, and the touch keyboard, also in the chat of a race and of the daily |
 | Browser | The three games from a page over https; a room without encryption is refused with its reason |
 | The rest | Co-op's 122 checks; races, a refused run, co-op room and draft on staging; the daily in the three games |

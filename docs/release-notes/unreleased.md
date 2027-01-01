@@ -29,3 +29,7 @@ Changes on main since v0.21.0, for the next release's notes.
 - A boss's health is each player's own: it falls for everyone in the room when one player beats it.
 - A Link to the Past co-op with someone still on v0.21.0 works as before; they do not see the partners' kills, and
   they can't join Super Metroid or SMZ3 rooms until they update.
+- Android co-op: the tracker's cards show each player's own sprite (everyone had the original Link, in Super Metroid too).
+- Co-op: after a crash or a forced close the run's clock goes on with the game (PC, browser and Android went back to the
+  time of the last normal exit).
+- Choosing a sprite in a co-op room or before a race leaves the cursor on its row (it jumped to the top).
