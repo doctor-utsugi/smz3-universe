@@ -3721,7 +3721,9 @@ static int race_build(char *err, size_t cap, int coop)
         size_t kn;
         char *kept = (char *)store_read(store_path("runs/slot%d.coop", COOP_SLOT), &kn);
         SmzRun was;
-        int same = kept && kn == strlen(ui.race.room.code) && !memcmp(kept, ui.race.room.code, kn) && !store_run_load(COOP_SLOT, &was) && access(was.rom_path, F_OK) == 0;
+        int same = kept && kn == strlen(ui.race.room.code) && !memcmp(kept, ui.race.room.code, kn) && !store_run_load(COOP_SLOT, &was);
+        struct stat st;
+        same = same && stat(was.rom_path, &st) == 0 && (size_t)st.st_size == smz_mode_rom_size(was.mode);   /* a broken one is made again */
         free(kept);
         if (same) return 0;
     }
@@ -4188,7 +4190,7 @@ static void window_main(int start_slot)
         }
         if (ui_saved_dirty(&ui)) {
             char text[8192];
-            if (ui_saved_text(&ui, text, sizeof text) > 0) store_write(store_path("saved.txt"), text, strlen(text));
+            if (ui_saved_text(&ui, text, sizeof text) > 0) store_keep(store_path("saved.txt"), text, strlen(text));
         }
         {   /* the co-op room's tunic follows the setting, changed here or in the room */
             static int tunic_was = -1;

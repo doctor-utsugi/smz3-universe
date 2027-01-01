@@ -4726,10 +4726,10 @@ index 0000000..bf701f2
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..970f153
+index 0000000..d891bd8
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,8091 @@
+@@ -0,0 +1,8080 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -5879,8 +5879,7 @@ index 0000000..970f153
 +            smz3SyncNewId(r.id);
 +            r.zelda_total = smRun ? 0 : 216; r.metroid_total = z3Run ? 0 : 100;
 +            size_t romSize = smz_mode_rom_size(r.mode);
-+            FILE *f = fopen(r.rom_path, "wb");
-+            if (f) { ok = fwrite(job.rom, 1, romSize, f) == romSize; fclose(f); }
++            ok = smz_file_put(r.rom_path, job.rom, romSize) == 0;
 +            if (ok) {
 +                // the helps of the run: "mode count used given" and then the hints that may be asked for (none for Super Metroid)
 +                int mode = smRun || z3Run ? 2 : u->value[UIO_HELP], count = u->value[UIO_HELPS];
@@ -5934,7 +5933,7 @@ index 0000000..970f153
 +    else if (rom && len == SMZ_Z3_ROM_SIZE && z3_rom_shortcut_hooks(rom) == 0) { z3_rom_update_checksum(rom); added = true; }
 +    if (rom && len == SMZ_HOST_ROM_SIZE && redux_z3_flute_cancel_fix(rom, len, 0) == 0) { smz_rom_checksum(rom); added = true; }   // the Agahnim 2 softlock
 +    else if (rom && len == SMZ_Z3_ROM_SIZE && redux_z3_flute_cancel_fix(rom, len, 1) == 0) { z3_rom_update_checksum(rom); added = true; }
-+    if (added) if (FILE *f = fopen(romPath, "r+b")) { fwrite(rom, 1, len, f); fclose(f); }
++    if (added) smz_file_put(romPath, rom, len);
 +    free(rom);
 +}
 +
@@ -6045,8 +6044,7 @@ index 0000000..970f153
 +    static char buf[UI_MAX_SAVED * (UI_SPEC_LEN + 40)];
 +    if (!ui_saved_dirty(u) || ui_saved_text(u, buf, sizeof buf) < 0) return;
 +    mkdir(SMZ_DIR, 0777);
-+    FILE *f = fopen(SAVED_FILE, "wb");
-+    if (f) { fwrite(buf, 1, strlen(buf), f); fclose(f); }
++    smz_file_put(SAVED_FILE, buf, strlen(buf));
 +}
 +
 +// Builds the race's game in its slot from the room's settings with the Link and Samus picked; the skins go into the ROM.
@@ -6099,11 +6097,7 @@ index 0000000..970f153
 +        ok = z3_rom_coop_hooks(rom) == 0;
 +        if (ok) z3_rom_update_checksum(rom);
 +    }
-+    if (ok) {
-+        FILE *f = fopen(r->rom_path, "r+b");
-+        ok = f && fwrite(rom, 1, len, f) == len;
-+        if (f) fclose(f);
-+    }
++    if (ok) ok = smz_file_put(r->rom_path, rom, len) == 0;
 +    free(rom);
 +    return ok;
 +}
@@ -6117,7 +6111,8 @@ index 0000000..970f153
 +    snprintf(runPath, sizeof runPath, "%s/slot%d.run", runDir(), SMZ_COOP_SLOT);
 +    if (FILE *f = fopen(codePath, "rb")) { size_t n = fread(kept, 1, sizeof kept - 1, f); kept[n] = 0; fclose(f); }
 +    SmzRun r;
-+    if (kept[0] && !strcmp(kept, u->race.room.code) && runLoad(runPath, &r) == 0 && access(r.rom_path, F_OK) == 0) {
++    struct stat st;
++    if (kept[0] && !strcmp(kept, u->race.room.code) && runLoad(runPath, &r) == 0 && stat(r.rom_path, &st) == 0 && (size_t)st.st_size == smz_mode_rom_size(r.mode)) {
 +        if (r.mode == SMZ_MODE_Z3 || coopHooks(&r, u)) return true;   // Super Metroid and SMZ3: the names of who is in now
 +        snprintf(message, cap, "This co-op run cannot be played");
 +        return false;
@@ -6144,7 +6139,7 @@ index 0000000..970f153
 +        remove(old);
 +        remove(coopPath("room")); remove(coopPath("costate")); remove(coopPath("costate.goals"));
 +        if (!coopHooks(&r, u)) { ok = false; snprintf(message, cap, "This co-op run cannot be played"); }
-+        else if (FILE *f = fopen(codePath, "wb")) { fputs(u->race.room.code, f); fclose(f); }
++        else smz_file_put(codePath, u->race.room.code, strlen(u->race.room.code));
 +    } else if (ok) { ok = false; snprintf(message, cap, "Cannot read the co-op game"); }
 +    return ok;
 +}
@@ -6450,9 +6445,7 @@ index 0000000..970f153
 +            smz_run_rom_name(j.run.settings, j.run.seed, rom, sizeof rom);
 +            if (found) snprintf(j.run.rom_path, sizeof j.run.rom_path, "%s", old.rom_path);   // the same patch again: its ROM comes back, its saves stay
 +            else { deleteRun(slot); snprintf(j.run.rom_path, sizeof j.run.rom_path, "%s/%s", runDir(), rom); }
-+            FILE *f = fopen(j.run.rom_path, "wb");
-+            bool ok = f && fwrite(j.rom, 1, j.len, f) == j.len;
-+            if (f) fclose(f);
++            bool ok = smz_file_put(j.run.rom_path, j.rom, j.len) == 0;
 +            if (ok && !found) {
 +                j.run.created = j.run.last_played = (int64_t)time(NULL) * 1000;
 +                if (!j.run.id[0]) smz3SyncNewId(j.run.id);
@@ -7533,8 +7526,7 @@ index 0000000..970f153
 +    char path[320];
 +    routeFilePath(path, sizeof path);
 +    int n = smz_route_save(&route, t, sizeof t);
-+    FILE *f = n > 0 ? fopen(path, "wb") : NULL;
-+    if (f) { fwrite(t, 1, (size_t)n, f); fclose(f); }
++    if (n > 0) smz_file_put(path, t, (size_t)n);
 +}
 +
 +// ---- view state
@@ -7968,11 +7960,11 @@ index 0000000..970f153
 +static void scSave()
 +{
 +    mkdir(SMZ_DIR, 0777);
-+    if (FILE *f = fopen(SC_FILE, "w")) {
-+        for (int i = 0; i < SC_SLOTS; i++) fprintf(f, "%d\n", scSlots[i]);
-+        for (int i = 0; i < 2; i++) fprintf(f, "%d\n", scShown[i]);
-+        fclose(f);
-+    }
++    char t[(SC_SLOTS + 2) * 12];
++    int n = 0;
++    for (int i = 0; i < SC_SLOTS; i++) n += sprintf(t + n, "%d\n", scSlots[i]);
++    for (int i = 0; i < 2; i++) n += sprintf(t + n, "%d\n", scShown[i]);
++    smz_file_put(SC_FILE, t, n);
 +}
 +
 +static bool scOwned(int id) { return smz_shortcut_owned(id, Memory.RAM, 0x20000, Memory.SRAM, 0x20000) != 0; }
@@ -8152,11 +8144,10 @@ index 0000000..970f153
 +static void inSave()
 +{
 +    mkdir(SMZ_DIR, 0777);
-+    if (FILE *f = fopen(IN_FILE, "w")) {
-+        fprintf(f, "%d %d\n", inBar, inConfirm);
-+        for (int i = 0; i < BTN_COUNT; i++) fprintf(f, "%d\n", inBtn[i]);
-+        fclose(f);
-+    }
++    char t[(BTN_COUNT + 2) * 12];
++    int n = sprintf(t, "%d %d\n", inBar, inConfirm);
++    for (int i = 0; i < BTN_COUNT; i++) n += sprintf(t + n, "%d\n", inBtn[i]);
++    smz_file_put(IN_FILE, t, n);
 +}
 +
 +static const char *actionName(int a, char *s, size_t cap)
@@ -12341,12 +12332,10 @@ index 0000000..970f153
 +    int index = given;
 +    given++;
 +    if (mode == 1) used++;
-+    f = fopen(path, "wb");
-+    if (f) {
-+        fprintf(f, "%d %d %d %d\n", mode, count, used, given);
-+        for (int i = 0; i < SMZ_HOST_HELP_COUNT; i++) fprintf(f, "%s\n", hints[i]);
-+        fclose(f);
-+    }
++    static char t[SMZ_HOST_HELP_COUNT * (SMZ_HOST_HELP_TEXT + 1) + 64];
++    int n = sprintf(t, "%d %d %d %d\n", mode, count, used, given);
++    for (int i = 0; i < SMZ_HOST_HELP_COUNT; i++) n += sprintf(t + n, "%s\n", hints[i]);
++    smz_file_put(path, t, n);
 +    if (mode == 1) snprintf(out, cap, "%s (helps left: %d of %d)", hints[index], count - used, count);
 +    else snprintf(out, cap, "%s", hints[index]);
 +}

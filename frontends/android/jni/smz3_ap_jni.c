@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "smz3_ap_run.h"
+#include "smz3_run.h"
 
 #define NATIVE(name) Java_com_swordfish_lemuroid_app_shared_game_viewmodel_Smz3Native_##name
 
@@ -52,13 +53,7 @@ static char *file_read(const char *path)
 
 static int file_write(const char *path, const char *t, size_t n)
 {
-    char tmp[540];
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
-    if (!f) return -1;
-    int bad = fwrite(t, 1, n, f) != n;
-    bad |= fclose(f) != 0;
-    return bad || rename(tmp, path) ? -1 : 0;
+    return smz_file_put(path, t, n);
 }
 
 static int kept_save(void *u, const char *t, size_t n) { (void)u; return file_write(g_path, t, n); }

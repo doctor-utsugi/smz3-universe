@@ -45,5 +45,8 @@ Changes on main since v0.21.0, for the next release's notes.
 - PC, browser and Android: closed by force just as a new co-op room's game was made, going back to the room before could
   open the new room's game.
 - Android: a crash or an empty battery while a run is being made no longer leaves it with a broken game file.
+- Android: the backup made before a reinstall, and the move of saves to the SMZ3 folder, start again if they are cut short.
+- 3DS: a crash or an empty battery no longer leaves a broken game file, route, help count or button setup.
+- A co-op run whose game file is broken is made again from its room, in the three apps.
 - 3DS: the clock kept on HOME, on closing the lid and in the game menu is the exact one, not that of up to ten seconds before.
 - Choosing a sprite in a co-op room or before a race leaves the cursor on its row (it jumped to the top).
