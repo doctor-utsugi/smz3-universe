@@ -1581,10 +1581,10 @@ index b4a1df8..3811237 100644
      SYSTEMS(MainRoute.SYSTEMS, R.string.title_systems, Icons.Filled.VideogameAsset, Icons.Outlined.VideogameAsset),
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt
 new file mode 100644
-index 0000000..375ed9e
+index 0000000..d5fff62
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,89 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -1619,12 +1619,16 @@ index 0000000..375ed9e
 +        }
 +    }.getOrDefault(true)
 +
++    private fun hasRuns(context: Context) =
++        File(context.filesDir, "runs").walkTopDown().any { it.isFile && it.name.startsWith("slot") && it.name.endsWith(".json") }
++
 +    /** Copies the app's own files that an uninstall would lose; false when the shared folder can't be written. */
 +    fun save(context: Context): Boolean = runCatching {
 +        val to = dir(context)
 +        to.mkdirs()
 +        if (!to.canWrite()) return@runCatching false
 +        val done = File(to, "saved.txt")
++        if (!hasRuns(context) && done.exists()) return@runCatching true   // one still to take back: not mixed with an empty app
 +        done.delete()   // back last: a backup cut short is never taken for a whole one
 +        for (name in KEEP) {
 +            val f = File(context.filesDir, name)
@@ -1643,14 +1647,13 @@ index 0000000..375ed9e
 +            val state = if (checked.exists()) checked.readText() else "0"
 +            val tries = state.toIntOrNull() ?: return
 +            val from = dir(context)
-+            val runs = File(context.filesDir, "runs")
-+            if (runs.walkTopDown().any { it.isFile && it.name.startsWith("slot") && it.name.endsWith(".json") }) {
++            if (hasRuns(context)) {
 +                part.deleteRecursively()
 +                checked.putText("")
 +                return
 +            }
 +            // none, or the folder cannot be read yet (a new install has no permission for it): looked for again at the next start
-+            if (tries >= 3 || !File(from, "saved.txt").exists()) return
++            if (tries >= 3 || runCatching { File(from, "saved.txt").readText() }.isFailure) return
 +            checked.putText("${tries + 1}")
 +            part.deleteRecursively()
 +            for (name in KEEP) {

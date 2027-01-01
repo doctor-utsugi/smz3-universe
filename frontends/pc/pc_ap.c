@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #define RGB(r, g, b) ((SDL_Color){r, g, b, 255})
@@ -48,7 +49,8 @@ static void session_open(int slot, int mode, const uint8_t *rom, size_t len)
     char *kept = kept_read(slot);
     ApOpen o = {mode, rom, len, kept, kept_save, names_read, names_write, NULL};
     snprintf(g_path, sizeof g_path, "%s", kept_path(slot));
-    g_ap = smz_ap_open(&o);
+    struct stat st;
+    g_ap = kept || stat(g_path, &st) ? smz_ap_open(&o) : NULL;   /* there but unreadable: an empty session would be written over it */
     g_slot = slot; g_mode = mode;
     free(kept);
 }

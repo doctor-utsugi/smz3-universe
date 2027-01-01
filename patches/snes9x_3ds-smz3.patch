@@ -1683,10 +1683,10 @@ index 3004c87..44b2d58 100644
          }
 diff --git a/source/smz3ap.cpp b/source/smz3ap.cpp
 new file mode 100644
-index 0000000..67a26a0
+index 0000000..a19bd6d
 --- /dev/null
 +++ b/source/smz3ap.cpp
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,122 @@
 +#include "smz3ap.h"
 +#include <3ds.h>
 +#include <malloc.h>
@@ -1718,7 +1718,8 @@ index 0000000..67a26a0
 +    long n = ftell(f);
 +    rewind(f);
 +    char *t = n >= 0 ? (char *)malloc((size_t)n + 1) : NULL;
-+    if (t) t[fread(t, 1, (size_t)n, f)] = 0;
++    if (t && fread(t, 1, (size_t)n, f) != (size_t)n) { free(t); t = NULL; }
++    if (t) t[n] = 0;
 +    fclose(f);
 +    return t;
 +}
@@ -1785,8 +1786,9 @@ index 0000000..67a26a0
 +    if (!soc) soc = (u32 *)memalign(0x1000, AP_SOC);
 +    socOwn = soc && R_SUCCEEDED(socInit(soc, AP_SOC));
 +    char *text = smzApRead(keptPath);
++    struct stat st;
 +    ApOpen o = {mode, rom, len, text, keptSave, namesRead, namesWrite, NULL};
-+    ap = smz_ap_open(&o);
++    ap = text || stat(keptPath, &st) ? smz_ap_open(&o) : NULL;   // there but unreadable: an empty session would be written over it
 +    free(text);
 +    if (ap) apSlot = slot; else smzApEnd();
 +    return ap != NULL;
@@ -4816,10 +4818,10 @@ index 0000000..bf701f2
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..e9ddb82
+index 0000000..18d2227
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,8088 @@
+@@ -0,0 +1,8089 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -5060,11 +5062,10 @@ index 0000000..e9ddb82
 +{
 +    smzApFlush();
 +    dailyFlush();
-+    if (pendRunPath[0]) smz_run_save(pendRunPath, &pendRun);
++    if (pendRunPath[0]) smz_run_save(pendRunPath, &pendRun);   // in play the next turn writes it anew
 +    pendRunPath[0] = 0;
 +    for (PendText &t : pendTexts) {
-+        if (!t.data) continue;
-+        smz_file_put(t.path, t.data, t.len);
++        if (!t.data || smz_file_put(t.path, t.data, t.len)) continue;   // one that could not be written waits for the next time
 +        free(t.data);
 +        t.data = NULL;
 +    }
@@ -6064,7 +6065,9 @@ index 0000000..e9ddb82
 +    remove(other);
 +    remove(apPath(slot));
 +    snprintf(other, sizeof other, "%s/slot%d.discovery", runDir(), slot);
++    pendForget(other);
 +    remove(other);
++    pendForget(smzOnlineProofPath(slot));
 +    remove(path);
 +}
 +
@@ -11910,7 +11913,7 @@ index 0000000..e9ddb82
 +                static char ptxt[SMZ_PROOF_MAX * 24];
 +                size_t pl = smz_proof_format(&proof, ptxt, sizeof ptxt);
 +                if (bg) { pendText(smzOnlineProofPath(curSlot), ptxt, pl); proofDirty = 0; }
-+                else if (smz_file_put(smzOnlineProofPath(curSlot), ptxt, pl) == 0) proofDirty = 0;
++                else if (smz_file_put(smzOnlineProofPath(curSlot), ptxt, pl) == 0) { pendForget(smzOnlineProofPath(curSlot)); proofDirty = 0; }
 +            }
 +            if (daily && trk.game == 3 && !queued && !dailyDoneMs) {   // the goal: the real time since the game's start goes to the server
 +                queued = 1;
@@ -11929,7 +11932,7 @@ index 0000000..e9ddb82
 +            static char dtext[8192];
 +            int n = smz_disc_save(&disc, dtext, sizeof dtext);
 +            if (n > 0 && bg) { pendText(discPath, dtext, n); disc.dirty = 0; }
-+            else if (n > 0 && smz_file_put(discPath, dtext, (size_t)n) == 0) disc.dirty = 0;
++            else if (n > 0 && smz_file_put(discPath, dtext, (size_t)n) == 0) { pendForget(discPath); disc.dirty = 0; }
 +        }
 +    }
 +    if (daily) {

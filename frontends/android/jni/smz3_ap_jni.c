@@ -46,7 +46,8 @@ static char *file_read(const char *path)
     long n = ftell(f);
     rewind(f);
     char *t = n >= 0 ? malloc((size_t)n + 1) : NULL;
-    if (t) t[fread(t, 1, (size_t)n, f)] = 0;
+    if (t && fread(t, 1, (size_t)n, f) != (size_t)n) { free(t); t = NULL; }
+    if (t) t[n] = 0;
     fclose(f);
     return t;
 }
@@ -172,7 +173,8 @@ JNIEXPORT jboolean JNICALL NATIVE(apOpen)(JNIEnv *env, jclass cls, jint mode, jb
     (*env)->ReleaseStringUTFChars(env, names, d);
     char *text = file_read(g_path);
     ApOpen o = {mode, r, n, text, kept_save, names_read, names_write, NULL};
-    SmzAp *a = r ? smz_ap_open(&o) : NULL;
+    struct stat st;
+    SmzAp *a = r && (text || stat(g_path, &st)) ? smz_ap_open(&o) : NULL;   /* there but unreadable: an empty session would be written over it */
     free(r); free(text);
     pthread_mutex_lock(&g_lock);
     g_ap = a; g_mode = mode;
