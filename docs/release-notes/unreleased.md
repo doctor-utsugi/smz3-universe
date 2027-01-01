@@ -46,6 +46,8 @@ Changes on main since v0.21.0, for the next release's notes.
   open the new room's game.
 - Android: a crash or an empty battery while a run is being made no longer leaves it with a broken game file.
 - Android: the backup made before a reinstall, and the move of saves to the SMZ3 folder, start again if they are cut short.
+- Android: after a reinstall the backup is also taken back when the app gets its storage permission later, or ran out of
+  space the first time, as long as no run was made meanwhile.
 - 3DS: a crash or an empty battery no longer leaves a broken game file, route, help count or button setup.
 - A co-op run whose game file is broken is made again from its room, in the three apps.
 - PC, browser and 3DS: a run's file cut short is refused as an empty one is, not opened with what it lacks at zero.

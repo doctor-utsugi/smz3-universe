@@ -1581,10 +1581,10 @@ index b4a1df8..3811237 100644
      SYSTEMS(MainRoute.SYSTEMS, R.string.title_systems, Icons.Filled.VideogameAsset, Icons.Outlined.VideogameAsset),
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt
 new file mode 100644
-index 0000000..3c12c1e
+index 0000000..375ed9e
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,86 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -1634,27 +1634,41 @@ index 0000000..3c12c1e
 +        true
 +    }.getOrDefault(false)
 +
-+    /** On the first start of an install that has no runs, takes back a backup made by [save]. */
++    /** On the first start of an install that has no runs, takes back a backup made by [save]. It is copied aside first and
++     * the runs go in last, in one move: cut short or out of space, the next start tries again, three times in all. */
 +    fun restoreIfEmpty(context: Context) {
++        val checked = File(context.filesDir, "backup_checked")   // "" once there is nothing left to do, else the tries made
++        val part = File(context.filesDir, "restore")
 +        runCatching {
-+            val checked = File(context.filesDir, "backup_checked")
-+            val state = if (checked.exists()) checked.readText() else null
-+            val tries = state?.removePrefix("restoring ")?.toIntOrNull() ?: 0   // closed halfway: again from the start, three times in all
-+            val again = tries in 1..2
-+            if (state != null && !again) return
++            val state = if (checked.exists()) checked.readText() else "0"
++            val tries = state.toIntOrNull() ?: return
 +            val from = dir(context)
 +            val runs = File(context.filesDir, "runs")
-+            if (!File(from, "saved.txt").exists() || !again && runs.walkTopDown().any { it.isFile && it.name.startsWith("slot") && it.name.endsWith(".json") }) {
++            if (runs.walkTopDown().any { it.isFile && it.name.startsWith("slot") && it.name.endsWith(".json") }) {
++                part.deleteRecursively()
 +                checked.putText("")
 +                return
 +            }
-+            checked.putText("restoring ${tries + 1}")
++            // none, or the folder cannot be read yet (a new install has no permission for it): looked for again at the next start
++            if (tries >= 3 || !File(from, "saved.txt").exists()) return
++            checked.putText("${tries + 1}")
++            part.deleteRecursively()
 +            for (name in KEEP) {
 +                val f = File(from, name)
-+                if (f.exists()) f.copyRecursively(File(context.filesDir, name), overwrite = true)
++                if (f.exists()) f.copyRecursively(File(part, name), overwrite = true)
++            }
++            for (name in KEEP.filter { it != "runs" } + "runs") {
++                val f = File(part, name)
++                if (!f.exists()) continue
++                val to = File(context.filesDir, name)
++                to.deleteRecursively()
++                check(f.renameTo(to)) { "cannot place $name" }
 +            }
 +            checked.putText("")
-+        }.onFailure { runCatching { File(context.filesDir, "backup_checked").putText("") } }   // not at every start, over newer runs
++        }.onFailure {
++            android.util.Log.e("AppBackup", "restore failed", it)
++            part.deleteRecursively()
++        }
 +    }
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppUpdate.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppUpdate.kt
@@ -4842,10 +4856,10 @@ index 0000000..c9b3e62
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
 new file mode 100644
-index 0000000..87e35d3
+index 0000000..d83a1af
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
-@@ -0,0 +1,394 @@
+@@ -0,0 +1,395 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -5106,7 +5120,8 @@ index 0000000..87e35d3
 +    /** A picture cut from the ROMs; a broken one goes, with the icons' mark, and is cut again at the next start. */
 +    fun madePicture(context: Context, file: File): ByteArray {
 +        val b = file.readBytes()
-+        if (b.size > 2 && b.size == 2 + (b[0].toInt() and 255) * (b[1].toInt() and 255) * 4) return b
++        val px = if (b.size > 2) (b[0].toInt() and 255) * (b[1].toInt() and 255) else 0
++        if (px > 0 && b.size >= 2 + px * 4) return b
 +        file.delete()
 +        File(File(context.filesDir, "goals"), "$GOAL_ICONS_MARK.pv").delete()
 +        error("broken picture ${file.name}")

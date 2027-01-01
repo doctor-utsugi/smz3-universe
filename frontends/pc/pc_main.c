@@ -566,7 +566,7 @@ static int keep_rom(const uint8_t *data, size_t n, int kind, char sm[512], char 
     size_t len;
     smz_rom_classify(data, n, &start, &len);
     const char *path = store_path(kind == SMZ_ROM_SM ? "base/supermetroid.sfc" : "base/alttp.sfc");
-    if (store_write(path, start, len)) return -1;
+    if (store_keep(path, start, len)) return -1;
     snprintf(kind == SMZ_ROM_SM ? sm : z3, 512, "%s", path);
     return 0;
 }
