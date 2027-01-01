@@ -44,5 +44,6 @@ Changes on main since v0.21.0, for the next release's notes.
   that fails (a full disk) is now told.
 - PC, browser and Android: closed by force just as a new co-op room's game was made, going back to the room before could
   open the new room's game.
+- Android: a crash or an empty battery while a run is being made no longer leaves it with a broken game file.
 - 3DS: the clock kept on HOME, on closing the lid and in the game menu is the exact one, not that of up to ten seconds before.
 - Choosing a sprite in a co-op room or before a race leaves the cursor on its row (it jumped to the top).

@@ -2589,7 +2589,7 @@ index 0000000..1f7a621
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 new file mode 100644
-index 0000000..9f598b3
+index 0000000..690ae4d
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 @@ -0,0 +1,1522 @@
@@ -3176,7 +3176,7 @@ index 0000000..9f598b3
 +        val seed = json.optString("seed")
 +        val name = Smz3Native.uiRunLabel().ifBlank { "Run ${slot + 1}" }
 +        val romFile = RunStore.newRomFile(context, seed, settings)
-+        romFile.writeBytes(rom)
++        romFile.putBytes(rom)
 +        Smz3Native.setMode(SMZ_MODE_SM)
 +        val totals = Smz3Native.summarize(ByteArray(0), ByteArray(0))
 +        val prefs = com.swordfish.lemuroid.lib.preferences.SharedPreferencesHelper.getLegacySharedPreferences(context)
@@ -3210,7 +3210,7 @@ index 0000000..9f598b3
 +        val seed = json.optString("seed")
 +        val name = Smz3Native.uiRunLabel().ifBlank { "Run ${slot + 1}" }
 +        val romFile = RunStore.newRomFile(context, seed, settings)
-+        romFile.writeBytes(rom)
++        romFile.putBytes(rom)
 +        Smz3Native.setMode(SMZ_MODE_Z3)
 +        val totals = Smz3Native.summarize(ByteArray(0), ByteArray(0))
 +        val prefs = com.swordfish.lemuroid.lib.preferences.SharedPreferencesHelper.getLegacySharedPreferences(context)
@@ -3257,7 +3257,7 @@ index 0000000..9f598b3
 +                val (rom, usedSeed) = RunGenerator.generate(context, sm, z3, settings, rdc(0, "linkSprite"), rdc(1, "samusSprite"))
 +                val name = Smz3Native.uiRunLabel().ifBlank { "Run ${slot + 1}" }
 +                val romFile = RunStore.newRomFile(context, usedSeed, rawSettings)
-+                romFile.writeBytes(rom)
++                romFile.putBytes(rom)
 +                Smz3Native.setMode(0)
 +                val totals = Smz3Native.summarize(ByteArray(0), ByteArray(0))
 +                val filters = listOf("sharp", "smooth", "crt", "lcd")
@@ -3361,7 +3361,7 @@ index 0000000..9f598b3
 +                val settings = JSONObject(raw)
 +                RunStore.delete(context, DailyChallenge.SLOT)
 +                val romFile = RunStore.newRomFile(context, usedSeed, raw)
-+                romFile.writeBytes(rom)
++                romFile.putBytes(rom)
 +                val totals = Smz3Native.summarize(ByteArray(0), ByteArray(0))
 +                RunStore.save(
 +                    context,
@@ -3439,7 +3439,7 @@ index 0000000..9f598b3
 +                RaceClient.forgetLive(context)
 +                RunStore.goalsFile(context, RaceClient.SLOT).delete()   // a Draft's kills and rupees count from zero
 +                val romFile = RunStore.newRomFile(context, usedSeed, raw)
-+                romFile.writeBytes(rom)
++                romFile.putBytes(rom)
 +                val totals = Smz3Native.summarize(ByteArray(0), ByteArray(0))
 +                RunStore.save(
 +                    context,
@@ -3484,7 +3484,7 @@ index 0000000..9f598b3
 +                RaceClient.coopRoomFile(context).delete()
 +                RaceClient.coopStateFile(context).delete()
 +                val romFile = RunStore.newRomFile(context, usedSeed, raw)
-+                romFile.writeBytes(rom)
++                romFile.putBytes(rom)
 +                val totals = Smz3Native.summarize(ByteArray(0), ByteArray(0))
 +                RunStore.save(
 +                    context,
@@ -3607,7 +3607,7 @@ index 0000000..9f598b3
 +        val slot = again?.slot ?: runs.indexOf(null).takeIf { it >= 0 } ?: error("No free slot: delete a run first")
 +        withContext(Dispatchers.IO) {
 +            val romFile = again?.let { RunStore.romFile(context, slot) } ?: RunStore.newRomFile(context, "AP", settings)
-+            romFile.writeBytes(made[0])
++            romFile.putBytes(made[0])
 +            if (again != null) {   // its ROM comes back, its saves stay; the room may have another address by now
 +                val kept = Smz3Ap.kept(context, slot)
 +                val was = Smz3Native.apKept(kept)
@@ -4832,7 +4832,7 @@ index 0000000..c9b3e62
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
 new file mode 100644
-index 0000000..9ac7b26
+index 0000000..93385fa
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
 @@ -0,0 +1,386 @@
@@ -5145,7 +5145,7 @@ index 0000000..9ac7b26
 +                wrong = if (found.first == "sm") "Super Metroid must be the (JU) dump" else "ALttP must be the Japanese v1.0 dump"
 +                return
 +            }
-+            File(baseDir(context), if (found.first == "sm") "sm.bin" else "z3.bin").writeBytes(found.second)
++            File(baseDir(context), if (found.first == "sm") "sm.bin" else "z3.bin").putBytes(found.second)
 +            if (found.first == "sm") gotSm = true else gotZ3 = true
 +        }
 +        for (uri in uris) runCatching {
@@ -5211,7 +5211,7 @@ index 0000000..9ac7b26
 +        if (!com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Ap.isRun(run)) {   // an Archipelago ROM stays as it was made
 +            run?.let { Smz3Music.prepare(file, it.settings, it.seed) }
 +            // a run made before the item shortcuts gets their ROM hooks too
-+            runCatching { com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Native.addShortcutHooks(file.readBytes())?.let { file.writeBytes(it) } }
++            runCatching { com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Native.addShortcutHooks(file.readBytes())?.let { file.putBytes(it) } }
 +        }
 +        val uri = Uri.fromFile(file).toString()
 +        val dao = db.gameDao()
