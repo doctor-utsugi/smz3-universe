@@ -2454,6 +2454,7 @@ static void menu_button(UiButton b);
 static void toggle_fullscreen(void);
 static int g_menu_quit;   /* Quit picked in the options */
 static int g_quit_ask;    /* Quit picked in the menu, waiting for A (quit) or B (stay) */
+#define SAVE_LOST "Could not save the run: is the disk full?"
 static char g_err_box[200];   /* a run that could not be made: shown until A or B */
 static int g_race_to_runs;    /* a race left through "Save and go to the run list": the run list, not the start menu */
 
@@ -3291,6 +3292,10 @@ static void play(int slot, int game_save_only)
                 detach(playing_thread, (void *)(intptr_t)(slot + 1));
             }
         }
+        if (store_lost()) {   /* all of it again the next time the game stands still */
+            note(SAVE_LOST);
+            sram_dirty = proof_dirty = disc.dirty = 1;
+        }
         if (hold && !was_hold) g_flush = 1;   /* a menu, the options, the rewind or a card: the game stands still */
         was_hold = hold;
         if (g_flush) {
@@ -4021,6 +4026,7 @@ static void window_main(int start_slot)
         }
         race_answers();
         if (sync_poll(&ui)) refill_slots();
+        if (!g_err_box[0] && store_lost()) snprintf(g_err_box, sizeof g_err_box, SAVE_LOST);
         {   /* a patch given on the command line, once the logo is gone; then the join screen's connection */
             int go;
             if (g_open_patch && ui.screen != UI_LOGO && !welcome_active()) { note(accept_rom(g_open_patch)); g_open_patch = NULL; }
@@ -4535,6 +4541,8 @@ int main(int argc, char **argv)
     update_cleanup();
     window_main(start);
     sync_quit();
+    store_settle();
+    if (store_lost()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SMZ3 Universe", SAVE_LOST, win);
     SDL_Quit();
     if (g_restart) update_restart(argv);
     return 0;

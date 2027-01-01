@@ -252,6 +252,7 @@ int update_install(const char *json, char *err, size_t cap)
 
 void update_restart(char **argv)
 {
+    store_settle();
     char self[PATH_MAX];
 #ifdef _WIN32
     STARTUPINFOA si = {sizeof si};

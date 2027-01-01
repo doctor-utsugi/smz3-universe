@@ -145,7 +145,10 @@ S4's sharing, now switched on, with two additions:
   same place with its clock at the last state kept: every 30 s on PC (seen in the three games), 10 s in the browser (SMZ3,
   Chrome killed), a minute on Android (Super Metroid), two minutes and the next black screen on 3DS (SMZ3, Azahar).
   On PC a thread writes it through to the disk, and only then does the new file take the old one's place, for a power
-  cut. What the partners were told since comes back from the room. Each player has their own clock: the room holds none.
+  cut (`store_later` and `store_keep`, pc_store.c: one thread, in order; the app ends after the last one, and a write
+  that fails is told to the player and done again). On 3DS, HOME, the lid and the game menu put the clock of that moment
+  in the run's file (`clockKeep`); the APT hook runs on the main thread between frames and waits for the thread that
+  writes the two-minute state. Neither was run yet, only read and built. What the partners were told since comes back from the room. Each player has their own clock: the room holds none.
 - A new file started in the same room gets everything found so far again (`smz_coop_new_file`), and does not take the
   room's small keys away. It is told by the title or file select, then a play time of 0.
 

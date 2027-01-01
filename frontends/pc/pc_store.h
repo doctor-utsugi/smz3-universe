@@ -37,8 +37,10 @@ int store_write(const char *path, const void *data, size_t len);
 int store_keep(const char *path, const void *data, size_t len);
 /* store_keep on a thread of its own, in order, so play never waits for the disk. Reading the same path waits for it. */
 int store_later(const char *path, const void *data, size_t len);
-/* Waits for everything store_later was given. */
+/* Waits for everything store_later was given; the app does not end before it. */
 void store_settle(void);
+/* 1 once after a store_keep or store_later that failed: the player is told. */
+int store_lost(void);
 
 /* The embedded IPS patch the generator asks for. */
 const uint8_t *store_ips(void *user, const char *name, size_t *len);

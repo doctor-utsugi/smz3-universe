@@ -260,7 +260,7 @@ static int files_write_in(RunFiles *f, int kind, const uint8_t *data, size_t len
     if (kind != SMZ_SYNC_RUN) {
         const char *p = kind_path(f, kind);
         if (!data) { remove(p); return 0; }
-        return store_keep(p, data, len);
+        return (kind == SMZ_SYNC_RECORD ? store_later : store_keep)(p, data, len);   /* after the save it speaks of, which may still wait */
     }
     char *t = malloc(len + 1);
     if (!t) return -1;
