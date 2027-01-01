@@ -1578,10 +1578,63 @@ index ba6e8c4..409f827 100644
  
  #endif
 diff --git a/source/bufferedfilewriter.h b/source/bufferedfilewriter.h
-index 3004c87..4e0cc82 100644
+index 3004c87..44b2d58 100644
 --- a/source/bufferedfilewriter.h
 +++ b/source/bufferedfilewriter.h
-@@ -46,6 +46,13 @@ public:
+@@ -3,11 +3,24 @@
+ 
+ #include <stdio.h>
+ #include <string.h>
++#include <stdlib.h>
++#include <unistd.h>
+ #include "3dsfiles.h"
++extern "C" {
++#include "smz3_run.h"
++}
+ 
+ class BufferedFileWriter {
+     FILE* RawFilePointer;
+     size_t Position;
++    char* Target = NULL;   // opened with "w": written beside it, in its place once closed whole
++    bool Failed = false;
++
++    char* beside(const char* ext) {
++        char* p = (char*)malloc(strlen(Target) + 5);
++        if (p) sprintf(p, "%s%s", Target, ext);
++        return p;
++    }
+ 
+ public:
+     BufferedFileWriter() : RawFilePointer(NULL), Position(0) {
+@@ -30,7 +43,18 @@ public:
+     }
+ 
+     bool open(const char* filename, const char* mode) {
+-        RawFilePointer = file3dsOpen(filename, mode);
++        size_t len = strlen(filename);
++        bool swaps = mode[0] == 'w' && (len < 4 || strcmp(filename + len - 4, ".tmp"));   // a .tmp is put in its place by who asked for it
++        free(Target);
++        Target = strdup(filename);
++        Failed = false;
++        if (!Target) return false;
++        char* other = beside(swaps ? ".tmp" : ".new");
++        if (!other) return false;
++        if (mode[0] == 'r' && access(filename, F_OK) != 0) rename(other, filename);   // a cut came between the old one's end and the new one's name
++        RawFilePointer = file3dsOpen(swaps ? other : filename, mode);
++        free(other);
++        if (!swaps || !RawFilePointer) { free(Target); Target = NULL; }
+         if (!RawFilePointer) return false;
+ 
+         // we strictly rely on the global linear heap buffer!
+@@ -39,6 +63,7 @@ public:
+             if (g_fileBuffer == NULL) {
+                 file3dsClose(RawFilePointer);
+                 RawFilePointer = NULL;
++                free(Target); Target = NULL;
+                 return false; 
+             }
+             Position = 0;
+@@ -46,6 +71,13 @@ public:
          return true;
      }
  
@@ -1595,6 +1648,39 @@ index 3004c87..4e0cc82 100644
      // returns bytes written
      size_t write(const void* ptr, size_t count) {
          if (!RawFilePointer) return 0;
+@@ -67,7 +99,9 @@ public:
+         // handle new data
+         // write directly to disk to bypass the copy if it's huge
+         if (count > MAX_IO_BUFFER_SIZE) {
+-            return fwrite(ptr, 1, count, RawFilePointer);
++            size_t n = fwrite(ptr, 1, count, RawFilePointer);
++            if (n != count) Failed = true;
++            return n;
+         }
+             
+         // otherwise buffer it
+@@ -91,6 +125,13 @@ public:
+             
+             RawFilePointer = NULL;
+             Position = 0;
++            if (Target) {
++                char* tmp = beside(".tmp");
++                if (tmp && (rv || Failed || smz_swap_in(tmp, Target))) { remove(tmp); rv = EOF; }
++                free(tmp);
++                free(Target);
++                Target = NULL;
++            }
+             return rv;
+         }
+         return 0; // closing a closed file is technically a success
+@@ -103,6 +144,7 @@ private:
+             // write directly from the global linear heap buffer
+             size_t written = fwrite(g_fileBuffer, 1, Position, RawFilePointer);
+             bool success = (written == Position);
++            if (!success) Failed = true;
+             Position = 0;
+             return success;
+         }
 diff --git a/source/smz3ap.cpp b/source/smz3ap.cpp
 new file mode 100644
 index 0000000..67a26a0
@@ -2288,10 +2374,10 @@ index 0000000..442206c
 +#endif
 diff --git a/source/smz3music.cpp b/source/smz3music.cpp
 new file mode 100644
-index 0000000..b3763e0
+index 0000000..8978edd
 --- /dev/null
 +++ b/source/smz3music.cpp
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,133 @@
 +#include <3ds.h>
 +#include <stdio.h>
 +#include <string.h>
@@ -2301,6 +2387,9 @@ index 0000000..b3763e0
 +#include "dr_mp3.h"
 +#include "smz3music.h"
 +#include "smz3run.h"
++extern "C" {
++#include "smz3_run.h"
++}
 +
 +#define CH 5   // the SNES plays on 0 and the menu's sounds on 1 to 4 (smz3run.cpp)
 +#define BUFS 4
@@ -2419,7 +2508,7 @@ index 0000000..b3763e0
 +void smz3MusicSetEnabled(bool on)
 +{
 +    enabled = on;
-+    if (FILE *f = fopen(OPT_FILE, "w")) { fprintf(f, "%d\n", on ? 1 : 0); fclose(f); }
++    smz_file_put(OPT_FILE, on ? "1\n" : "0\n", 2);
 +    if (on) smz3MusicStart(); else smz3MusicStop();
 +}
 diff --git a/source/smz3music.h b/source/smz3music.h
@@ -2453,10 +2542,10 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..2bb8773
+index 0000000..3df479b
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,2090 @@
+@@ -0,0 +1,2091 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
@@ -4439,7 +4528,8 @@ index 0000000..2bb8773
 +void smzMapRandoSetWhere(int where)
 +{
 +    gMrWhere = where;
-+    if (FILE *f = fopen(MR_WHERE_FILE, "w")) { fprintf(f, "%d\n", where); fclose(f); }
++    char t[16];
++    smz_file_put(MR_WHERE_FILE, t, (size_t)snprintf(t, sizeof t, "%d\n", where));
 +}
 +
 +bool smzMapRandoHere(void)
@@ -4726,10 +4816,10 @@ index 0000000..bf701f2
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..d891bd8
+index 0000000..e9ddb82
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,8080 @@
+@@ -0,0 +1,8088 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -4873,6 +4963,8 @@ index 0000000..d891bd8
 +}
 +
 +static bool readFileNoMemory;   // the last readFile failed for want of memory, not of the file
++
++static void putInt(const char *path, int v) { char t[16]; smz_file_put(path, t, (size_t)snprintf(t, sizeof t, "%d\n", v)); }
 +
 +static unsigned char *readFile(const char *path, size_t *len)
 +{
@@ -5130,12 +5222,12 @@ index 0000000..d891bd8
 +}
 +static void romsSeenStore()
 +{
-+    FILE *f = fopen(ROMS_SEEN, "w");
-+    if (!f) return;
++    static char t[2 * (PATH_MAX + 32)];
++    int n = 0;
 +    struct stat st;
 +    for (int g = 0; g < 2; g++)
-+        if (foundRom[g][0] && stat(foundRom[g], &st) == 0) fprintf(f, "%s %ld %s\n", g ? "z3" : "sm", (long)st.st_size, foundRom[g]);
-+    fclose(f);
++        if (foundRom[g][0] && stat(foundRom[g], &st) == 0) n += snprintf(t + n, sizeof t / 2, "%s %ld %s\n", g ? "z3" : "sm", (long)st.st_size, foundRom[g]);
++    smz_file_put(ROMS_SEEN, t, (size_t)n);
 +}
 +
 +// One game's base ROM (0 Super Metroid, 1 ALttP): read from where it was last seen, the folders searched only when it moved.
@@ -5295,6 +5387,8 @@ index 0000000..d891bd8
 +    if (d && smz_preview_parse(d, len, &w, &h, &px)) {   // a missing, empty or truncated file leaves the cell blank
 +        p.rgba = (unsigned char *)malloc((size_t)w * h * 4);
 +        if (p.rgba) { memcpy(p.rgba, px, (size_t)w * h * 4); p.w = w; p.h = h; }
++    } else if (d && (!strncmp(path, GOALS_DIR "/", sizeof GOALS_DIR) || !strcmp(path, SPRITE_DIR "/link/Original.pv") || !strcmp(path, SPRITE_DIR "/samus/Original.pv"))) {
++        remove(path); remove(GOALS_DIR "/" SMZ_GOAL_ICONS_MARK ".pv"); remove(GOALS_CUT);   // cut from the ROMs again at the next start
 +    }
 +    free(d);
 +    return p.w ? &p : NULL;
@@ -6030,7 +6124,7 @@ index 0000000..d891bd8
 +    ui_memory_text(u, t, sizeof t);
 +    if (!strcmp(t, was)) return;
 +    snprintf(was, sizeof was, "%s", t);
-+    if (FILE *f = fopen(SMZ_DIR "/menu.txt", "wb")) { fwrite(t, 1, strlen(t), f); fclose(f); }
++    smz_file_put(SMZ_DIR "/menu.txt", t, strlen(t));
 +}
 +
 +static void loadMenuMemory(SmzUi *u)
@@ -6324,7 +6418,7 @@ index 0000000..d891bd8
 +static void seedCodeSet(bool on)
 +{
 +    seedCode = on;
-+    if (FILE *f = fopen(SEED_CODE_FILE, "w")) { fprintf(f, "%d\n", on ? 1 : 0); fclose(f); }
++    putInt(SEED_CODE_FILE, on ? 1 : 0);
 +}
 +
 +// Options > Auto run (smz3_autorun.h): SMZ_AUTORUN_OFF, _ON or _GBA, off by default
@@ -6341,7 +6435,7 @@ index 0000000..d891bd8
 +static void autoRunSet(int mode)
 +{
 +    autoRun = mode;
-+    if (FILE *f = fopen(AUTO_RUN_FILE, "w")) { fprintf(f, "%d\n", mode); fclose(f); }
++    putInt(AUTO_RUN_FILE, mode);
 +}
 +unsigned smz3AutoRunPad(unsigned pad)
 +{
@@ -8618,8 +8712,7 @@ index 0000000..d891bd8
 +{
 +    char path[96];
 +    snprintf(path, sizeof path, GOALS_DIR "/%s.pv", name);
-+    FILE *f = fopen(path, "wb");
-+    if (f) { fwrite(pv, 1, n, f); fclose(f); }
++    smz_file_put(path, pv, n);
 +}
 +
 +// Reads the dungeon maps, the standing Link and Samus ("Original" previews) and the world goal icons out of the base ROMs
@@ -8650,14 +8743,14 @@ index 0000000..d891bd8
 +    static u8 linkPv[SMZ_PV_LINK_LEN], samusPv[SMZ_PV_SAMUS_LEN];
 +    int drawn = (link && z3Ok) || (samus && smOk) ? smz_original_previews(smOk ? sm : NULL, 0x300000, z3Ok ? z3 : NULL, 0x100000, linkPv, samusPv) : 0;
 +    if (drawn) { mkdir(SPRITE_DIR, 0777); mkdir(SPRITE_DIR "/link", 0777); mkdir(SPRITE_DIR "/samus", 0777); }
-+    if (drawn & SMZ_PV_LINK) if (FILE *f = fopen(SPRITE_DIR "/link/Original.pv", "wb")) { fwrite(linkPv, 1, sizeof linkPv, f); fclose(f); }
-+    if (drawn & SMZ_PV_SAMUS) if (FILE *f = fopen(SPRITE_DIR "/samus/Original.pv", "wb")) { fwrite(samusPv, 1, sizeof samusPv, f); fclose(f); }
++    if (drawn & SMZ_PV_LINK) smz_file_put(SPRITE_DIR "/link/Original.pv", linkPv, sizeof linkPv);
++    if (drawn & SMZ_PV_SAMUS) smz_file_put(SPRITE_DIR "/samus/Original.pv", samusPv, sizeof samusPv);
 +    for (auto &p : previews)   // drawn blank before
 +        if (((drawn & SMZ_PV_LINK) && !strcmp(p.key, "link/Original")) || ((drawn & SMZ_PV_SAMUS) && !strcmp(p.key, "samus/Original"))) p.key[0] = 0;
 +    if (icons && (smOk || z3Ok)) {
 +        mkdir(GOALS_DIR, 0777);
 +        smz_goal_icons(smOk ? sm : NULL, 0x300000, z3Ok ? z3 : NULL, 0x100000, goalIconOut, NULL);
-+        if (FILE *f = fopen(GOALS_CUT, "w")) { fprintf(f, "%d\n", smOk | z3Ok << 1); fclose(f); }
++        putInt(GOALS_CUT, smOk | z3Ok << 1);
 +        for (auto &p : previews) if (!strncmp(p.key, "goal/", 5)) p.key[0] = 0;   // a goal drawn before now had no picture
 +    }
 +    free(sm);
@@ -8671,8 +8764,10 @@ index 0000000..d891bd8
 +            out[k] = px[3] < 128 ? 0 : c ? c : 1;
 +        }
 +        mkdir(SMZ_DIR "/derived", 0777);
-+        FILE *f = fopen(DUNGEON_FILE, "wb");
-+        if (f) { fwrite(&dmeta, sizeof dmeta, 1, f); fwrite(out, 2, (size_t)DM_PIXELS * 2, f); fclose(f); }
++        FILE *f = fopen(DUNGEON_FILE ".tmp", "wb");
++        bool whole = f && fwrite(&dmeta, sizeof dmeta, 1, f) == 1 && fwrite(out, 2, (size_t)DM_PIXELS * 2, f) == (size_t)DM_PIXELS * 2;
++        if (f) whole = fclose(f) == 0 && whole;
++        if (!whole || smz_swap_in(DUNGEON_FILE ".tmp", DUNGEON_FILE)) remove(DUNGEON_FILE ".tmp");
 +    }
 +    u->screen = (UiScreen)screen;
 +}
@@ -8685,8 +8780,10 @@ index 0000000..d891bd8
 +    if (!f) return false;
 +    dmFull = (u16 *)malloc((size_t)DM_PIXELS * 4);
 +    if (dmFull && fread(&dmeta, sizeof dmeta, 1, f) == 1 && fread(dmFull, 2, (size_t)DM_PIXELS * 2, f) == (size_t)DM_PIXELS * 2) { dmHint = dmFull + DM_PIXELS; dmState = 1; }
-+    else { free(dmFull); dmFull = NULL; }
++    bool broken = dmState < 0 && dmFull;   // not for lack of memory: it is made again at the next start
++    if (dmState < 0) { free(dmFull); dmFull = NULL; }
 +    fclose(f);
++    if (broken) remove(DUNGEON_FILE);
 +    return dmState > 0;
 +}
 +
@@ -9857,7 +9954,7 @@ index 0000000..d891bd8
 +    wgOn = on;
 +    if (!on) wgUntil = 0;
 +    mkdir(SMZ_DIR, 0777);
-+    if (FILE *f = fopen(WGN_FILE, "w")) { fprintf(f, "%d\n", on ? 1 : 0); fclose(f); }
++    putInt(WGN_FILE, on ? 1 : 0);
 +}
 +static bool wgUp() { return wgUntil && osGetTime() < wgUntil; }
 +static void wgReset() { smz_wg_load(&wgn, NULL); wgUntil = 0; wgAsked = wgLoaded = false; }
@@ -10024,7 +10121,7 @@ index 0000000..d891bd8
 +{
 +    overlayOn = on;
 +    mkdir(SMZ_DIR, 0777);
-+    if (FILE *f = fopen(OVERLAY_FILE, "w")) { fprintf(f, "%d\n", on ? 1 : 0); fclose(f); }
++    putInt(OVERLAY_FILE, on ? 1 : 0);
 +}
 +static bool overlayNews() { return overlayShown() && osGetTime() < rg.newsUntil; }
 +static bool overlayChat() { return overlayShown() && rg.sayAt && osGetTime() - rg.sayAt < 6000 && rg.say[0]; }
@@ -12364,7 +12461,8 @@ index 0000000..d891bd8
 +    coopLook(0);
 +    coLook[i] = v;
 +    mkdir(SMZ_DIR, 0777);
-+    if (FILE *f = fopen(COOP_LOOK_FILE, "w")) { fprintf(f, "%d %d %d %d\n", coLook[0], coLook[1], coLook[2], coLook[3]); fclose(f); }
++    char t[56];
++    smz_file_put(COOP_LOOK_FILE, t, (size_t)snprintf(t, sizeof t, "%d %d %d %d\n", coLook[0], coLook[1], coLook[2], coLook[3]));
 +    coopLookApply();
 +}
 +struct PauseRow { int id, arg; };

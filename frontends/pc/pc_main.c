@@ -56,6 +56,7 @@ static int web_poll_event(SDL_Event *e)
 #include "pc_welcome.h"
 #include "pc_padwiz.h"
 #include "smz3_dungeonmaps.h"
+#include "smz3_preview.h"
 #include "smz3_goalicons.h"
 #include "smz3_romderived.h"
 #include "pc_online.h"
@@ -516,7 +517,8 @@ static SmzMapData map_data(void)
     SmzMapData d = PC_MAP_DATA;
     size_t n;
     int *raw = (int *)store_read(store_path("derived/sm_rooms.bin"), &n);
-    if (raw && n >= 6 * sizeof(int)) {
+    if (raw && (!n || n % (6 * sizeof(int)))) remove(store_path("derived/sm_rooms.bin"));   /* broken: made again at the next start */
+    else if (raw) {
         int count = (int)(n / (6 * sizeof(int)));
         if (count > SMZ_SM_ROOMS_MAX) count = SMZ_SM_ROOMS_MAX;
         for (int i = 0; i < count; i++) rooms[i] = (SmzSmRoom){raw[i * 6], raw[i * 6 + 1], raw[i * 6 + 2], raw[i * 6 + 3], raw[i * 6 + 4], raw[i * 6 + 5]};
@@ -3628,6 +3630,19 @@ static uint8_t *icon_preview(const char *want, size_t *len)
     return NULL;
 }
 
+/* A picture cut from the ROMs; a broken one goes, with the icons' mark, and derive_data makes it again at the next start. */
+static uint8_t *made_picture(const char *path, size_t *len)
+{
+    uint8_t *pv = store_read(path, len);
+    int w, h;
+    const uint8_t *px;
+    if (!pv || smz_preview_parse(pv, *len, &w, &h, &px)) return pv;
+    free(pv);
+    remove(path);
+    remove(store_path("goals/" SMZ_GOAL_ICONS_MARK ".pv"));
+    return NULL;
+}
+
 static uint8_t *load_preview(const char *key, size_t *len)
 {
     char name[64];
@@ -3648,10 +3663,15 @@ static uint8_t *load_preview(const char *key, size_t *len)
         for (char *c = k; *c; c++) if (*c == '/') *c = '_';
         snprintf(name, sizeof name, "goals/%s.png", k);
         uint8_t *pv = icon_preview(name, len);
-        return pv ? pv : store_read(store_path("goals/%s.pv", k), len);
+        if (pv) return pv;
+        char path[1100];
+        snprintf(path, sizeof path, "%s", store_path("goals/%s.pv", k));
+        return made_picture(path, len);
     }
     snprintf(name, sizeof name, "%s", key);
-    return store_read(store_path("sprites/%s.pv", name), len);
+    char path[1100];
+    snprintf(path, sizeof path, "%s", store_path("sprites/%s.pv", name));
+    return strcmp(name, "link/Original") && strcmp(name, "samus/Original") ? store_read(path, len) : made_picture(path, len);
 }
 
 static void toggle_fullscreen(void)

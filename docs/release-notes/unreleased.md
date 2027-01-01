@@ -48,5 +48,8 @@ Changes on main since v0.21.0, for the next release's notes.
 - Android: the backup made before a reinstall, and the move of saves to the SMZ3 folder, start again if they are cut short.
 - 3DS: a crash or an empty battery no longer leaves a broken game file, route, help count or button setup.
 - A co-op run whose game file is broken is made again from its room, in the three apps.
+- PC, browser and 3DS: a run's file cut short is refused as an empty one is, not opened with what it lacks at zero.
+- A broken icon, sprite preview or dungeon map cut from your ROMs is made again at the next start (it stayed blank).
+- 3DS: the emulator's settings are written whole too.
 - 3DS: the clock kept on HOME, on closing the lid and in the game menu is the exact one, not that of up to ten seconds before.
 - Choosing a sprite in a co-op room or before a race leaves the cursor on its row (it jumped to the top).

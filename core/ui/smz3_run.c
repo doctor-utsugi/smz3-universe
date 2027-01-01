@@ -155,7 +155,9 @@ int smz_run_load(const char *path, SmzRun *r)
     char *line = malloc(LINE);   /* not static: the PC loads runs on its sync threads too */
     memset(r, 0, sizeof *r);
     if (!line || !fgets(line, LINE, f) || strncmp(line, "SMZRUN1", 7)) { free(line); fclose(f); return -1; }
+    int whole = 0, rules = 0;   /* settings= is the last line written and every line ends: a file cut short lacks one or the other */
     while (fgets(line, LINE, f)) {
+        whole = strchr(line, '\n') != NULL;
         line[strcspn(line, "\r\n")] = 0;
         char *v = strchr(line, '=');
         if (!v) continue;
@@ -165,7 +167,7 @@ int smz_run_load(const char *path, SmzRun *r)
         else if (!strcmp(line, "mode")) { if ((r->mode = smz_mode_of(v)) < 0) { free(line); fclose(f); return -1; } }   /* a game this build lacks */
         else if (!strcmp(line, "seed")) copy(r->seed, sizeof r->seed, v);
         else if (!strcmp(line, "rom")) copy(r->rom_path, sizeof r->rom_path, v);
-        else if (!strcmp(line, "settings")) copy(r->settings, sizeof r->settings, v);
+        else if (!strcmp(line, "settings")) { copy(r->settings, sizeof r->settings, v); rules = 1; }
         else if (!strcmp(line, "created")) r->created = atoll(v);
         else if (!strcmp(line, "played")) r->last_played = atoll(v);
         else if (!strcmp(line, "play_ms")) r->play_ms = atoll(v);
@@ -183,7 +185,7 @@ int smz_run_load(const char *path, SmzRun *r)
     }
     free(line);
     fclose(f);
-    return r->name[0] ? 0 : -1;
+    return r->name[0] && whole && rules ? 0 : -1;
 }
 
 void smz_run_summary(const SmzRun *r, char *out, int cap)

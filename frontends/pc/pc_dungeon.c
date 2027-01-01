@@ -44,7 +44,10 @@ int dungeon_available(SDL_Renderer *r)
         tex_full = make_tex(r, file + sizeof meta, 1);
         tex_hint = make_tex(r, file + sizeof meta + atlas, 1);
         state = 1;
-    } else state = -1;
+    } else {
+        state = -1;
+        if (file) remove(store_path("derived/dungeons2.bin"));   /* broken: made again at the next start */
+    }
     free(file);
     return state > 0;
 }

@@ -684,8 +684,8 @@ static void mr_where_changed(void)
 {
     if (g_ui.mr_where == g_ui_before.mr_where || !g_mr_here) return;
     g_mr_where = g_ui.mr_where;
-    FILE *f = fopen(g_mr_where_path, "w");
-    if (f) { fprintf(f, "%d\n", g_mr_where); fclose(f); }
+    char t[16];
+    smz_file_put(g_mr_where_path, t, (size_t)snprintf(t, sizeof t, "%d\n", g_mr_where));
 }
 #else
 static void mr_where_changed(void) {}
@@ -1105,10 +1105,7 @@ static void goal_icon_file(const char *name, const uint8_t *pv, size_t n, void *
 {
     char path[1024];
     snprintf(path, sizeof path, "%s/%s.pv", (const char *)ctx, name);
-    FILE *f = fopen(path, "wb");
-    if (!f) return;
-    fwrite(pv, 1, n, f);
-    fclose(f);
+    smz_file_put(path, pv, n);
 }
 
 /* A base ROM that may be missing (null): its bytes and length, NULL and 0 when it is not there. */
@@ -1139,10 +1136,7 @@ static int write_file(const char *dir, const char *name, const void *p, size_t n
 {
     char path[512];
     snprintf(path, sizeof path, "%s/%s", dir, name);
-    FILE *f = fopen(path, "wb");
-    if (!f) return 0;
-    int ok = fwrite(p, 1, n, f) == n;
-    return fclose(f) == 0 && ok;
+    return smz_file_put(path, p, n) == 0;
 }
 
 /* The game's dungeon maps drawn from the ALttP base ROM into dir, as tools/zelda-dungeon-maps.py lays them out:
