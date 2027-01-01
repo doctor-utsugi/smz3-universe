@@ -31,7 +31,14 @@ int store_load_sm(uint8_t **sm, char *err, size_t errcap);
 int store_load_z3(uint8_t **z3, char *err, size_t errcap);
 
 uint8_t *store_read(const char *path, size_t *len);
+/* Whole or not at all, but a power cut may lose it: settings and what can be made again. */
 int store_write(const char *path, const void *data, size_t len);
+/* On the disk when it returns: a run's files and what cannot be made again. */
+int store_keep(const char *path, const void *data, size_t len);
+/* store_keep on a thread of its own, in order, so play never waits for the disk. Reading the same path waits for it. */
+int store_later(const char *path, const void *data, size_t len);
+/* Waits for everything store_later was given. */
+void store_settle(void);
 
 /* The embedded IPS patch the generator asks for. */
 const uint8_t *store_ips(void *user, const char *name, size_t *len);
@@ -40,6 +47,7 @@ const uint8_t *store_ips(void *user, const char *name, size_t *len);
 void store_fill_slots(SmzUi *u);
 int store_run_load(int slot, SmzRun *r);
 int store_run_save(int slot, const SmzRun *r);
+int store_run_later(int slot, const SmzRun *r);   /* through store_later */
 void store_run_delete(int slot);
 /* First free slot or -1. */
 int store_free_slot(void);

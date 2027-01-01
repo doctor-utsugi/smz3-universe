@@ -32,7 +32,7 @@ static char *kept_read(int slot)
     return t;
 }
 
-static int kept_save(void *u, const char *t, size_t n) { (void)u; return store_write(g_path, t, n); }
+static int kept_save(void *u, const char *t, size_t n) { (void)u; return store_keep(g_path, t, n); }
 static char *names_read(void *u, const char *key)
 {
     (void)u;
@@ -119,7 +119,7 @@ static void settings_keep(const SmzUi *u, int slot)
     snprintf(s.password, sizeof s.password, "%s", u->ap.password);
     s.deathlink = u->ap.deathlink;
     char *t = smz_ap_settings_text(kept, &s);
-    if (t) store_write(kept_path(slot), t, strlen(t));
+    if (t) store_keep(kept_path(slot), t, strlen(t));
     free(t); free(kept);
 }
 
@@ -151,14 +151,14 @@ const char *ap_take_patch(SmzUi *u, const char *path)
         snprintf(run.rom_path, sizeof run.rom_path, "%s", store_path("roms/%s", name));
         run.created = run.last_played = (int64_t)time(NULL) * 1000;
         store_run_delete(slot);   /* nothing of an older run in this slot */
-        if (store_write(run.rom_path, rom, len) || store_write(kept_path(slot - 1), kept, strlen(kept)) || store_run_save(slot, &run)) {
+        if (store_keep(run.rom_path, rom, len) || store_keep(kept_path(slot - 1), kept, strlen(kept)) || store_run_save(slot, &run)) {
             snprintf(err, sizeof err, "cannot write the run files");
             goto out;
         }
     } else {   /* the same patch again: its ROM comes back, its saves stay */
-        if (old.rom_path[0]) store_write(old.rom_path, rom, len);
+        if (old.rom_path[0]) store_keep(old.rom_path, rom, len);
         char *was_kept = kept_read(slot - 1), *moved = smz_ap_kept_moved(was_kept, kept);
-        if (moved) store_write(kept_path(slot - 1), moved, strlen(moved));
+        if (moved) store_keep(kept_path(slot - 1), moved, strlen(moved));
         free(was_kept); free(moved);
     }
     if (g_ap) ap_end();

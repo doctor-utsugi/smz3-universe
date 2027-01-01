@@ -1,7 +1,11 @@
 #if defined(_WIN32)
 #include <windows.h>
+#include <io.h>
 #elif defined(__3DS__)
 #include <dirent.h>
+#elif !defined(__EMSCRIPTEN__)
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +36,40 @@ int smz_settings_mode(const char *json)
     return smz_mode_of(id);
 }
 
+/* What was written reaches the disk itself before the file takes its name: a power cut could keep the name and lose the data. */
+static int file_sync(FILE *f)
+{
+    if (fflush(f)) return -1;
+#if defined(_WIN32)
+    return _commit(_fileno(f));
+#elif defined(__3DS__) || defined(__EMSCRIPTEN__)
+    return 0;
+#else
+#ifdef F_FULLFSYNC
+    if (fcntl(fileno(f), F_FULLFSYNC) == 0) return 0;   /* macOS: fsync alone stops at the drive's cache */
+#endif
+    return fsync(fileno(f));
+#endif
+}
+
+/* The folder's own record of the new name. Some file systems refuse it: the file is whole either way. */
+static void folder_sync(const char *path)
+{
+#if !defined(_WIN32) && !defined(__3DS__) && !defined(__EMSCRIPTEN__)
+    char dir[1040];
+    if (snprintf(dir, sizeof dir, "%s", path) >= (int)sizeof dir) return;
+    char *slash = strrchr(dir, '/');
+    if (!slash) snprintf(dir, sizeof dir, ".");
+    else slash[slash == dir] = 0;
+    int fd = open(dir, O_RDONLY);
+    if (fd < 0) return;
+    fsync(fd);
+    close(fd);
+#else
+    (void)path;
+#endif
+}
+
 int smz_swap_in(const char *tmp, const char *path)
 {
 #if defined(_WIN32)
@@ -44,7 +82,9 @@ int smz_swap_in(const char *tmp, const char *path)
     remove(path);
     return rename(whole, path) ? -1 : 0;
 #else
-    return rename(tmp, path) ? -1 : 0;
+    if (rename(tmp, path)) return -1;
+    folder_sync(path);
+    return 0;
 #endif
 }
 
@@ -78,23 +118,31 @@ int smz_file_put(const char *path, const void *data, size_t n)
     if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return -1;
     FILE *f = fopen(tmp, "wb");
     if (!f) return -1;
-    int ok = fwrite(data, 1, n, f) == n;
-    if (fclose(f) || !ok) { remove(tmp); return -1; }
-    return smz_swap_in(tmp, path);
+    int ok = fwrite(data, 1, n, f) == n && file_sync(f) == 0;
+    if (fclose(f) || !ok || smz_swap_in(tmp, path)) { remove(tmp); return -1; }
+    return 0;
+}
+
+char *smz_run_text(const SmzRun *r, size_t *len)
+{
+    size_t cap = sizeof *r + 1024;
+    char *t = malloc(cap);
+    if (!t) return NULL;
+    int n = snprintf(t, cap, "SMZRUN1\nid=%s\nmode=%s\nname=%s\nseed=%s\nrom=%s\ncreated=%lld\nplayed=%lld\nplay_ms=%lld\ngame=%d\nzc=%d\nzt=%d\nmc=%d\nmt=%d\nbm=%d\ncm=%d\nsms=%lld\nsz=%d\nsm=%d\ngoals=%s\nsettings=%s\n",
+            r->id, smz_mode_id(r->mode), r->name, r->seed, r->rom_path, (long long)r->created, (long long)r->last_played, (long long)r->play_ms, r->game,
+            r->zelda_cleared, r->zelda_total, r->metroid_cleared, r->metroid_total, r->boss_mask, r->crystal_mask, (long long)r->save_ms, r->save_zelda, r->save_metroid, r->goals, r->settings);
+    if (n < 0 || (size_t)n >= cap) { free(t); return NULL; }
+    *len = (size_t)n;
+    return t;
 }
 
 int smz_run_save(const char *path, const SmzRun *r)
 {
-    char tmp[1040];
-    if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return -1;
-    FILE *f = fopen(tmp, "w");
-    if (!f) return -1;
-    fprintf(f, "SMZRUN1\nid=%s\nmode=%s\nname=%s\nseed=%s\nrom=%s\ncreated=%lld\nplayed=%lld\nplay_ms=%lld\ngame=%d\nzc=%d\nzt=%d\nmc=%d\nmt=%d\nbm=%d\ncm=%d\nsms=%lld\nsz=%d\nsm=%d\ngoals=%s\nsettings=%s\n",
-            r->id, smz_mode_id(r->mode), r->name, r->seed, r->rom_path, (long long)r->created, (long long)r->last_played, (long long)r->play_ms, r->game,
-            r->zelda_cleared, r->zelda_total, r->metroid_cleared, r->metroid_total, r->boss_mask, r->crystal_mask, (long long)r->save_ms, r->save_zelda, r->save_metroid, r->goals, r->settings);
-    int bad = ferror(f);
-    if (fclose(f) || bad) { remove(tmp); return -1; }
-    return smz_swap_in(tmp, path);
+    size_t n;
+    char *t = smz_run_text(r, &n);
+    int e = t ? smz_file_put(path, t, n) : -1;
+    free(t);
+    return e;
 }
 
 static void copy(char *dst, size_t cap, const char *v) { snprintf(dst, cap, "%s", v); }

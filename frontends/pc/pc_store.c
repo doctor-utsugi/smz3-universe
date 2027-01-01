@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <dirent.h>
+#include <pthread.h>
 #include "pc_compat.h"
 #ifndef _WIN32
 #include <pwd.h>
@@ -120,8 +121,81 @@ const char *store_path(const char *fmt, ...)
     return path;
 }
 
+#ifdef __EMSCRIPTEN__
+/* The files are in memory there; web_store_save commits them together in one transaction of the browser's database */
+int store_later(const char *path, const void *data, size_t len) { return store_write(path, data, len); }
+void store_settle(void) {}
+static void later_wait(const char *path) { (void)path; }
+#else
+typedef struct Later { struct Later *next; size_t len; char path[1024]; uint8_t data[]; } Later;
+static pthread_mutex_t later_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t later_more = PTHREAD_COND_INITIALIZER, later_done = PTHREAD_COND_INITIALIZER;
+static Later *later_first;   /* the one being written stays first until it is on the disk */
+static int later_runs;
+
+static void *later_thread(void *arg)
+{
+    (void)arg;
+    pthread_mutex_lock(&later_lock);
+    for (;;) {
+        while (!later_first) pthread_cond_wait(&later_more, &later_lock);
+        Later *l = later_first;
+        pthread_mutex_unlock(&later_lock);
+        if (smz_file_put(l->path, l->data, l->len)) fprintf(stderr, "could not save %s\n", l->path);
+        pthread_mutex_lock(&later_lock);
+        later_first = l->next;
+        free(l);
+        pthread_cond_broadcast(&later_done);
+    }
+    return NULL;
+}
+
+/* Until no write of path is left, or none at all with NULL */
+static void later_wait(const char *path)
+{
+    pthread_mutex_lock(&later_lock);
+    for (Later *l = later_first; l;) {
+        if (path && strcmp(l->path, path)) { l = l->next; continue; }
+        pthread_cond_wait(&later_done, &later_lock);
+        l = later_first;
+    }
+    pthread_mutex_unlock(&later_lock);
+}
+
+void store_settle(void) { later_wait(NULL); }
+
+int store_later(const char *path, const void *data, size_t len)
+{
+    Later *l = strlen(path) < sizeof l->path ? malloc(sizeof *l + len) : NULL;
+    if (!l) return store_keep(path, data, len);
+    l->next = NULL; l->len = len;
+    strcpy(l->path, path);
+    memcpy(l->data, data, len);
+    pthread_mutex_lock(&later_lock);
+    if (!later_runs) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, later_thread, NULL)) { pthread_mutex_unlock(&later_lock); free(l); return store_keep(path, data, len); }
+        pthread_detach(t);
+        later_runs = 1;
+    }
+    Later **end = &later_first;
+    while (*end) end = &(*end)->next;
+    *end = l;
+    pthread_cond_signal(&later_more);
+    pthread_mutex_unlock(&later_lock);
+    return 0;
+}
+#endif
+
+int store_keep(const char *path, const void *data, size_t len)
+{
+    later_wait(path);
+    return smz_file_put(path, data, len);
+}
+
 uint8_t *store_read(const char *path, size_t *len)
 {
+    later_wait(path);
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
     fseek(f, 0, SEEK_END);
@@ -193,7 +267,7 @@ void store_roms_set(const char *sm, const char *z3)
 {
     char text[1100], a[PATH_MAX], b[PATH_MAX];
     int n = snprintf(text, sizeof text, "sm=%s\nz3=%s\n", realpath(sm, a) ? a : sm, realpath(z3, b) ? b : z3);
-    store_write(store_path("config.txt"), text, (size_t)n);
+    store_keep(store_path("config.txt"), text, (size_t)n);
 }
 
 static uint8_t *load_rom(const char *path, size_t want, const char *md5, const char *what, char *err, size_t errcap)
@@ -256,13 +330,14 @@ int store_run_load(int slot, SmzRun *r)
     if (smz_run_load(store_path("runs/slot%d.run", slot), r)) return -1;
     if (!r->id[0]) {
         snprintf(r->id, sizeof r->id, "%c%d-%lld", mode_letter(store_get_mode()), slot, (long long)r->created);
-        smz_run_save(store_path("runs/slot%d.run", slot), r);
+        store_run_save(slot, r);
     }
     return 0;
 }
 
 int store_run_save(int slot, const SmzRun *r)
 {
+    later_wait(store_path("runs/slot%d.run", slot));
     if (r->id[0]) return smz_run_save(store_path("runs/slot%d.run", slot), r);
     SmzRun c = *r;
     uint64_t e = (uint64_t)time(NULL) * 1000003u ^ (uint64_t)(uintptr_t)&c ^ (uint64_t)clock() << 20 ^ (uint64_t)slot << 40;
@@ -270,9 +345,19 @@ int store_run_save(int slot, const SmzRun *r)
     return smz_run_save(store_path("runs/slot%d.run", slot), &c);
 }
 
+int store_run_later(int slot, const SmzRun *r)
+{
+    size_t n;
+    char *t = r->id[0] ? smz_run_text(r, &n) : NULL;
+    int e = t ? store_later(store_path("runs/slot%d.run", slot), t, n) : store_run_save(slot, r);
+    free(t);
+    return e;
+}
+
 void store_run_delete(int slot)
 {
     SmzRun r;
+    store_settle();
     if (store_run_load(slot, &r) == 0 && r.rom_path[0]) remove(r.rom_path);
     remove(store_path("runs/slot%d.run", slot));
     remove(store_path("runs/slot%d.srm", slot));

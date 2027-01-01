@@ -57,7 +57,7 @@ static void save_mapping(const char *guid, const char *line)
         free(t);
     }
     len += (size_t)sprintf(out + len, "%s\n", line);
-    store_write(store_path("padmap.cfg"), out, len);
+    store_keep(store_path("padmap.cfg"), out, len);
     free(out);
 }
 

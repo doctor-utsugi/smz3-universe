@@ -40,4 +40,6 @@ Changes on main since v0.21.0, for the next release's notes.
 - Android: a new run no longer starts with the world goal counts of the run deleted from its slot.
 - Android with two screens: the keyboard no longer covers the chat's line on the bottom screen (Android 15).
 - 3DS and Android: a crash or an empty battery while saving no longer breaks a run, its save or a save state.
+- PC: a run and its saves are on the disk itself before the old ones go, so a power cut no longer empties them.
+- 3DS: the clock kept on HOME, on closing the lid and in the game menu is the exact one, not that of up to ten seconds before.
 - Choosing a sprite in a co-op room or before a race leaves the cursor on its row (it jumped to the top).

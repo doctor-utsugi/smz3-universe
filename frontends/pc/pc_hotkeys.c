@@ -35,7 +35,7 @@ static void save(void)
     char text[HK_COUNT * 32];
     int len = 0;
     for (int a = 0; a < HK_COUNT; a++) len += snprintf(text + len, sizeof text - (size_t)len, "%d=%d,%d\n", a, keys[a][0], keys[a][1]);
-    store_write(store_path("hotkeys.cfg"), text, (size_t)len);
+    store_keep(store_path("hotkeys.cfg"), text, (size_t)len);
 }
 
 void hk_load(void)

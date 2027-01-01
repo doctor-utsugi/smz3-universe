@@ -136,7 +136,7 @@ static void config_save(void)
 {
     char t[1400];
     int n = snprintf(t, sizeof t, "romm=%s\ntoken=%s\ndevice=%s\nuser=%s\n", g_romm.base, g_romm.token, g_romm.device, g_user);
-    store_write(store_path("sync.txt"), t, (size_t)n);
+    store_keep(store_path("sync.txt"), t, (size_t)n);
 }
 
 static void config_load(void)
@@ -260,7 +260,7 @@ static int files_write_in(RunFiles *f, int kind, const uint8_t *data, size_t len
     if (kind != SMZ_SYNC_RUN) {
         const char *p = kind_path(f, kind);
         if (!data) { remove(p); return 0; }
-        return store_write(p, data, len);
+        return store_keep(p, data, len);
     }
     char *t = malloc(len + 1);
     if (!t) return -1;
@@ -276,7 +276,7 @@ static int files_write_in(RunFiles *f, int kind, const uint8_t *data, size_t len
             for (int i = 0; i < SIDE_N; i++) if (!strncmp(line + 2, SIDE[i], (size_t)(v - line - 2)) && !SIDE[i][v - line - 2]) {
                 known = 1;
                 size_t n = unesc(v + 1);
-                store_write(slot_file(f, SIDE[i]), v + 1, n);
+                store_keep(slot_file(f, SIDE[i]), v + 1, n);
             }
             if (!known) { sj_add(&other, line, strlen(line)); sj_add(&other, "\n", 1); }   /* another device's own (Android's marks): kept for it */
             continue;
@@ -285,11 +285,11 @@ static int files_write_in(RunFiles *f, int kind, const uint8_t *data, size_t len
         sj_add(&run, "\n", 1);
     }
     free(t);
-    if (other.n) store_write(slot_file(f, "xother"), other.p, other.n);
+    if (other.n) store_keep(slot_file(f, "xother"), other.p, other.n);
     else remove(slot_file(f, "xother"));
     sj_free(&other);
     sj_fmt(&run, "rom=%s\n", kind_path(f, SMZ_SYNC_ROM));
-    int e = run.failed ? -1 : store_write(slot_file(f, "run"), run.p, run.n);
+    int e = run.failed ? -1 : store_keep(slot_file(f, "run"), run.p, run.n);
     sj_free(&run);
     return e;
 }

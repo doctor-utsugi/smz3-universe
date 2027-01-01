@@ -31,9 +31,11 @@ typedef struct {
  * card does not rename over a file, so there smz_swap_sweep, when the app starts, finishes what a cut left in a folder. */
 int smz_swap_in(const char *tmp, const char *path);
 void smz_swap_sweep(const char *dir);
-/* The two together: data written beside path, then in its place. */
+/* The two together: data written beside path, on the disk itself, then in its place. */
 int smz_file_put(const char *path, const void *data, size_t n);
 /* 0 on success, -1 when the file is missing or unreadable. */
+/* The run's file as text (malloc'd, NULL when out of memory), and written to path. */
+char *smz_run_text(const SmzRun *r, size_t *len);
 int smz_run_save(const char *path, const SmzRun *r);
 int smz_run_load(const char *path, SmzRun *r);
 /* "Zelda 3/216 · Metroid 0/100 · 1:02:03" (ASCII separators), at most cap bytes. */

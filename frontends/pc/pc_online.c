@@ -209,7 +209,7 @@ static void install_id(char out[48])
     uint64_t x = (uint64_t)time(NULL) * 6364136223846793005ull ^ (uint64_t)(uintptr_t)&x ^ (uint64_t)clock();
     for (int i = 0; i < 16; i++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; b[i] ^= (unsigned char)(x >> 24); }   /* never all zero, even without a system RNG */
     snprintf(out, 48, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
-    store_write(store_path("runs/install_id"), out, strlen(out));
+    store_keep(store_path("runs/install_id"), out, strlen(out));
 }
 
 void online_init(SmzUi *u)
@@ -224,7 +224,7 @@ void online_save_profile(SmzUi *u)
 {
     if (!ui_player_dirty(u)) return;
     char text[128];
-    if (ui_player_text(u, text, sizeof text) > 0) store_write(store_path("runs/player.txt"), text, strlen(text));
+    if (ui_player_text(u, text, sizeof text) > 0) store_keep(store_path("runs/player.txt"), text, strlen(text));
 }
 
 static void profile(char name[32], char country[4])
@@ -260,14 +260,14 @@ static char g_token_known[512];   /* the token file last found or written: asked
 void online_mark_run(int slot, int online, int kind, const char *preset)
 {
     remove(store_path("runs/slot%d.preset", slot));
-    if (online && kind == 1 && preset && *preset) store_write(store_path("runs/slot%d.preset", slot), preset, strlen(preset));
+    if (online && kind == 1 && preset && *preset) store_keep(store_path("runs/slot%d.preset", slot), preset, strlen(preset));
     remove(store_path("runs/slot%d.token", slot));
     g_token_known[0] = 0;
     remove(store_path("runs/slot%d.finish", slot));
     remove(store_path("runs/slot%d.proof", slot));
     if (online) {
         const char *k = kind == 3 ? "weekly" : kind == 2 ? "monthly" : "original";
-        store_write(store_path("runs/slot%d.online", slot), k, strlen(k));
+        store_keep(store_path("runs/slot%d.online", slot), k, strlen(k));
     }
     else remove(store_path("runs/slot%d.online", slot));
 }
@@ -347,7 +347,7 @@ int online_ensure_token(int slot)
     snprintf(req, sizeof req, "{\"install\":\"%s\",\"kind\":\"%s\"%s%s}", id, kind, game_field(), preset);
     free(kind);
     if (http("POST", "/api/start", req, reply, sizeof reply) != 200 || !json_str(reply, "token", token, sizeof token)) return 0;
-    if (store_write(tp, token, strlen(token)) == 0) snprintf(g_token_known, sizeof g_token_known, "%s", tp);
+    if (store_keep(tp, token, strlen(token)) == 0) snprintf(g_token_known, sizeof g_token_known, "%s", tp);
     return 1;
 }
 
@@ -491,7 +491,7 @@ void online_queue_finish(int slot, int64_t time_ms, int seed)
     if (access(store_path("runs/slot%d.token", slot), F_OK) != 0) { store_write(store_path("runs/slot%d.result", slot), "Not on the ladder: no connection during the run", 47); return; }
     char t[48];
     int n = snprintf(t, sizeof t, "%lld %d", (long long)time_ms, seed);
-    store_write(store_path("runs/slot%d.finish", slot), t, (size_t)n);
+    store_keep(store_path("runs/slot%d.finish", slot), t, (size_t)n);
 }
 
 int online_ladder_result(int slot, char *out, size_t cap)
@@ -645,7 +645,7 @@ void online_daily_save(const SmzDailyRun *r)
 {
     static char text[8192];
     int n = smz_daily_run_text(r, text, sizeof text);
-    if (n > 0) store_write(store_path("runs/daily.txt"), text, (size_t)n);
+    if (n > 0) store_keep(store_path("runs/daily.txt"), text, (size_t)n);
 }
 
 void online_daily_queue_finish(int64_t time_ms)
@@ -653,7 +653,7 @@ void online_daily_queue_finish(int64_t time_ms)
     char t[32];
     int n = snprintf(t, sizeof t, "%lld", (long long)time_ms);
     remove(store_path("runs/daily.result"));
-    store_write(store_path("runs/daily.finish"), t, (size_t)n);
+    store_keep(store_path("runs/daily.finish"), t, (size_t)n);
 }
 
 int online_daily_result(char *out, size_t cap)

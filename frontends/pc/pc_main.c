@@ -292,7 +292,7 @@ static int cmd_new(int argc, char **argv)
     if (name) snprintf(j.run.name, sizeof j.run.name, "%s", name);
     rom_file(&j.run, j.run.rom_path, sizeof j.run.rom_path);
     j.run.created = j.run.last_played = (int64_t)time(NULL) * 1000;
-    if (store_write(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) || store_run_save(slot, &j.run)) { fprintf(stderr, "new: cannot write the run files\n"); return 1; }
+    if (store_keep(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) || store_run_save(slot, &j.run)) { fprintf(stderr, "new: cannot write the run files\n"); return 1; }
     save_route(slot, &j);
     printf("slot %d  %s  seed %s\n", slot, j.run.name, j.run.seed);
     return 0;
@@ -910,7 +910,7 @@ static void save_proof(int slot, const SmzProof *p)
 {
     static char text[SMZ_PROOF_MAX * 24];
     size_t n = smz_proof_format(p, text, sizeof text);
-    store_write(store_path("runs/slot%d.proof", slot), text, n);
+    store_later(store_path("runs/slot%d.proof", slot), text, n);
 }
 
 static void *flush_thread(void *arg) { (void)arg; online_flush(); return NULL; }
@@ -1066,12 +1066,12 @@ static int quick_state(int slot, int q, int save)
     if (save) {
         size_t n = emu_state_size();
         uint8_t *buf = malloc(n);
-        int ok = buf && emu_state_save(buf, n) == 0 && store_write(path, buf, n) == 0;
+        int ok = buf && emu_state_save(buf, n) == 0 && store_keep(path, buf, n) == 0;
         if (ok) sync_own(slot, SMZ_SYNC_Q1 + q, buf, n);
         g_flush = 1;
         free(buf);
         char t[640];
-        if (ok && smz_counters_text(&g_goalc, t, sizeof t) >= 0) store_write(store_path("runs/slot%d.q%d.goals", slot + 1, q + 1), t, strlen(t));   /* loading it puts the counters back here */
+        if (ok && smz_counters_text(&g_goalc, t, sizeof t) >= 0) store_later(store_path("runs/slot%d.q%d.goals", slot + 1, q + 1), t, strlen(t));   /* loading it puts the counters back here */
         snprintf(m, sizeof m, ok ? "Saved state %d" : "Could not save state %d", q + 1);
     } else {
         size_t n;
@@ -2101,11 +2101,11 @@ static void race_keep_paused(void)
     char tok[100], text[200];
     size_t n = emu_state_size();
     uint8_t *buf = n ? malloc(n) : NULL;
-    if (buf && emu_state_save(buf, n) == 0) store_write(store_path("runs/slot%d.racestate", RACE_SLOT), buf, n);
+    if (buf && emu_state_save(buf, n) == 0) store_keep(store_path("runs/slot%d.racestate", RACE_SLOT), buf, n);
     free(buf);
     race_token(tok, sizeof tok);
     snprintf(text, sizeof text, "%s\n%s\n%lld\n", tok, ui.race.room.code, (long long)ui.race.room.resume_at);
-    store_write(store_path("runs/race.paused"), text, strlen(text));
+    store_keep(store_path("runs/race.paused"), text, strlen(text));
     g_paused_gone = 0;
 }
 
@@ -2487,8 +2487,8 @@ static void costate_keep(void)
 static void costate_write(void)
 {
     char room[256];
-    if (coop_room_json(room, sizeof room) > 0) store_write(store_path("runs/slot%d.room", COOP_SLOT), room, strlen(room));
-    if (g_costate_new && store_write(store_path("runs/slot%d.costate", COOP_SLOT), g_costate, g_costate_n) == 0) g_costate_new = 0;
+    if (coop_room_json(room, sizeof room) > 0) store_later(store_path("runs/slot%d.room", COOP_SLOT), room, strlen(room));
+    if (g_costate_new && store_later(store_path("runs/slot%d.costate", COOP_SLOT), g_costate, g_costate_n) == 0) g_costate_new = 0;
 }
 
 static void costate_load(void)
@@ -2754,7 +2754,7 @@ static void play(int slot, int game_save_only)
             if (e.type == SDL_KEYDOWN) help_note_keyboard();
             else if (pcode >= 0 || e.type == SDL_CONTROLLERBUTTONDOWN) help_note_pad(pad);
             if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST || e.window.event == SDL_WINDOWEVENT_MINIMIZED || e.window.event == SDL_WINDOWEVENT_HIDDEN)) g_flush = 1;
-            if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_TERMINATING) g_flush = 1;
+            if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_TERMINATING) g_flush = 2;   /* about to be stopped: on the disk before going on */
             if (e.type == SDL_QUIT) { running = 0; g_quit = 1; }
             else if (win2 && dual_event(&e, win2, ren2)) continue;
             else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT && e.button.windowID == SDL_GetWindowID(win)) {
@@ -3279,7 +3279,7 @@ static void play(int slot, int game_save_only)
                 costate_keep();
                 if (g_costate_new && costate_turn++ % COSTATE_TURNS == 0) {
                     costate_write();
-                    store_run_save(slot + 1, &run);   /* the clock goes with the state */
+                    store_run_later(slot + 1, &run);   /* the clock goes with the state */
 #ifdef __EMSCRIPTEN__
                     web_store_save();
 #endif
@@ -3294,22 +3294,24 @@ static void play(int slot, int game_save_only)
         if (hold && !was_hold) g_flush = 1;   /* a menu, the options, the rewind or a card: the game stands still */
         was_hold = hold;
         if (g_flush) {
+            int stopping = g_flush == 2;
             g_flush = 0;
             snapshot_run(&run, &trk, finished);
             smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
-            store_run_save(slot + 1, &run);
+            store_run_later(slot + 1, &run);
             size_t fl;
             uint8_t *fs = sram_dirty ? emu_sram(&fl) : NULL;
-            if (fs && store_write(store_path("runs/slot%d.srm", slot + 1), fs, fl) == 0) sync_own(slot, SMZ_SYNC_SRM, fs, fl);
+            if (fs && store_later(store_path("runs/slot%d.srm", slot + 1), fs, fl) == 0) sync_own(slot, SMZ_SYNC_SRM, fs, fl);
             sram_dirty = 0;
             if (coop_run) costate_write();
             if (proof_dirty) { save_proof(slot + 1, &proof); proof_dirty = 0; }
             if (daily_dirty) { online_daily_save(&dr); daily_dirty = 0; }
             if (disc.dirty) {
                 char text[8192];
-                if (smz_disc_save(&disc, text, sizeof text) > 0) store_write(store_path("runs/slot%d.discovery", slot + 1), text, strlen(text));
+                if (smz_disc_save(&disc, text, sizeof text) > 0) store_later(store_path("runs/slot%d.discovery", slot + 1), text, strlen(text));
                 disc.dirty = 0;
             }
+            if (stopping) store_settle();
 #ifdef __EMSCRIPTEN__
             web_store_save();
 #endif
@@ -3553,12 +3555,12 @@ static void play(int slot, int game_save_only)
     size_t wl;
     emu_wram(&wl);
     sram = emu_sram(&sl);
-    if (sram && store_write(store_path("runs/slot%d.srm", slot + 1), sram, sl) == 0) sync_own(slot, SMZ_SYNC_SRM, sram, sl);
+    if (sram && store_keep(store_path("runs/slot%d.srm", slot + 1), sram, sl) == 0) sync_own(slot, SMZ_SYNC_SRM, sram, sl);
     if (coop_run) { costate_keep(); costate_write(); free(g_costate); g_costate = NULL; g_costate_new = 0; }
     if (states) {
         size_t n = emu_state_size();
         uint8_t *buf = malloc(n);
-        if (buf && emu_state_save(buf, n) == 0 && store_write(store_path("runs/slot%d.state", slot + 1), buf, n) == 0) sync_own(slot, SMZ_SYNC_RESUME, buf, n);
+        if (buf && emu_state_save(buf, n) == 0 && store_keep(store_path("runs/slot%d.state", slot + 1), buf, n) == 0) sync_own(slot, SMZ_SYNC_RESUME, buf, n);
         free(buf);
     }
     snapshot_run(&run, &trk, finished);
@@ -3568,9 +3570,10 @@ static void play(int slot, int game_save_only)
     if (daily_dirty) online_daily_save(&dr);
     if (disc.dirty) {
         char text[8192];
-        if (smz_disc_save(&disc, text, sizeof text) > 0) store_write(store_path("runs/slot%d.discovery", slot + 1), text, strlen(text));
+        if (smz_disc_save(&disc, text, sizeof text) > 0) store_later(store_path("runs/slot%d.discovery", slot + 1), text, strlen(text));
     }
     if (ap_run) ap_end(); else goals_report(slot + 1, &run, slot_kind);
+    store_settle();
 #ifdef __EMSCRIPTEN__
     web_in_play(0);
 #endif
@@ -3744,8 +3747,8 @@ static int race_build(char *err, size_t cap, int coop)
         for (int i = 0; i < 6; i++) remove(store_path("runs/slot%d.%s", dest, OLD[i]));
         rom_file(&j.run, j.run.rom_path, sizeof j.run.rom_path);
         j.run.created = j.run.last_played = (int64_t)time(NULL) * 1000;
-        if (store_write(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) || store_run_save(dest, &j.run)) snprintf(err, cap, "cannot write the run files");
-        else if (coop && store_write(store_path("runs/slot%d.coop", COOP_SLOT), ui.race.room.code, strlen(ui.race.room.code))) snprintf(err, cap, "cannot write the run files");
+        if (store_keep(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) || store_run_save(dest, &j.run)) snprintf(err, cap, "cannot write the run files");
+        else if (coop && store_keep(store_path("runs/slot%d.coop", COOP_SLOT), ui.race.room.code, strlen(ui.race.room.code))) snprintf(err, cap, "cannot write the run files");
         else rc = 0;
     }
 done:
@@ -3825,7 +3828,7 @@ static int daily_begin(char *err, size_t cap)
             remove(store_path("runs/daily.result"));
             rom_file(&j.run, j.run.rom_path, sizeof j.run.rom_path);
             j.run.created = j.run.last_played = (int64_t)time(NULL) * 1000;
-            if (store_write(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) || store_run_save(DAILY_SLOT, &j.run)) snprintf(err, cap, "cannot write the run files");
+            if (store_keep(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) || store_run_save(DAILY_SLOT, &j.run)) snprintf(err, cap, "cannot write the run files");
             else { online_daily_save(&r); rc = 0; }
         }
         gen_free(&j);
@@ -4306,7 +4309,7 @@ static void window_main(int start_slot)
                         int on = ui_online_now(&ui), kind = ui_run_weekly(&ui) ? 3 : ui_run_monthly(&ui) ? 2 : 1;
                         rom_file(&j.run, j.run.rom_path, sizeof j.run.rom_path);
                         j.run.created = j.run.last_played = (int64_t)time(NULL) * 1000;
-                        if (store_write(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) == 0 && store_run_save(slot + 1, &j.run) == 0) {
+                        if (store_keep(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) == 0 && store_run_save(slot + 1, &j.run) == 0) {
                             save_route(slot + 1, &j);
                             online_mark_run(slot + 1, on, kind, ui_run_preset_key(&ui));
                             refill_slots();

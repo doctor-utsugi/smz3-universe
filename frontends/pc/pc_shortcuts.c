@@ -37,7 +37,7 @@ void sc_cfg_save(void)
         if (key_of[i] != SDLK_UNKNOWN || pad_of[i] >= 0) len += snprintf(text + len, sizeof text - (size_t)len, "%d=%d,%d\n", i, (int)key_of[i], pad_of[i]);
     for (int i = 0; i < SC_SLOTS; i++) len += snprintf(text + len, sizeof text - (size_t)len, "slot%d=%d\n", i, slot_of[i]);
     len += snprintf(text + len, sizeof text - (size_t)len, "row=%d\nweapons=%d\n", row_on, weapons_on);
-    store_write(store_path("shortcuts.cfg"), text, (size_t)len);
+    store_keep(store_path("shortcuts.cfg"), text, (size_t)len);
 }
 
 SDL_Keycode sc_key(int id) { return id >= 0 && id < SC_COUNT ? key_of[id] : SDLK_UNKNOWN; }

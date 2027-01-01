@@ -42,7 +42,7 @@ static void keys_save(void)
     char text[512];
     int len = 0;
     for (int a = 0; a < PA_COUNT; a++) if (pad_keyed(a)) len += snprintf(text + len, sizeof text - (size_t)len, "%d=%d\n", a, (int)key_of[a]);
-    store_write(store_path("keys.cfg"), text, (size_t)len);
+    store_keep(store_path("keys.cfg"), text, (size_t)len);
 }
 
 static void keys_load(void)
@@ -246,7 +246,7 @@ void pad_cfg_save(void)
     char text[256];
     int len = 0;
     for (int a = 0; a < PA_COUNT; a++) len += snprintf(text + len, sizeof text - (size_t)len, "%d=%d\n", a, code_of[a]);
-    store_write(store_path("pad.cfg"), text, (size_t)len);
+    store_keep(store_path("pad.cfg"), text, (size_t)len);
     keys_save();
 }
 

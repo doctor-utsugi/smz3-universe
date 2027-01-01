@@ -4726,10 +4726,10 @@ index 0000000..bf701f2
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..01e107b
+index 0000000..970f153
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,8073 @@
+@@ -0,0 +1,8091 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -10391,6 +10391,23 @@ index 0000000..01e107b
 +}
 +
 +// A moment no co-op state can be taken at (the game's own pause map, say) keeps the one taken last.
++// The clock and the progress of this second in the run's file to be written, not those of the last ten-second turn: they go
++// beside a state or a save taken now.
++static void clockKeep()
++{
++    if (curSlot < 0 || curSlot != gPlaySlot || curMode != smzRunMode || runCacheSlot != curSlot || !trk.started || trk.game == 3 || finishedBefore) return;
++    SmzRun &r = runCache;
++    r.play_ms = trk.base_ms + trk.pending_ms;
++    r.last_played = (int64_t)time(NULL) * 1000;
++    r.game = (int)trk.game;
++    r.zelda_cleared = (int)trk.zelda_cleared; r.metroid_cleared = (int)trk.metroid_cleared;
++    r.boss_mask = trk.boss_mask; r.crystal_mask = trk.crystal_mask;
++    if (trk.save_ms > 0) { r.save_ms = trk.save_ms; r.save_zelda = trk.save_zelda; r.save_metroid = trk.save_metroid; }
++    if (!goalsPending) smz_counters_text(&goalc, r.goals, sizeof r.goals);
++    pendRun = r;
++    snprintf(pendRunPath, sizeof pendRunPath, "%s/slot%d.run", runDir(), curSlot);
++}
++
 +static void raceLiveSave()
 +{
 +    if (!liveTake() && !cg.on && !rg.liveOn) liveDiscard();
@@ -10405,7 +10422,7 @@ index 0000000..01e107b
 +    if (!cg.on && !rg.on) { liveSoon = false; return; }
 +    u64 now = osGetTime();
 +    if (now < liveAt || (cg.on ? cg.loadPending : rg.loadPending)) liveAt = now;   // a clock moved back, or a state still to load
-+    if (black && liveTaken) { livePut(); runFlush(); }
++    if (black && liveTaken) { livePut(); clockKeep(); runFlush(); }
 +    else if (!black && !gTight && (now - liveAt > LIVE_EVERY_MS || (liveSoon && now - liveAt > 2000))) { if (liveTake()) liveSoon = false; }
 +}
 +
@@ -10418,7 +10435,7 @@ index 0000000..01e107b
 +    return false;
 +}
 +
-+void smz3RunFlush(void) { runFlush(); raceLiveSave(); liveWait(); }   // HOME or sleep: on the card before the app may be closed
++void smz3RunFlush(void) { clockKeep(); runFlush(); raceLiveSave(); liveWait(); }   // HOME or sleep: on the card before the app may be closed
 +
 +// Once a second with the tracker: bosses and crystals go out as news and progress; the game's end sends the finish.
 +static void raceTick()
@@ -12081,7 +12098,7 @@ index 0000000..01e107b
 +    static bool savePend;
 +    if (tick && trk.save_changed) savePend = liveSoon = true;
 +    bool black = PPU.ForcedBlanking || PPU.Brightness == 0;
-+    if (savePend && black) { savePend = false; if (CPU.SRAMModified) S9xAutoSaveSRAM(); runFlush(); }
++    if (savePend && black) { savePend = false; if (CPU.SRAMModified) S9xAutoSaveSRAM(); clockKeep(); runFlush(); }
 +    else liveInPlay(black);
 +    static unsigned frames;
 +    if (++frames % 6 == 0 && curSlot >= 0 && curSlot == gPlaySlot && !goalsPending && !rwOpen && !pvOpen) {   // ~100 ms: an enemy's death is short
@@ -12695,6 +12712,7 @@ index 0000000..01e107b
 +    char note[64] = "";
 +    int result = SMZ3_PAUSE_CLOSING;
 +    inLoad();
++    clockKeep();
 +    raceLiveSave();
 +    runFlush();
 +    topBegin();
