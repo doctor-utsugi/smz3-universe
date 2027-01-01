@@ -5,7 +5,7 @@ Ideas from players that are not planned yet. Each one is a wish, not a promise; 
 ## Online co-op
 
 - Co-op single-world seeds: one shared world for the whole team.
-- Multiworld support (several seeds whose items land in each other's worlds).
+- Multiworld seeds of our own. Joining an Archipelago multiworld is in: docs/PLAN_ARCHIPELAGO.md.
 
 ## Tracker
 

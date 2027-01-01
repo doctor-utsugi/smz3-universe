@@ -141,7 +141,10 @@ for bank `$4C`, which sees no low RAM through its data bank; `core/gen/smz3_pupp
 
 S4's sharing, now switched on, with two additions:
 
-- A run closed and opened again goes on from its saved state in the three games.
+- A run closed and opened again goes on from its saved state in the three games. Killed in play, it comes back to the
+  same place with its clock at the last state kept: every 30 s on PC (seen in the three games), 10 s in the browser (SMZ3,
+  Chrome killed), a minute on Android (Super Metroid), two minutes and the next black screen on 3DS (SMZ3, Azahar).
+  What the partners were told since comes back from the room. Each player has their own clock: the room holds none.
 - A new file started in the same room gets everything found so far again (`smz_coop_new_file`), and does not take the
   room's small keys away. It is told by the title or file select, then a play time of 0.
 

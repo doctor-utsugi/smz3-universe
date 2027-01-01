@@ -327,4 +327,4 @@ Two PC clients and a scripted partner on the staging server:
 - SMZ3: both clients receive a partner's item, from either game, while in Super Metroid; a run left unsaved and started
   again gets the partner's item once more, once.
 
-Not run: 3DS and Android (they build), two real players picking up SMZ3 items or sharing bosses and doors.
+Later runs on every platform are in docs/coop/S5_SM_SMZ3_LIVE.md. Still not run: a real 3DS, and long games between people.

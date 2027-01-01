@@ -27,11 +27,12 @@ empty), `base_checksum`, `compatible_version` and `procedure`.
 
 | File | Procedure | Base |
 |---|---|---|
-| `.apsm`, `.apm3` | `apply_tokens`, then `write_crc` | Super Metroid JU |
+| `.apsm` | `apply_tokens`, then `write_crc` | Super Metroid JU |
 | `.apsmz3` | `apply_basepatch` (both ROMs joined into 6 MB, then `zsm.ips`), then `apply_tokens` | Both |
-| `.aplttp`, `.apz3` | `apply_bsdiff4` | A Link to the Past JP 1.0 |
+| `.aplttp` | `apply_bsdiff4` | A Link to the Past JP 1.0 |
 
 - Tokens: u32 count, then u8 type, u32 offset, u32 size and data. Types: 0 write, 1 copy, 2 fill, 3 and, 4 or, 5 xor.
+- Files named `.apm3` or `.apz3` are not taken.
 - A manifest without `procedure` is an old bsdiff4 file (`delta.bsdiff4`). An unknown step, a `compatible_version` above 7
   or a game that is not one of the three is refused with its reason.
 - `zsm.ips` is not in the patch: the app ships it (from `worlds/smz3/data`). The joined ROM's MD5 before it is

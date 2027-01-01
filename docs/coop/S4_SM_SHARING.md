@@ -334,13 +334,15 @@ refuse co-op. No Samus puppet yet.
   the patch writes a dungeon's own items as the generic ones). Small keys never go through the queue: in seeds without
   keysanity they are the generic key in their own dungeon, with keysanity the dungeon's key anywhere (also in Super
   Metroid locations); both travel as the shared counts of S2 §2, read and written while ALttP runs. Shared rupees travel
-  as deltas, so rupee items are not queued.
+  as deltas, so rupee items are not queued. While Super Metroid runs, a partner's rupees go to Link's save (SRAM `0x360`,
+  its checksum moved by the same amount) and to the copy his finds go to (`0x3B60`), which a reload takes back to the
+  save; the player's own rupees are sent once the game saves them (it also saves at a death) or back in ALttP.
 - The shadow is a word per entry at SRAM `0x5000`: the combo's header asks for 32 KB of save RAM (`$FFD8 = 5` in the
   ROMs our generator writes), and no combo source uses `$A2:7000-$7FFF`.
 - Flags follow `smz3_current_game`: while ALttP runs, the ALttP OR bits, keys and rupees of S2 (with its safe moment)
   and the flags of given ALttP locations (held while Link is in that room or overworld area); while Super Metroid runs,
   the `mflag` bits (plus SMZ3's keycards `0x70-0x71`, boss tokens `0x72` and map markers `0x74-0x75`) and the bits of
-  given SM locations (held while the item's PLM is alive). Neither game's parked block is ever written.
+  given SM locations (held while the item's PLM is alive). Neither game's parked block is written, but for those rupees.
 - The ROM gets the seats' names in rows 1-4 of the player table at `0x385000` (`smz_rom_coop_names`, core/gen/smz3_rom.c;
   row 1 was "Tracker"), then its checksum. `config_multiworld` is already on in every SMZ3 seed.
 - The server takes `smz3` rooms; a create or join without a game (what SMZ3 clients send) is SMZ3. Rooms use the default
