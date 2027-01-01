@@ -383,8 +383,11 @@ static void after_agahnim(const SmzCoop *c, uint8_t *w)
 }
 
 /* The others' progress into RAM, at the safe moment only */
-static void apply(SmzCoop *c, uint8_t *w)
+static void apply(SmzCoop *c, uint8_t *w, const SmzTracker *t)
 {
+    int counts = c->rup_in != 0;
+    for (int i = 0; i < SMZ_COOP_KEYS; i++) counts |= c->key_new[i];
+    if (counts) scan(c, w, t);   /* the player's own change since the last tick goes out before the count is written over */
     int here = w[0x1B] ? get16(w, 0xA0) : -1;   /* the room the player stands in: its word is the game's until it leaves */
     int hooks = smz_coop_z3_live(c), live = hooks && w[0x10] == 0x07 && here >= 0 && here < 0x128;   /* its chests and doors open live */
     /* an area item the ROM has yet to give (Link swimming, say): its bit is GiveMark's to set, or nothing would be given */
@@ -408,7 +411,9 @@ static void apply(SmzCoop *c, uint8_t *w)
     after_agahnim(c, w);
     for (int i = 0; i < SMZ_COOP_KEYS; i++) {
         if (!c->key_new[i]) continue;
-        int k = c->key_room[i] > 99 ? 99 : c->key_room[i];
+        int k = c->key_room[i];
+        for (int e = 0; e < c->nout; e++) if (c->out[e].kind == SMZ_COOP_KEY && c->out[e].a == i) k += c->out[e].b;   /* not in the server's count yet */
+        k = k < 0 ? 0 : k > 99 ? 99 : k;
         c->key_new[i] = 0;
         if (i == 14) w[SAVE + 0x38B] = (uint8_t)k;
         else {
@@ -580,9 +585,11 @@ static void smz3_frame(SmzCoop *c, uint8_t *w, size_t wl, const SmzTracker *t)
         death(c, w);
         if ((w[0x10] == 0x07 || w[0x10] == 0x09) && ++c->frame % TICK_FRAMES == 0) scan(c, w, t);
         c->settle = safe_now(w) ? c->settle + 1 : 0;
-        if (c->settle >= SETTLE_FRAMES) apply(c, w);
+        if (c->settle >= SETTLE_FRAMES) apply(c, w, t);
     } else if (g == SMZ3_GAME_METROID && smz_coop_sm_safe(w)) {
         c->settle = 0;
+        int rup = !c->have_rup && c->sram_len >= 0x3B62 ? get16(c->sram, 0x3B60) : 1000;   /* Link's parked purse: rupees found here count from it */
+        if (rup <= 999) { c->rup_base = rup; c->have_rup = 1; }
         if (++c->frame % TICK_FRAMES == 0) smz_coop_sm_scan(c, w, t);
         smz_coop_sm_apply_flags(c, w);
     } else c->settle = 0;
@@ -614,7 +621,7 @@ void smz_coop_frame(SmzCoop *c, uint8_t *wram, size_t wram_len, const SmzTracker
     death(c, wram);
     if (playing && ++c->frame % TICK_FRAMES == 0) scan(c, wram, t);
     c->settle = safe_now(wram) ? c->settle + 1 : 0;
-    if (c->settle >= SETTLE_FRAMES) apply(c, wram);
+    if (c->settle >= SETTLE_FRAMES) apply(c, wram, t);
     if (playing) prize_counts(wram);
 }
 

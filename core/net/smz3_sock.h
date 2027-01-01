@@ -94,6 +94,9 @@ static sock_t dial(const char *host, int port, int family, int timeout_ms, const
     for (struct addrinfo *a = res; a && s == BAD_SOCK; a = a->ai_next) {
         s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (s == BAD_SOCK) continue;
+#ifdef SO_NOSIGPIPE
+        setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &(int){1}, sizeof(int));   /* macOS: a send to a closed socket is an error, not a signal */
+#endif
 #if defined(__3DS__)
         /* soc:u's non-blocking connect gives no reliable SO_ERROR: connect blocking, then switch */
         (void)timeout_ms; (void)stop;

@@ -73,7 +73,7 @@ int sj_str(const char *v, char *out, size_t cap)
     for (v++; *v && *v != '"'; v++) {
         unsigned c = (unsigned char)*v;
         if (c == '\\') {
-            c = (unsigned char)*++v;
+            if (!(c = (unsigned char)*++v)) return -1;
             if (c == 'n') c = '\n'; else if (c == 't') c = '\t'; else if (c == 'r') c = '\r'; else if (c == 'b') c = '\b'; else if (c == 'f') c = '\f';
             else if (c == 'u') {
                 char hex[5] = {0};

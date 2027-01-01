@@ -31,6 +31,7 @@ Changes on main since v0.21.0, for the next release's notes.
 
 ### Fixes
 
+- A Link to the Past co-op: a small key taken or spent just as a partner's count arrived is no longer lost or given back.
 - PC and browser: after playing a run, entering another game showed the first game's runs, and new ones went to its list,
   until the app was closed. Each game keeps to its own again.
 - SMZ3: an item found for the other game shows in the tracker at once, not when that game saves.

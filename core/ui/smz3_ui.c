@@ -4022,9 +4022,10 @@ void ui_draw(SmzUi *u)
 
 const char *ui_coop_link(const SmzUi *u, const char *name, int me)
 {
+    const SmzRace *r = &u->race.room;   /* the room's first, for the player too: after a restart the menu's pick is the default */
+    for (int i = 0; i < r->n; i++)
+        if (r->p[i].link[0] && (me ? !strcmp(r->p[i].pid, r->you) : !strcmp(r->p[i].name, name))) return r->p[i].link;
     if (me && ui_coop_look(u)[0]) return ui_coop_look(u);
-    for (int i = 0; i < u->race.room.n; i++)
-        if (!strcmp(u->race.room.p[i].name, name) && u->race.room.p[i].link[0]) return u->race.room.p[i].link;
     return "Original";
 }
 

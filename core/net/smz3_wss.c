@@ -139,7 +139,7 @@ struct smz3_wss {
     sock_t s;
     Tls *tls;
     ApBuf rx, tx, msg, win;   /* bytes read, bytes to send, the message so far, the inflate window with its last message */
-    size_t rx_at, tx_at;
+    size_t rx_at, tx_at, held;   /* held: the length of a write to try again, which TLS wants unchanged */
     int op, packed, deflate, fresh, dead;   /* the message's opcode and compression; fresh: the server drops its window */
 };
 
@@ -227,8 +227,10 @@ static int tls_start(smz3_wss *w, const char *host, uint32_t end, const volatile
 static int flush_tx(smz3_wss *w)
 {
     while (w->tx_at < w->tx.n) {
-        int r = raw_write(w, w->tx.p + w->tx_at, w->tx.n - w->tx_at);
+        size_t n = w->held ? w->held : w->tx.n - w->tx_at;
+        int r = raw_write(w, w->tx.p + w->tx_at, n);
         if (r < 0) { w->dead = 1; return -1; }
+        w->held = r ? 0 : n;
         if (!r) return 0;
         w->tx_at += (size_t)r;
     }
@@ -295,7 +297,6 @@ static void header(const char *h, const char *name, char *out, size_t cap)
 
 static smz3_wss *open_one(const char *host, int port, int tls, int timeout_ms, const volatile int *stop, int *reached, char *err, size_t errlen)
 {
-    uint32_t end = smz3_ws_ms() + (uint32_t)timeout_ms;
 #if defined(__3DS__)
     sock_t s = dial(host, port, AF_INET, timeout_ms, stop, err, errlen);
 #else
@@ -303,6 +304,7 @@ static smz3_wss *open_one(const char *host, int port, int tls, int timeout_ms, c
 #endif
     if (s == BAD_SOCK) return NULL;
     *reached = 1;
+    uint32_t end = smz3_ws_ms() + (uint32_t)timeout_ms;   /* a name's dead addresses have used their own */
     smz3_wss *w = calloc(1, sizeof *w);
     if (!w) { sock_close(s); snprintf(err, errlen, "no memory"); return NULL; }
     w->s = s;

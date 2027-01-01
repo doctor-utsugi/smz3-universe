@@ -37,6 +37,9 @@ typedef pthread_mutex_t Lock;
 #define SMZ3_LOC 85000
 #define SMZ3_ITEM 84000
 #define NOTICES 6
+#define PLAYERS_MAX 10000   /* limits no real room reaches: the lists are searched in order */
+#define GAMES_MAX 1000
+#define LOCS_MAX 4096
 
 typedef struct { int64_t item, loc; int player; } Item;
 typedef struct { int64_t id; uint8_t sent, checked, other; } Loc;   /* checked: the room says it was made; other: it held somebody else's item */
@@ -61,7 +64,8 @@ struct SmzAp {
     /* the connection, only the session's thread */
     smz3_wss *ws;
     int wait_s;
-    uint32_t next_try, last_heard;
+    uint32_t next_try, last_heard, asked_at;
+    int asked;                /* a quiet room was asked for a sign of life */
     Out *out, **out_end;
     /* the session, under the lock */
     int state, field, retry;
@@ -196,10 +200,11 @@ static int in_room(SmzAp *a, int64_t id) { return !a->room || bsearch(&id, a->ro
 
 static Loc *loc_find(SmzAp *a, int64_t id) { for (int i = 0; i < a->nlocs; i++) if (a->locs[i].id == id) return &a->locs[i]; return NULL; }
 
-static Loc *loc_add(SmzAp *a, int64_t id)
+static Loc *loc_add(SmzAp *a, int64_t id)   /* NULL when a room names more places than any of the games has */
 {
     Loc *l = loc_find(a, id);
     if (l) return l;
+    if (a->nlocs >= LOCS_MAX) return NULL;
     if (a->nlocs == a->locs_cap) {
         int c = a->locs_cap ? a->locs_cap * 2 : 128;
         if (!(l = realloc(a->locs, (size_t)c * sizeof *l))) return NULL;
@@ -437,7 +442,7 @@ static void on_room_info(SmzAp *a, const char *m)
     names_free(a);
     a->names_busy = 0;
     const char *sums = sj_get(m, "datapackage_checksums");
-    for (const char *g = sj_first(sj_get(m, "games")); g; g = sj_next(g)) {
+    for (const char *g = sj_first(sj_get(m, "games")); g && a->nnames < GAMES_MAX; g = sj_next(g)) {
         Names *x = realloc(a->names, (size_t)(a->nnames + 1) * sizeof *x);
         if (!x) break;
         a->names = x;
@@ -447,7 +452,7 @@ static void on_room_info(SmzAp *a, const char *m)
         if (!game || strlen(game) >= sizeof x->game) { free(game); continue; }
         strcpy(x->game, game);
         const char *p = sums, *k, *v;
-        while (sums && obj_next(&p, &k, &v)) {   /* sj_get compares raw keys, and a name may have escapes */
+        for (int left = GAMES_MAX; sums && left && obj_next(&p, &k, &v); left--) {   /* sj_get compares raw keys, and a name may have escapes */
             char *kn = sj_strdup(k);
             int same = kn && !strcmp(kn, game);
             free(kn);
@@ -477,7 +482,7 @@ static void take_players(SmzAp *a, const char *list)
         if (sj_int(sj_get(p, "team"), 0) != a->team || slot < 0) continue;
         Player *q = player(a, slot);
         if (!q) {
-            if (!(q = realloc(a->pl, (size_t)(a->npl + 1) * sizeof *q))) return;
+            if (a->npl >= PLAYERS_MAX || !(q = realloc(a->pl, (size_t)(a->npl + 1) * sizeof *q))) return;
             a->pl = q; q += a->npl++;
             memset(q, 0, sizeof *q);
             q->slot = slot;
@@ -515,7 +520,7 @@ static void on_connected(SmzAp *a, const char *m)
         int slot = atoi(k + 1);
         Player *q = player(a, slot);
         if (!q) {
-            if (!(q = realloc(a->pl, (size_t)(a->npl + 1) * sizeof *q))) break;
+            if (a->npl >= PLAYERS_MAX || !(q = realloc(a->pl, (size_t)(a->npl + 1) * sizeof *q))) break;
             a->pl = q; q += a->npl++;
             memset(q, 0, sizeof *q);
             q->slot = slot;
@@ -798,6 +803,7 @@ static void step(SmzAp *a)
         if (!address[0]) { lock(a); refuse(a, AP_WHY_ADDRESS, "write the room's address"); unlock(a); return; }
         a->ws = smz3_wss_open(address, AP_PORT, 8000, &a->stop, err, sizeof err);
         a->last_heard = smz3_ws_ms();
+        a->asked = 0;
         if (!a->ws) {
             if (strstr(err, "not a room address") || strstr(err, "only opens secure")) { lock(a); refuse(a, AP_WHY_ADDRESS, err); unlock(a); }
             else lost(a, err);
@@ -809,6 +815,7 @@ static void step(SmzAp *a)
         on_message(a, text);
         free(text);
         a->last_heard = smz3_ws_ms();
+        a->asked = 0;
         lock(a);
         int refused = a->state == AP_REFUSED, in = a->state == AP_CONNECTED;
         unlock(a);
@@ -823,6 +830,14 @@ static void step(SmzAp *a)
     int waiting = a->state != AP_CONNECTED;
     unlock(a);
     if (waiting && smz3_ws_ms() - a->last_heard > 15000) { for (Out *x; o; o = x) { x = o->next; free(o); } lost(a, silence(a)); return; }
+    /* a line cut without a word looks open for ever: after a while of silence the room is asked something */
+    uint32_t now = smz3_ws_ms();
+    if (!waiting && a->asked && now - a->asked_at > 30000) { for (Out *x; o; o = x) { x = o->next; free(o); } lost(a, "the room stopped answering"); return; }
+    if (!waiting && !a->asked && now - a->last_heard > 30000) {
+        static const char ASK[] = "[{\"cmd\":\"Get\",\"keys\":[]}]";
+        a->asked = 1; a->asked_at = now;
+        if (smz3_wss_state(a->ws) > 0) smz3_wss_send(a->ws, ASK, sizeof ASK - 1);
+    }
     for (Out *x; o; o = x) {
         x = o->next;
         if (smz3_wss_state(a->ws) > 0) smz3_wss_send(a->ws, o->t, o->n);
@@ -964,6 +979,7 @@ void smz_ap_close(SmzAp *a)
     keep(a);
     a->stop = 1;
 #if !defined(__EMSCRIPTEN__)
+    __typeof__(a->th) th = a->th;   /* an orphan frees a by itself */
     for (int i = 0; i < 100; i++) {   /* a name being resolved can hold the thread for long: then it is left to end alone */
         lock(a);
         int gone = a->gone;
@@ -971,10 +987,10 @@ void smz_ap_close(SmzAp *a)
         unlock(a);
         if (gone) break;
 #if defined(__3DS__)
-        if (i == 99) { threadDetach(a->th); return; }
+        if (i == 99) { threadDetach(th); return; }
         svcSleepThread(15000000LL);
 #else
-        if (i == 99) { pthread_detach(a->th); return; }
+        if (i == 99) { pthread_detach(th); return; }
         nanosleep(&(struct timespec){0, 15000000}, NULL);
 #endif
     }
