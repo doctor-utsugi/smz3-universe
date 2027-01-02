@@ -75,3 +75,5 @@ Changes on main since v0.21.0, for the next release's notes.
 - PC and browser: a race the app or the tab closed in can be taken up again from Championship ("Back to the race"), at the
   place of its last half minute, as on Android and 3DS.
 - PC and browser: coming back to a paused race no longer tells the rivals again about the bosses and crystals already won.
+- Android: a race keeps its place every minute of play, not only when the game menu opens or the app goes to the background:
+  after a crash, "Back to the race" went back to the last of those.

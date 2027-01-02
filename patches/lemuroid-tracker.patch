@@ -4754,10 +4754,10 @@ index 0000000..2fa7070
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt
 new file mode 100644
-index 0000000..71bbadb
+index 0000000..ca91d79
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt
-@@ -0,0 +1,285 @@
+@@ -0,0 +1,286 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -4861,6 +4861,7 @@ index 0000000..71bbadb
 +    }
 +
 +    /** The autosave, written beside and moved in place so a crash while writing keeps the last one whole. */
++    @Synchronized
 +    fun keepAuto(context: Context, state: ByteArray) {
 +        writeWhole(autoFile(context), state)
 +    }
@@ -13403,10 +13404,10 @@ index 0000000..56023f2
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3RaceOverlay.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3RaceOverlay.kt
 new file mode 100644
-index 0000000..7c28235
+index 0000000..c789e5e
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3RaceOverlay.kt
-@@ -0,0 +1,771 @@
+@@ -0,0 +1,774 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Activity
@@ -13612,6 +13613,7 @@ index 0000000..7c28235
 +    private var autoPending = false
 +    @Volatile private var autoLoading = false
 +    private var liveKept = false
++    private var autoAt = 0L   // when the last autosave was taken
 +    private var wasVoting = false
 +    private val tick = object : Runnable {
 +        override fun run() {   // each count and the start on their own moment, not the next 200 ms step: every system shows them together
@@ -13693,6 +13695,7 @@ index 0000000..7c28235
 +        val view = Smz3Rewind.view ?: return
 +        if (state != "running" || myTime() >= 0 || kept || back || goAt <= 0 || goAt > serverNow() || autoPending || autoLoading || Smz3Rewind.isOpen) return
 +        if (Smz3Tracker.latest.value?.started != true) return
++        autoAt = android.os.SystemClock.elapsedRealtime()
 +        Thread { runCatching { view.serializeState() }.getOrNull()?.let { RaceClient.keepAuto(activity, it) } }.start()
 +    }
 +
@@ -13908,11 +13911,12 @@ index 0000000..7c28235
 +            }
 +        }
 +        // while it runs here, the menu can bring this race back after the app closed, from its autosave: written when the
-+        // game stands still (a vote, the game menu, the background), never during play
++        // game stands still (a vote, the game menu, the background) and every minute of play
 +        if (state == "running" && myTime() < 0 && !kept && !back) {
 +            if (!liveKept && code.isNotEmpty()) { liveKept = true; RaceClient.keepLive(activity, code) }
 +            val voteNow = voteBy.isNotEmpty()
 +            if (voteNow && !wasVoting) keepAutoNow()
++            else if (android.os.SystemClock.elapsedRealtime() - autoAt >= 60_000) { Smz3Tracker.requestFlush(); keepAutoNow() }   // the clock goes with the state
 +            wasVoting = voteNow
 +        } else if (liveKept && (myTime() >= 0 || state == "finished" || state == "cancelled")) { liveKept = false; RaceClient.forgetLive(activity) }
 +        // the race clock the tracker shows; only the server's pause total makes it right after a pause
