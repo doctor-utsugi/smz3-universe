@@ -908,14 +908,26 @@ static void *ladder_thread(void *arg)
 
 static void *monthly_thread(void *arg) { (void)arg; char l[16]; int s, n; if (online_monthly(l, &s, &n)) { snprintf(g_month, sizeof g_month, "%s", l); g_month_seed = s; g_month_playing = n; g_month_mode = store_get_mode(); g_month_ready = 1; }
     if (online_weekly(l, &s, &n)) { snprintf(g_week, sizeof g_week, "%s", l); g_week_seed = s; g_week_playing = n; g_week_mode = store_get_mode(); g_week_ready = 1; } return NULL; }
-static void save_proof(int slot, const SmzProof *p)
+static void save_proof(int slot, const SmzProof *p, int finish)   /* finish: the one sent with the time, kept until it is written */
 {
     static char text[SMZ_PROOF_MAX * 24];
     size_t n = smz_proof_format(p, text, sizeof text);
-    store_later(store_path("runs/slot%d.proof", slot), text, n);
+    const char *path = store_path("runs/slot%d.proof", slot);
+    if (finish) store_must(path, text, n); else store_later(path, text, n);
 }
 
+static void detach(void *(*fn)(void *), void *arg);
 static void *flush_thread(void *arg) { (void)arg; online_flush(); return NULL; }
+/* What a full disk refused is tried every 5 seconds; once written, a finish among it is sent. 1 then. */
+static int must_tick(void)
+{
+    static Uint32 next;
+    if (!SDL_TICKS_PASSED(SDL_GetTicks(), next)) return 0;
+    next = SDL_GetTicks() + 5000;
+    if (!store_must_again()) return 0;
+    detach(flush_thread, NULL);
+    return 1;
+}
 /* the daily challenge's state, fetched in the background for the menu */
 static SmzDailyInfo g_daily;
 static volatile int g_daily_ready, g_daily_mode;
@@ -2095,6 +2107,7 @@ static void race_forget_paused(void)
 {
     if (g_paused_gone) return;
     g_paused_gone = 1;
+    store_must_drop(store_path("runs/race.paused")); store_must_drop(store_path("runs/slot%d.racestate", RACE_SLOT));
     remove(store_path("runs/race.paused")); remove(store_path("runs/slot%d.racestate", RACE_SLOT));
 }
 
@@ -2103,11 +2116,11 @@ static void race_keep_paused(void)
     char tok[100], text[200];
     size_t n = emu_state_size();
     uint8_t *buf = n ? malloc(n) : NULL;
-    if (buf && emu_state_save(buf, n) == 0) store_keep(store_path("runs/slot%d.racestate", RACE_SLOT), buf, n);
+    if (buf && emu_state_save(buf, n) == 0) store_must(store_path("runs/slot%d.racestate", RACE_SLOT), buf, n);
     free(buf);
     race_token(tok, sizeof tok);
     snprintf(text, sizeof text, "%s\n%s\n%lld\n", tok, ui.race.room.code, (long long)ui.race.room.resume_at);
-    store_keep(store_path("runs/race.paused"), text, strlen(text));
+    store_must(store_path("runs/race.paused"), text, strlen(text));
     g_paused_gone = 0;
 }
 
@@ -2674,7 +2687,6 @@ static void play(int slot, int game_save_only)
         if (st) {   /* a paused race: its state loads once, then the server hears this player is back */
             emu_state_load(st, n);
             free(st);
-            remove(store_path("runs/slot%d.racestate", RACE_SLOT));
             trk.state_loaded = 3;
             emu_set_pad(0);   /* one silent frame, so the picture shows while the others come back */
             emu_run_frame();
@@ -3208,12 +3220,12 @@ static void play(int slot, int game_save_only)
                             race_send("finish", f, 1);
                         }
                         free(text); free(q); free(f);
-                        save_proof(slot + 1, &proof);
+                        save_proof(slot + 1, &proof, 0);
                     }
                     if (daily && !finished_before && !daily_queued) {   /* the challenge's time is the real clock from the game's start */
                         daily_queued = 1;
                         final_ms = online_now_ms() - smz_daily_clock_from(&dr);
-                        save_proof(DAILY_SLOT, &proof);
+                        save_proof(DAILY_SLOT, &proof, 1);
                         if (daily_dirty) { online_daily_save(&dr); daily_dirty = 0; }
                         online_daily_queue_finish(final_ms);
                         detach(flush_thread, NULL);
@@ -3222,7 +3234,7 @@ static void play(int slot, int game_save_only)
                 if (trk.started && trk.running && SDL_GetTicks() >= next_token && slot_kind) { next_token = SDL_GetTicks() + 60000; detach(token_thread, (void *)(intptr_t)(slot + 1)); }
                 if (finished && !finished_before && !queued && is_default && slot_kind) {   /* a run is sent once, in the session it ends */
                     queued = 1;
-                    save_proof(slot + 1, &proof);
+                    save_proof(slot + 1, &proof, 1);
                     online_queue_finish(slot + 1, trk.base_ms + trk.pending_ms, atoi(run.seed));
                     detach(flush_thread, NULL);
                 }
@@ -3295,6 +3307,7 @@ static void play(int slot, int game_save_only)
                 detach(playing_thread, (void *)(intptr_t)(slot + 1));
             }
         }
+        must_tick();
         if (store_lost()) {   /* all of it again the next time the game stands still */
             note(SAVE_LOST);
             sram_dirty = proof_dirty = disc.dirty = 1;
@@ -3312,7 +3325,7 @@ static void play(int slot, int game_save_only)
             if (fs && store_later(store_path("runs/slot%d.srm", slot + 1), fs, fl) == 0) sync_own(slot, SMZ_SYNC_SRM, fs, fl);
             sram_dirty = 0;
             if (coop_run) costate_write();
-            if (proof_dirty) { save_proof(slot + 1, &proof); proof_dirty = 0; }
+            if (proof_dirty) { save_proof(slot + 1, &proof, 0); proof_dirty = 0; }
             if (daily_dirty) { online_daily_save(&dr); daily_dirty = 0; }
             if (disc.dirty) {
                 char text[8192];
@@ -3574,7 +3587,7 @@ static void play(int slot, int game_save_only)
     snapshot_run(&run, &trk, finished);
     smz_counters_text(&g_goalc, run.goals, sizeof run.goals);
     store_run_save(slot + 1, &run);
-    if (proof_dirty) save_proof(slot + 1, &proof);
+    if (proof_dirty) save_proof(slot + 1, &proof, 0);
     if (daily_dirty) online_daily_save(&dr);
     if (disc.dirty) {
         char text[8192];
@@ -3775,6 +3788,7 @@ static int race_build(char *err, size_t cap, int coop)
         for (int i = 0; i < 7; i++) remove(store_path("runs/slot%d.%s", dest, OLD[i]));
         rom_file(&j.run, j.run.rom_path, sizeof j.run.rom_path);
         j.run.created = j.run.last_played = (int64_t)time(NULL) * 1000;
+        if (!coop) { race_forget_paused(); ui_race_set_paused(&ui, "", 0); }   /* its game is replaced by this one */
         if (store_keep(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) || store_run_save(dest, &j.run)) snprintf(err, cap, "cannot write the run files");
         else if (coop && store_keep(store_path("runs/slot%d.coop", COOP_SLOT), ui.race.room.code, strlen(ui.race.room.code))) snprintf(err, cap, "cannot write the run files");
         else rc = 0;
@@ -4049,6 +4063,7 @@ static void window_main(int start_slot)
         }
         race_answers();
         if (sync_poll(&ui)) refill_slots();
+        if (must_tick()) race_paused_show();
         if (!g_err_box[0] && store_lost()) snprintf(g_err_box, sizeof g_err_box, SAVE_LOST);
         {   /* a patch given on the command line, once the logo is gone; then the join screen's connection */
             int go;
@@ -4565,6 +4580,7 @@ int main(int argc, char **argv)
     window_main(start);
     sync_quit();
     store_settle();
+    store_must_again();
     if (store_lost()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SMZ3 Universe", SAVE_LOST, win);
     SDL_Quit();
     if (g_restart) update_restart(argv);

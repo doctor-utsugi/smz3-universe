@@ -184,6 +184,7 @@ const char *online_server(void)
     if (!looked) {   /* read once: a test server for a whole session */
         looked = 1;
         char *t = read_text(store_path("server.txt"));
+        if (!t && access(store_path("server.txt"), F_OK) == 0) snprintf(kept, sizeof kept, "http://127.0.0.1:9");   /* unreadable: a test never goes to the real server */
         if (t) { t[strcspn(t, " \t\r\n")] = 0; if (!strncmp(t, "http", 4)) snprintf(kept, sizeof kept, "%s", t); free(t); }
     }
     return kept[0] ? kept : default_server();
@@ -263,6 +264,7 @@ void online_mark_run(int slot, int online, int kind, const char *preset)
     if (online && kind == 1 && preset && *preset) store_keep(store_path("runs/slot%d.preset", slot), preset, strlen(preset));
     remove(store_path("runs/slot%d.token", slot));
     g_token_known[0] = 0;
+    store_must_drop(store_path("runs/slot%d.finish", slot)); store_must_drop(store_path("runs/slot%d.proof", slot));   /* an older run's */
     remove(store_path("runs/slot%d.finish", slot));
     remove(store_path("runs/slot%d.proof", slot));
     if (online) {
@@ -491,7 +493,7 @@ void online_queue_finish(int slot, int64_t time_ms, int seed)
     if (access(store_path("runs/slot%d.token", slot), F_OK) != 0) { store_write(store_path("runs/slot%d.result", slot), "Not on the ladder: no connection during the run", 47); return; }
     char t[48];
     int n = snprintf(t, sizeof t, "%lld %d", (long long)time_ms, seed);
-    store_keep(store_path("runs/slot%d.finish", slot), t, (size_t)n);
+    store_must(store_path("runs/slot%d.finish", slot), t, (size_t)n);
 }
 
 int online_ladder_result(int slot, char *out, size_t cap)
@@ -653,7 +655,7 @@ void online_daily_queue_finish(int64_t time_ms)
     char t[32];
     int n = snprintf(t, sizeof t, "%lld", (long long)time_ms);
     remove(store_path("runs/daily.result"));
-    store_keep(store_path("runs/daily.finish"), t, (size_t)n);
+    store_must(store_path("runs/daily.finish"), t, (size_t)n);
 }
 
 int online_daily_result(char *out, size_t cap)

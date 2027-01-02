@@ -157,17 +157,58 @@ index 0000000..3b74ae7
 +{"Castle Tower": [239, 192, 239, 192], "Dark World Mire": [18, 860, 18, 860], "Dark World North East": [224, 561, 432, 711], "Dark World North West": [23, 560, 163, 768], "Dark World South": [23, 806, 286, 851], "Dark World Death Mountain East": [398, 509, 404, 548], "Dark World Death Mountain West": [274, 549, 274, 549], "Desert Palace": [34, 378, 34, 378], "Eastern Palace": [459, 188, 459, 188], "Ganon's Tower": [268, 495, 268, 495], "Hyrule Castle": [239, 216, 239, 216], "Ice Palace": [381, 893, 381, 893], "Light World Death Mountain East": [381, 9, 413, 103], "Light World Death Mountain West": [194, 9, 233, 90], "Light World North East": [383, 65, 458, 214], "Light World North West": [11, 24, 288, 273], "Light World South": [9, 312, 428, 450], "Misery Mire": [35, 877, 35, 877], "Palace of Darkness": [459, 669, 459, 669], "Skull Woods": [18, 510, 18, 510], "Swamp Palace": [224, 927, 224, 927], "Thieves' Town": [59, 710, 59, 710], "Tower of Hera": [268, 23, 268, 23], "Turtle Rock": [451, 513, 451, 513]}
 \ No newline at end of file
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/LemuroidApplication.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/LemuroidApplication.kt
-index 42f7999..bf87598 100644
+index 42f7999..49993ac 100644
 --- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/LemuroidApplication.kt
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/LemuroidApplication.kt
 @@ -25,6 +25,7 @@ class LemuroidApplication : DaggerApplication(), HasWorkerInjector, ImageLoaderF
      @SuppressLint("CheckResult")
      override fun onCreate() {
          super.onCreate()
-+        com.swordfish.lemuroid.app.mobile.feature.runs.OnlineLadder.ownDir = getExternalFilesDir(null)   // every process: the game's too
++        com.swordfish.lemuroid.app.mobile.feature.runs.OnlineLadder.init(this)   // every process: the game's too
  
          val initializeComponent =
              if (isMainProcess()) {
+@@ -33,11 +34,39 @@ class LemuroidApplication : DaggerApplication(), HasWorkerInjector, ImageLoaderF
+                 GameProcessInitializer::class.java
+             }
+ 
+-        AppInitializer.getInstance(this).initializeComponent(initializeComponent)
++        if (!isMainProcess() || hasRoom()) AppInitializer.getInstance(this).initializeComponent(initializeComponent)
++        else noRoom = true
+ 
+         DynamicColors.applyToActivitiesIfAvailable(this)
+     }
+ 
++    private var noRoom = false
++
++    /** The databases need to write to open, and with no free storage at all they throw on their own threads and close the app. */
++    private fun hasRoom(): Boolean {
++        val probe = java.io.File(filesDir, "room.probe")
++        return runCatching { probe.writeBytes(ByteArray(512 * 1024)) }.isSuccess.also { probe.delete() }
++    }
++
++    /** True when [activity] must not go on: the storage was full at the start. Says so, and opens it again once there is room. */
++    fun waitsForRoom(activity: android.app.Activity): Boolean {
++        if (!noRoom) return false
++        android.app.AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
++            .setTitle("The storage is full")
++            .setMessage("SMZ3 needs a little room to open. Your runs are safe: free some storage and try again.")
++            .setCancelable(false)
++            .setPositiveButton("Try again") { _, _ ->
++                if (hasRoom()) {
++                    noRoom = false
++                    AppInitializer.getInstance(this).initializeComponent(MainProcessInitializer::class.java)
++                }
++                activity.recreate()
++            }
++            .setNegativeButton("Close") { _, _ -> activity.finish() }
++            .show()
++        return true
++    }
++
+     override fun attachBaseContext(base: Context) {
+         super.attachBaseContext(base)
+         ContextHandler.attachBaseContext(base)
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/LemuroidApplicationModule.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/LemuroidApplicationModule.kt
 index f916da0..9839209 100644
 --- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/LemuroidApplicationModule.kt
@@ -1258,7 +1299,7 @@ index 0000000..487f857
 +    abstract class Module
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/main/MainActivity.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/main/MainActivity.kt
-index 57f2e76..94dbe5e 100644
+index 57f2e76..b02880b 100644
 --- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/main/MainActivity.kt
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/main/MainActivity.kt
 @@ -1,5 +1,10 @@
@@ -1281,10 +1322,11 @@ index 57f2e76..94dbe5e 100644
  class MainActivity : RetrogradeComponentActivity(), BusyActivity {
      @Inject
      lateinit var gameLaunchTaskHandler: GameLaunchTaskHandler
-@@ -115,6 +122,20 @@ class MainActivity : RetrogradeComponentActivity(), BusyActivity {
+@@ -115,6 +122,21 @@ class MainActivity : RetrogradeComponentActivity(), BusyActivity {
              SystemBarStyle.dark(Color.TRANSPARENT),
          )
          super.onCreate(savedInstanceState)
++        if ((application as com.swordfish.lemuroid.app.LemuroidApplication).waitsForRoom(this)) return
 +        com.swordfish.lemuroid.app.mobile.feature.runs.AppBackup.finish(applicationContext)   // a backup being brought back when the app closed
 +
 +        // On a dual-screen device the launcher on the bottom screen starts the app there; the menu belongs on the main (top) screen.
@@ -1302,7 +1344,7 @@ index 57f2e76..94dbe5e 100644
  
          GlobalScope.safeLaunch {
              reviewManager.initialize(applicationContext)
-@@ -126,6 +147,16 @@ class MainActivity : RetrogradeComponentActivity(), BusyActivity {
+@@ -126,6 +148,16 @@ class MainActivity : RetrogradeComponentActivity(), BusyActivity {
          }
      }
  
@@ -1319,7 +1361,7 @@ index 57f2e76..94dbe5e 100644
      @OptIn(ExperimentalMaterial3Api::class)
      @Composable
      private fun MainScreen(navController: NavHostController) {
-@@ -135,7 +166,7 @@ class MainActivity : RetrogradeComponentActivity(), BusyActivity {
+@@ -135,7 +167,7 @@ class MainActivity : RetrogradeComponentActivity(), BusyActivity {
              val currentRoute =
                  currentDestination?.route
                      ?.let { MainRoute.findByRoute(it) }
@@ -1328,7 +1370,7 @@ index 57f2e76..94dbe5e 100644
  
              val infoDialogDisplayed =
                  remember {
-@@ -172,176 +203,48 @@ class MainActivity : RetrogradeComponentActivity(), BusyActivity {
+@@ -172,176 +204,52 @@ class MainActivity : RetrogradeComponentActivity(), BusyActivity {
                      .collectAsState(MainViewModel.UiState())
                      .value
  
@@ -1510,6 +1552,10 @@ index 57f2e76..94dbe5e 100644
 +                            retrogradeDb = retrogradeDb,
 +                            onContinue = { run, loadState, failed ->
 +                                scope.launch { try {
++                                    if (!com.swordfish.lemuroid.lib.storage.DirectoriesManager(applicationContext).ready()) {
++                                        failed("Saves out of reach: restart the device")
++                                        return@launch
++                                    }
 +                                    val owned = run.romPath.isNotEmpty() && java.io.File(run.romPath).exists()
 +                                    val found = if (owned) {
 +                                        RunGenerator.registerGame(applicationContext, retrogradeDb, run.slot, run.name)
@@ -1540,6 +1586,14 @@ index 57f2e76..94dbe5e 100644
                          )
                      }
                  }
+@@ -395,6 +303,7 @@ class MainActivity : RetrogradeComponentActivity(), BusyActivity {
+ 
+         when (requestCode) {
+             BaseGameActivity.REQUEST_PLAY_GAME -> {
++                com.swordfish.lemuroid.app.mobile.feature.runs.MustKeep.takeOver(applicationContext, data)
+                 GlobalScope.safeLaunch {
+                     gameLaunchTaskHandler.handleGameFinish(
+                         true,
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/main/MainNavigationRoutes.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/main/MainNavigationRoutes.kt
 index b4a1df8..3811237 100644
 --- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/main/MainNavigationRoutes.kt
@@ -1584,10 +1638,10 @@ index b4a1df8..3811237 100644
      SYSTEMS(MainRoute.SYSTEMS, R.string.title_systems, Icons.Filled.VideogameAsset, Icons.Outlined.VideogameAsset),
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt
 new file mode 100644
-index 0000000..b9b3c0b
+index 0000000..0a4c642
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,151 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -1613,7 +1667,7 @@ index 0000000..b9b3c0b
 +    private const val MARK = "smz3-backup.txt"   // the zip's last entry: one without it was cut short
 +    const val NAME = "smz3-backup.zip"
 +
-+    private fun saves(context: Context) = com.swordfish.lemuroid.lib.storage.DirectoriesManager(context).let { mapOf("saves" to it.getSavesDirectory(), "states" to it.getStatesDirectory()) }
++    private fun saves(context: Context) = com.swordfish.lemuroid.lib.storage.DirectoriesManager(context).let { check(it.ready()) { "the saves are out of reach" }; mapOf("saves" to it.getSavesDirectory(), "states" to it.getStatesDirectory()) }
 +
 +    /** False when the downloaded APK is signed with another key than this app (it could not install over it). */
 +    fun sameSigner(context: Context, apk: File): Boolean = runCatching {
@@ -1681,6 +1735,7 @@ index 0000000..b9b3c0b
 +    /** Unpacks the zip aside and, once whole, puts it in the place of what is here. Throws with nothing changed when the zip
 +     * is bad or does not fit. Off the main thread; the app has to start again after it. */
 +    fun restore(context: Context, uri: Uri) {
++        saves(context)
 +        val part = part(context)
 +        part.deleteRecursively()
 +        try {
@@ -1854,10 +1909,10 @@ index 0000000..6bf54b9
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/CloudSync.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/CloudSync.kt
 new file mode 100644
-index 0000000..d74f8d6
+index 0000000..9eb0fb4
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/CloudSync.kt
-@@ -0,0 +1,446 @@
+@@ -0,0 +1,447 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -2248,6 +2303,7 @@ index 0000000..d74f8d6
 +
 +    private fun job(context: Context, game: String, slot: Int, push: Boolean, force: Boolean): Array<String>? {
 +        val run = RunStore.load(context, slot, game) ?: return null
++        check(DirectoriesManager(context).ready()) { "the saves are out of reach" }   // missing here is not deleted
 +        val files = RunFiles(context, game, slot, "")
 +        val online = online(context, game, slot)
 +        val proof = if (online) runCatching { File(RunStore.runsDir(context, game), "slot$slot.proof").readText() }.getOrDefault("") else ""
@@ -2306,10 +2362,10 @@ index 0000000..d74f8d6
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt
 new file mode 100644
-index 0000000..11473cc
+index 0000000..9270ec7
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/DailyChallenge.kt
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,218 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -2480,7 +2536,8 @@ index 0000000..11473cc
 +    @Synchronized
 +    fun queueFinish(context: Context, timeMs: Long) {
 +        resultFile(context).delete()
-+        runCatching { finishFile(context).putText(timeMs.toString()) }
++        val app = context.applicationContext
++        MustKeep.put(app, finishFile(context), timeMs.toString().toByteArray()) { flush(app) }
 +    }
 +
 +    /** What the server answered to the finish, a line for the player; null while nothing came back. */
@@ -2679,10 +2736,10 @@ index 0000000..1f7a621
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 new file mode 100644
-index 0000000..858f228
+index 0000000..72473d1
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
-@@ -0,0 +1,1554 @@
+@@ -0,0 +1,1563 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Ap
@@ -3107,7 +3164,7 @@ index 0000000..858f228
 +                pendingMonthly[m].set(OnlineLadder.monthly(context, game)); pendingWeekly[m].set(OnlineLadder.weekly(context, game))
 +            }
 +        }.start()
-+        Thread { DailyChallenge.flush(context); OnlineLadder.flushGoals(context) }.start()   // a challenge finished offline, world goal reports not sent
++        Thread { DailyChallenge.flush(context); OnlineLadder.flush(context) }.start()   // what was finished offline, world goal reports not sent
 +        CloudSync.attach(context)
 +        refreshSlots()
 +        onDispose { }
@@ -3452,6 +3509,9 @@ index 0000000..858f228
 +    }
 +
 +    /** Start or Continue on the Daily screen: makes the window's run in the daily slot unless it is there, then plays it. */
++    /** Before anything that counts for others begins: without the saves folder its game would not open. */
++    suspend fun savesReady() = withContext(Dispatchers.IO) { com.swordfish.lemuroid.lib.storage.DirectoriesManager(context).ready() }
++
 +    fun startDaily() {
 +        val window = Smz3Native.uiDailyWindow()
 +        if (DailyChallenge.kept(context, window)) { RunStore.load(context, DailyChallenge.SLOT)?.let { play(it, false) }; return }
@@ -3466,6 +3526,7 @@ index 0000000..858f228
 +                        needRoms(RunGenerator.wrongBaseRom, RunStore.mode) { startDaily() }
 +                        return@launch
 +                    }
++                if (!savesReady()) error("Saves out of reach: restart the device")
 +                val (attempt, server) = withContext(Dispatchers.IO) { DailyChallenge.start(context, window) }.getOrThrow()
 +                val made = Smz3Native.dailySettingsJson(server, attempt.check).ifEmpty { error("The challenge's settings do not fit") }
 +                Smz3Native.uiSetPlando(null)
@@ -3550,7 +3611,9 @@ index 0000000..858f228
 +                val settings = JSONObject(raw)
 +                if (RunStore.mode == "smz3" && !Smz3Native.raceApplyStart(rom, raw)) error("The Draft's start does not fit")   // Drafts are SMZ3's
 +                RunStore.delete(context, RaceClient.SLOT)
++                RaceClient.forgetPaused(context)   // a paused race's game was the one just deleted
 +                RaceClient.forgetLive(context)
++                Smz3Native.uiRaceSetPaused("", 0L)
 +                RunStore.goalsFile(context, RaceClient.SLOT).delete()   // a Draft's kills and rupees count from zero
 +                val romFile = RunStore.newRomFile(context, usedSeed, raw)
 +                romFile.putBytes(rom)
@@ -3640,7 +3703,7 @@ index 0000000..858f228
 +            val code = room!!.optString("code")
 +            RaceClient.keepPaused(context, code, room.optLong("resumeAt"), runCatching { RaceClient.autoFile(context).readBytes() }.getOrNull())
 +            val p = RaceClient.paused(context)?.takeIf { it.code == code }
-+            if (p == null) { Smz3Native.uiRaceFail("Not saved: is the storage full?"); return true }   // the way back stays
++            if (p == null) { RaceClient.forgetPaused(context); Smz3Native.uiRaceFail("Not saved: is the storage full?"); return true }   // the way back stays
 +            RaceClient.forgetLive(context)
 +            resumePausedRace(p, run)
 +            return true
@@ -3858,7 +3921,10 @@ index 0000000..858f228
 +                else if (coop) { f.put("public", info[2] == "1"); if (info.getOrNull(8) == "none") f.put("share", "none") } else f.put("format", info[0]).put("size", info[1].toInt()).put("public", info[2] == "1")   // a co-op room takes no format
 +                RaceClient.forget()
 +                RaceClient.coop = coop
-+                RaceClient.send(if (act == Act.RACE_CREATE) "create" else "join", f, false, if (coop && act == Act.RACE_JOIN) RaceClient.coopReturn(context, info[3]) else null)
++                scope.launch {
++                    if (savesReady()) RaceClient.send(if (act == Act.RACE_CREATE) "create" else "join", f, false, if (coop && act == Act.RACE_JOIN) RaceClient.coopReturn(context, info[3]) else null)
++                    else { Smz3Native.uiRaceFail("Saves out of reach: restart the device"); version++ }
++                }
 +            }
 +            Act.RACE_FIND -> { RaceClient.coop = Smz3Native.uiRaceCoop(); RaceClient.find() }
 +            Act.RACE_CLOSE -> RaceClient.send(if (Smz3Native.uiRaceCoop()) "start" else "close", null, true)
@@ -4239,10 +4305,10 @@ index 0000000..858f228
 +private fun Color.toArgb(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
 new file mode 100644
-index 0000000..9fdd68d
+index 0000000..2fa7070
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
-@@ -0,0 +1,420 @@
+@@ -0,0 +1,443 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -4259,14 +4325,32 @@ index 0000000..9fdd68d
 + */
 +object OnlineLadder {
 +    const val BASE = "https://api.smz3.com"
++    private const val NOWHERE = "http://127.0.0.1:9"   // a server.txt never read yet: no server at all
 +
-+    /** The app's own folder on the shared storage (Android/data/<package>/files): it can always read a file put there. */
-+    @Volatile var ownDir: File? = null
++    /** A server.txt in the app's own folder (it can always read a file put there) or in /sdcard/SMZ3 names a staging copy for tests. */
++    private val named by lazy {   // by its path: asking Android for the folder at the start can wait on a storage not ready yet
++        val card = android.os.Environment.getExternalStorageDirectory()
++        listOf(File(card, "Android/data/$pkg/files/server.txt"), File(card, "SMZ3/server.txt"))
++    }
++    private var pkg = ""
++    private var kept: File? = null
 +
-+    /** The server every online call goes to: a server.txt in [ownDir] or /sdcard/SMZ3 names a staging copy for tests, else
-+     * the real one. Read on each call, so the file takes effect without a restart. */
-+    fun server(): String = listOfNotNull(ownDir?.let { File(it, "server.txt") }, File("/sdcard/SMZ3/server.txt"))
-+        .firstNotNullOfOrNull { f -> runCatching { f.readText().trim() }.getOrNull()?.takeIf { it.startsWith("http") } } ?: BASE
++    fun init(context: Context) {
++        pkg = context.packageName
++        kept = File(context.filesDir, "server.kept")
++    }
++
++    /** The server every online call goes to: the staging copy a server.txt names, else the real one. Read on each call, so the
++     * file takes effect without a restart. One that cannot be read now is the last one read: a test never ends up on the real server. */
++    fun server(): String {
++        fun read(f: File) = runCatching { f.readText().trim() }.getOrNull()?.takeIf { it.startsWith("http") }
++        val last = kept?.let(::read)
++        named.firstNotNullOfOrNull(::read)?.let { if (it != last) kept?.keepText(it); return it }
++        if (last == null) return if (named.any { it.exists() }) NOWHERE else BASE
++        val gone = named[0].parentFile?.list()?.contains("server.txt") == false && File("/sdcard").list() != null && !named[1].exists()
++        if (gone) kept?.delete()
++        return if (gone) BASE else last
++    }
 +
 +    fun staging(): Boolean = server() != BASE
 +
@@ -4338,12 +4422,15 @@ index 0000000..9fdd68d
 +
 +    /** Writes the checks [noteChecks] kept in memory: while the game stands still, and before a finish reads the proof. */
 +    @Synchronized
-+    fun flushProof(context: Context) {
++    fun flushProof(context: Context, finish: Boolean = false) {   // finish: the one sent with the time, kept until it is written
 +        if (proofPending.isEmpty() || proofSlot < 0) return
 +        val f = proofFile(context, proofSlot, proofGame)
 +        val had = f.length()
 +        runCatching { f.appendText(proofPending.toString()) }.onSuccess { proofPending.setLength(0) }
-+            .onFailure { runCatching { java.io.RandomAccessFile(f, "rw").use { it.setLength(had) } } }   // whole again with the next one
++            .onFailure {
++                runCatching { java.io.RandomAccessFile(f, "rw").use { it.setLength(had) } }   // whole again with the next one
++                if (finish) { MustKeep.put(context, f, (runCatching { f.readText() }.getOrDefault("") + proofPending).toByteArray()); proofPending.setLength(0) }
++            }
 +    }
 +
 +    @Volatile private var playSlot = -1
@@ -4373,6 +4460,7 @@ index 0000000..9fdd68d
 +        presetFile(context, slot).delete()
 +        if (online && kind == "original" && preset.isNotEmpty()) runCatching { presetFile(context, slot).putText(preset) }
 +        tokenFile(context, slot).delete()
++        MustKeep.drop(finishFile(context, slot)); MustKeep.drop(proofFile(context, slot))   // an older run's
 +        finishFile(context, slot).delete()
 +        proofFile(context, slot).delete()
 +        synchronized(this) { if (proofSlot == slot && proofGame == RunStore.mode) { proofPending.setLength(0); proofSlot = -1 } }   // another run's checks still go to its file
@@ -4477,7 +4565,8 @@ index 0000000..9fdd68d
 +    fun queueFinish(context: Context, slot: Int, timeMs: Long, seed: String) {
 +        resultFile(context, slot).delete()
 +        if (!tokenFile(context, slot).exists()) { if (slotKind(context, slot) != 0) runCatching { resultFile(context, slot).putText("Not on the ladder: no connection during the run") }; return }
-+        finishFile(context, slot).keepText("$timeMs $seed")
++        val app = context.applicationContext
++        MustKeep.put(app, finishFile(context, slot), "$timeMs $seed".toByteArray()) { flush(app) }
 +    }
 +
 +    /** What the server answered to the slot's finish, a line for the player; null while nothing came back. */
@@ -4665,7 +4754,7 @@ index 0000000..9fdd68d
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt
 new file mode 100644
-index 0000000..726d846
+index 0000000..71bbadb
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt
 @@ -0,0 +1,285 @@
@@ -4752,11 +4841,11 @@ index 0000000..726d846
 +    }.getOrNull()
 +
 +    fun keepPaused(context: Context, code: String, resumeAt: Long, state: ByteArray?) {
-+        if (state != null) writeWhole(stateFile(context), state)
-+        File(File(context.filesDir, "runs").apply { mkdirs() }, "race.paused").keepText("${synchronized(lock) { token }}\n$code\n$resumeAt\n")
++        if (state != null) MustKeep.put(context, stateFile(context), state)
++        File(File(context.filesDir, "runs").apply { mkdirs() }, "race.paused").let { MustKeep.put(context, it, "${synchronized(lock) { token }}\n$code\n$resumeAt\n".toByteArray()) }
 +    }
 +
-+    fun forgetPaused(context: Context) { File(File(context.filesDir, "runs"), "race.paused").delete(); stateFile(context).delete() }
++    fun forgetPaused(context: Context) { MustKeep.drop(stateFile(context)); MustKeep.drop(File(File(context.filesDir, "runs"), "race.paused")); File(File(context.filesDir, "runs"), "race.paused").delete(); stateFile(context).delete() }
 +
 +    /** A race running in the game on this device, kept until the game closes on purpose: after a crash or a force stop
 +     * the menu offers it again ("Back to the race"), with the race's own autosave beside it (never a state slot). */
@@ -5494,10 +5583,10 @@ index 0000000..91f0bba
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
 new file mode 100644
-index 0000000..e80cedd
+index 0000000..a3d2653
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,281 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -5522,6 +5611,64 @@ index 0000000..e80cedd
 +/** [putText] for play, where a full storage must not close the game: false when it was not written. */
 +fun File.keepText(text: String): Boolean =
 +    runCatching { putText(text) }.onFailure { timber.log.Timber.e(it, "$name not written") }.isSuccess
++
++/** What is written only once (a finish, a paused race): refused by a full storage, it waits with those after it, in order, and is
++ * tried again every few seconds while the app is open. */
++object MustKeep {
++    private class Wait(val file: File, val data: ByteArray, val then: () -> Unit)
++    private val waiting = ArrayList<Wait>()
++
++    /** False when it has to wait; [then] runs once it is written, off the main thread. */
++    @Synchronized
++    fun put(context: Context, file: File, data: ByteArray, then: () -> Unit = {}): Boolean {
++        waiting.removeAll { it.file == file }
++        if (waiting.isEmpty() && runCatching { file.putBytes(data) }.isSuccess) return true
++        waiting.add(Wait(file, data, then))
++        if (waiting.size > 1) return false
++        val app = context.applicationContext
++        android.os.Handler(android.os.Looper.getMainLooper()).post {
++            android.widget.Toast.makeText(app, "Not saved: free some storage and keep SMZ3 open", android.widget.Toast.LENGTH_LONG).show()
++        }
++        Thread { while (true) { Thread.sleep(5000); if (again()) return@Thread } }.start()
++        return false
++    }
++
++    /** The game's process ends with its activity: what still waits goes to the menu's in the result, packed (a binder takes 1 MB). */
++    @Synchronized
++    fun handOver(context: Context, result: android.content.Intent) {
++        var room = 600_000
++        val files = ArrayList<String>()
++        for (w in waiting) {
++            val packed = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(w.data) } }.toByteArray()
++            if (packed.size > room) break   // those after it go with it
++            room -= packed.size
++            val name = w.file.relativeTo(context.filesDir).path
++            result.putExtra("must:$name", packed)
++            files.add(name)
++        }
++        if (files.isNotEmpty()) result.putStringArrayListExtra("must", files)
++    }
++
++    fun takeOver(context: Context, result: android.content.Intent?) {
++        val app = context.applicationContext
++        for (name in result?.getStringArrayListExtra("must") ?: return) {
++            val data = java.util.zip.GZIPInputStream((result.getByteArrayExtra("must:$name") ?: continue).inputStream()).use { it.readBytes() }
++            val sent = { OnlineLadder.flush(app); DailyChallenge.flush(app) }
++            if (put(app, File(app.filesDir, name), data, sent)) Thread { sent() }.start()
++        }
++    }
++
++    @Synchronized
++    fun drop(file: File) { waiting.removeAll { it.file == file } }
++
++    /** True when nothing waits. */
++    private fun again(): Boolean {
++        val done = ArrayList<Wait>()
++        synchronized(this) { while (waiting.isNotEmpty() && runCatching { waiting[0].file.putBytes(waiting[0].data) }.isSuccess) done.add(waiting.removeAt(0)) }
++        done.forEach { it.then() }
++        return synchronized(this) { waiting.isEmpty() }
++    }
++}
 +
 +/** One saved SMZ3 run. [gameId] points at the ROM in the Lemuroid library; the summary is refreshed while the run is played. */
 +data class Run(
@@ -5654,7 +5801,8 @@ index 0000000..e80cedd
 +    fun loadAll(context: Context): List<Run?> = (0 until SLOTS).map { load(context, it) }
 +
 +    @Synchronized
-+    fun save(context: Context, run: Run, game: String = mode) {
++    /** [must]: the finish, kept until it is written (false when it has to wait) instead of thrown. */
++    fun save(context: Context, run: Run, game: String = mode, must: Boolean = false): Boolean {
 +        val id = run.id.ifEmpty {
 +            com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Native.syncNewId(letter(game), java.security.SecureRandom().nextLong())
 +        }
@@ -5666,7 +5814,9 @@ index 0000000..e80cedd
 +            .put("logic", run.logic).put("keysanity", run.keysanity)
 +            .put("romPath", run.romPath).put("seed", run.seed).put("settings", run.settings).put("mapMode", run.mapMode).put("completedAt", run.completedAt)
 +            .put("saveMs", run.saveMs).put("saveZelda", run.saveZelda).put("saveMetroid", run.saveMetroid).put("id", id)
++        if (must) return MustKeep.put(context, file(context, run.slot, game), json.toString().toByteArray())
 +        file(context, run.slot, game).putText(json.toString())
++        return true
 +    }
 +
 +    fun discoveryFile(context: Context, slot: Int, game: String = mode) = File(runsDir(context, game), "slot$slot.disc.json")
@@ -5699,6 +5849,7 @@ index 0000000..e80cedd
 +
 +    fun delete(context: Context, slot: Int) {
 +        val rom = romFile(context, slot)
++        MustKeep.drop(file(context, slot, mode))
 +        file(context, slot, mode).delete()
 +        rom.delete()
 +        clearExtras(context, slot)
@@ -5888,7 +6039,7 @@ index 70ae399..1cee607 100644
      const val RESULT_RESET = "RESULT_RESET"
      const val RESULT_SAVE = "RESULT_SAVE"
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt
-index 6d06420..f888f8e 100644
+index 6d06420..f96a845 100644
 --- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt
 @@ -21,6 +21,7 @@ import com.swordfish.lemuroid.app.shared.ImmersiveActivity
@@ -6131,7 +6282,15 @@ index 6d06420..f888f8e 100644
          val handled = baseGameScreenViewModel.sendKeyEvent(keyCode, event)
          if (handled) {
              return true
-@@ -329,9 +449,28 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+@@ -304,6 +424,7 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+                 putExtra(PLAY_GAME_RESULT_LEANBACK, intent.getBooleanExtra(EXTRA_LEANBACK, false))
+             }
+ 
++        com.swordfish.lemuroid.app.mobile.feature.runs.MustKeep.handOver(applicationContext, resultIntent)
+         setResult(RESULT_OK, resultIntent)
+         finishAndExitProcess()
+     }
+@@ -329,9 +450,28 @@ abstract class BaseGameActivity : ImmersiveActivity() {
          finishAndExitProcess()
      }
  
@@ -6160,7 +6319,7 @@ index 6d06420..f888f8e 100644
              delay(animationDuration().toLong())
              GameService.requestTermination()
          }
-@@ -343,14 +482,37 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+@@ -343,14 +483,37 @@ abstract class BaseGameActivity : ImmersiveActivity() {
          finishTriggered = true
      }
  
@@ -6201,7 +6360,7 @@ index 6d06420..f888f8e 100644
          if (!isChangingConfigurations) {
              GameService.requestTermination()
          }
-@@ -381,7 +543,7 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+@@ -381,7 +544,7 @@ abstract class BaseGameActivity : ImmersiveActivity() {
                  }
              }
              if (data?.getBooleanExtra(GameMenuContract.RESULT_QUIT, false) == true) {
@@ -6210,7 +6369,7 @@ index 6d06420..f888f8e 100644
              }
              if (data?.hasExtra(GameMenuContract.RESULT_CHANGE_DISK) == true) {
                  val index = data.getIntExtra(GameMenuContract.RESULT_CHANGE_DISK, 0)
-@@ -397,16 +559,9 @@ abstract class BaseGameActivity : ImmersiveActivity() {
+@@ -397,16 +560,9 @@ abstract class BaseGameActivity : ImmersiveActivity() {
                  }
              }
              if (data?.hasExtra(GameMenuContract.RESULT_ENABLE_FAST_FORWARD) == true) {
@@ -13244,10 +13403,10 @@ index 0000000..56023f2
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3RaceOverlay.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3RaceOverlay.kt
 new file mode 100644
-index 0000000..506a417
+index 0000000..7c28235
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3RaceOverlay.kt
-@@ -0,0 +1,768 @@
+@@ -0,0 +1,771 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
 +import android.app.Activity
@@ -13547,7 +13706,7 @@ index 0000000..506a417
 +        Smz3RaceState.canPause = false
 +        Smz3RaceState.askPause = null
 +        Smz3RaceState.onKey = null
-+        RaceClient.forgetLive(activity)   // closed on purpose: no way back to it from the menu
++        if (!kept || RaceClient.paused(activity) != null) RaceClient.forgetLive(activity)   // closed on purpose: no way back to it; a pause not kept needs it
 +        setHeld(false)
 +        // back from a pause and gone again counts as abandoning; a game paused here only closes
 +        val leaving = (state == "running" && myTime() < 0 && !kept) || (state == "paused" && back)
@@ -13725,12 +13884,15 @@ index 0000000..506a417
 +                    Smz3Tracker.stateLoaded = 3
 +                    view.setHeld(false); Thread.sleep(40); view.setHeld(true)   // one frame, so the picture shows while waiting
 +                }
-+                RaceClient.stateFile(activity).delete()
 +                RaceClient.send("back", null, true)
 +                backSent = true
 +            }.start()
 +        }
-+        if (back && (state == "finished" || state == "cancelled" || (state == "running" && goIn <= 0))) { back = false; RaceClient.forgetPaused(activity) }
++        if (back && (state == "finished" || state == "cancelled" || (state == "running" && goIn <= 0))) {
++            back = false
++            if (state == "running") RaceClient.stateFile(activity).renameTo(RaceClient.autoFile(activity))   // the way back until the first autosave
++            RaceClient.forgetPaused(activity)
++        }
 +        // back after a crash: the autosave of this race loads once, before the game moves
 +        if (autoPending && primed && Smz3Rewind.view != null && Smz3Tracker.latest.value != null) {
 +            autoPending = false
@@ -14919,7 +15081,7 @@ index 0000000..f2da9c3
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 new file mode 100644
-index 0000000..5eeb8e0
+index 0000000..11e39fd
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 @@ -0,0 +1,611 @@
@@ -15095,8 +15257,8 @@ index 0000000..5eeb8e0
 +    }
 +
 +    @Synchronized
-+    private fun writePending(context: Context) {
-+        pendingRun?.let { (_, run) -> if (runCatching { RunStore.save(context, run) }.isSuccess) pendingRun = null }   // else with the next one
++    private fun writePending(context: Context, finish: Boolean = false) {
++        pendingRun?.let { (_, run) -> if (runCatching { RunStore.save(context, run, must = finish) }.isSuccess) pendingRun = null }   // else with the next one
 +        pendingGoals?.let { (slot, text) -> if (RunStore.goalsFile(context, slot).keepText(text)) pendingGoals = null }
 +        pendingRecent?.let { (f, text) -> if (f.keepText(text)) pendingRecent = null }
 +        pendingDisc?.let { (f, text) -> if (f.keepText(text)) pendingDisc = null }
@@ -15432,7 +15594,7 @@ index 0000000..5eeb8e0
 +                    val finishing = s[0] == 3 && !finishedSaved
 +                    if (--saveCountdown <= 0 || finishing || flushing) {
 +                        saveCountdown = 10
-+                        if (finishing) OnlineLadder.flushProof(context)   // the finish sends the proof's file
++                        if (finishing) OnlineLadder.flushProof(context, true)   // the finish sends the proof's file
 +                        if (memRunSlot != slot) { memRun = RunStore.load(context, slot); memRunSlot = slot }
 +                        memRun?.let { run ->
 +                            doneMs = if (run.completedAt != 0L) run.playTimeMs else -1L
@@ -15485,7 +15647,7 @@ index 0000000..5eeb8e0
 +                            pendingSave = null
 +                            if (finishing && run.completedAt == 0L) Smz3Native.countersFinished(totalMs)
 +                            pendingGoals = slot to Smz3Native.countersText()
-+                            if (finishing) writePending(context)   // the finish at once: the menu and the ladder read it
++                            if (finishing) writePending(context, true)   // the finish at once: the menu and the ladder read it
 +                            if (SystemClock.elapsedRealtime() >= nextGoalsReport || finishing) {
 +                                nextGoalsReport = SystemClock.elapsedRealtime() + 300_000
 +                                reportGoals(context, slot, run.id)
@@ -15753,6 +15915,18 @@ index 72c909f..ec85862 100644
  
          return allAvailableInputs + defaultOverride
      }
+diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/tv/main/MainTVActivity.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/tv/main/MainTVActivity.kt
+index 547ab33..b350d76 100644
+--- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/tv/main/MainTVActivity.kt
++++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/tv/main/MainTVActivity.kt
+@@ -51,6 +51,7 @@ class MainTVActivity : BaseTVActivity(), BusyActivity {
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++        if ((application as com.swordfish.lemuroid.app.LemuroidApplication).waitsForRoom(this)) return
+         setContentView(R.layout.activity_tv_main)
+ 
+         val factory = MainTVViewModel.Factory(applicationContext)
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/utils/android/ActivityUtils.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/utils/android/ActivityUtils.kt
 index f9be1c1..6a53ef0 100644
 --- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/utils/android/ActivityUtils.kt
@@ -18365,10 +18539,10 @@ index 26152bd..f7f4d8b 100644
  
      private fun writeMetadataToDisk(
 diff --git a/retrograde-app-shared/src/main/java/com/swordfish/lemuroid/lib/storage/DirectoriesManager.kt b/retrograde-app-shared/src/main/java/com/swordfish/lemuroid/lib/storage/DirectoriesManager.kt
-index 1f3b846..e9b051c 100644
+index 1f3b846..fcb0e73 100644
 --- a/retrograde-app-shared/src/main/java/com/swordfish/lemuroid/lib/storage/DirectoriesManager.kt
 +++ b/retrograde-app-shared/src/main/java/com/swordfish/lemuroid/lib/storage/DirectoriesManager.kt
-@@ -20,10 +20,31 @@ class DirectoriesManager(private val appContext: Context) {
+@@ -20,23 +20,51 @@ class DirectoriesManager(private val appContext: Context) {
              mkdirs()
          }
  
@@ -18383,37 +18557,51 @@ index 1f3b846..e9b051c 100644
 +            shared.mkdirs()
 +            val probe = File.createTempFile("probe", ".tmp", shared)
 +            probe.delete()
-+        }.getOrDefault(false)
++        }.getOrElse { "No space" in it.message.orEmpty() }   // full, and still where the saves are
 +        if (!usable) return fallback
-+        runCatching {
++        val moved = runCatching {
 +            fallback.listFiles()?.forEach { f ->
 +                val t = File(shared, f.name)
 +                if (!f.isFile || t.exists()) return@forEach
 +                val part = File(shared, f.name + ".part")   // in its place only when whole: a cut copy must not count as the save
 +                f.copyTo(part, overwrite = true)
 +                java.io.RandomAccessFile(part, "rw").use { it.fd.sync() }
-+                part.renameTo(t)
++                check(part.renameTo(t))
 +            }
          }
-+        return shared
++        return if (moved.isSuccess) shared else fallback   // a save that did not fit there is still read from here
 +    }
 +
 +    fun getStatesDirectory(): File =
-+        sharedDirectory("states", File(appContext.getExternalFilesDir(null), "states").apply { mkdirs() })
++        sharedDirectory("states", File(own(appContext), "states").apply { mkdirs() })
  
      fun getStatesPreviewDirectory(): File =
-         File(appContext.getExternalFilesDir(null), "state-previews").apply {
-@@ -31,9 +52,7 @@ class DirectoriesManager(private val appContext: Context) {
+-        File(appContext.getExternalFilesDir(null), "state-previews").apply {
++        File(own(appContext), "state-previews").apply {
+             mkdirs()
          }
  
      fun getSavesDirectory(): File =
 -        File(appContext.getExternalFilesDir(null), "saves").apply {
 -            mkdirs()
 -        }
-+        sharedDirectory("saves", File(appContext.getExternalFilesDir(null), "saves").apply { mkdirs() })
++        sharedDirectory("saves", File(own(appContext), "saves").apply { mkdirs() })
++
++    /** False when the system keeps the saves from the app, as after a restart with the storage full: a run would open without its save. */
++    fun ready(): Boolean = getSavesDirectory().list() != null && getStatesDirectory().list() != null
  
      fun getInternalRomsDirectory(): File =
-         File(appContext.getExternalFilesDir(null), "roms").apply {
+-        File(appContext.getExternalFilesDir(null), "roms").apply {
++        File(own(appContext), "roms").apply {
+             mkdirs()
+         }
++
++    companion object {
++        /** The app's folder on the shared storage, by its path when the system does not hand it over. */
++        fun own(context: Context): File = context.getExternalFilesDir(null)
++            ?: File(android.os.Environment.getExternalStorageDirectory(), "Android/data/${context.packageName}/files")
++    }
+ }
 diff --git a/retrograde-util/src/main/java/com/swordfish/lemuroid/common/kotlin/FileKt.kt b/retrograde-util/src/main/java/com/swordfish/lemuroid/common/kotlin/FileKt.kt
 index a844ce6..0074b33 100644
 --- a/retrograde-util/src/main/java/com/swordfish/lemuroid/common/kotlin/FileKt.kt

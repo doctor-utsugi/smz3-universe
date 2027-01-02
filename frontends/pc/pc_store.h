@@ -39,6 +39,11 @@ int store_keep(const char *path, const void *data, size_t len);
 int store_later(const char *path, const void *data, size_t len);
 /* Waits for everything store_later was given; the app does not end before it. */
 void store_settle(void);
+/* store_keep for what is written only once (a finish, a paused race): one that fails waits in memory with those after it, in
+ * order. store_must_again tries them again, 1 when the last one got written just now. Main thread only. */
+int store_must(const char *path, const void *data, size_t len);
+int store_must_again(void);
+void store_must_drop(const char *path);   /* its file is no longer wanted */
 /* 1 once after a store_keep or store_later that failed: the player is told. */
 int store_lost(void);
 

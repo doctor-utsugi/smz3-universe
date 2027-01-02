@@ -2569,14 +2569,15 @@ index 0000000..7b88009
 +#endif
 diff --git a/source/smz3online.cpp b/source/smz3online.cpp
 new file mode 100644
-index 0000000..3df479b
+index 0000000..1e44863
 --- /dev/null
 +++ b/source/smz3online.cpp
-@@ -0,0 +1,2091 @@
+@@ -0,0 +1,2120 @@
 +#include "smz3online.h"
 +#include "3dslog.h"
 +#include "smz3run.h"
 +#include "smz3coop.h"
++#include "smz3ap.h"
 +
 +#include <3ds.h>
 +#include <ctype.h>
@@ -2673,6 +2674,20 @@ index 0000000..3df479b
 +
 +static bool exists(const char *path) { struct stat st; return stat(path, &st) == 0; }
 +
++// A finish the SD card refused (full) waits here, the ladder's and the daily's: smzOnlineFinishAgain writes it once there is room.
++static struct { char path[96], text[48]; } gFinWait[2];
++
++static void finishPut(int i, const char *path, const char *text, bool wait)   // wait: its proof is not written yet
++{
++    mkdir(SMZ_DIR, 0777);
++    mkdir(ONLINE_DIR, 0777);
++    gFinWait[i].path[0] = 0;
++    if (!wait && smz_file_put(path, text, strlen(text)) == 0) return;
++    snprintf(gFinWait[i].text, sizeof gFinWait[i].text, "%s", text);
++    snprintf(gFinWait[i].path, sizeof gFinWait[i].path, "%s", path);
++    smz3SaveLost();
++}
++
 +// ---- one blocking request; returns the HTTP status or -1. The body is left in out (NUL terminated).
 +
 +// SMZ_DIR/server.txt names another server: a staging copy for tests, read once
@@ -2692,7 +2707,7 @@ index 0000000..3df479b
 +                snprintf(base, sizeof base, "%s", line);
 +            }
 +            fclose(f);
-+        }
++        } else if (smzApLost(SMZ_DIR "/server.txt", NULL)) snprintf(base, sizeof base, "http://127.0.0.1:9");   // unreadable: a test never goes to the real server
 +    }
 +    return base;
 +}
@@ -2872,6 +2887,7 @@ index 0000000..3df479b
 +    if (online && kind == 1 && preset && *preset) writeText(pathOf(ONLINE_DIR "/slot%d.preset", slot), preset, strlen(preset));
 +    remove(pathOf(ONLINE_DIR "/slot%d.token", slot)); if (gTokenSlot == slot) gTokenSlot = -1;
 +    remove(pathOf(ONLINE_DIR "/slot%d.finish", slot));
++    if (!strcmp(gFinWait[0].path, pathOf(ONLINE_DIR "/slot%d.finish", slot))) gFinWait[0].path[0] = 0;   // an older run's
 +    remove(pathOf(ONLINE_DIR "/slot%d.proof", slot));
 +    const char *k = kind == 3 ? "weekly" : kind == 2 ? "monthly" : "original";
 +    writeText(pathOf(ONLINE_DIR "/slot%d.mode", slot), k, strlen(k));
@@ -3617,19 +3633,31 @@ index 0000000..3df479b
 +    if (gHttpReady) spawn(tokenThread, (void *)(intptr_t)slot);
 +}
 +
-+void smzOnlineQueueFinish(int slot, int64_t timeMs, int seed)
++void smzOnlineQueueFinish(int slot, int64_t timeMs, int seed, bool wait)
 +{
 +    remove(pathOf(ONLINE_DIR "/slot%d.result", slot));
 +    if (!exists(pathOf(ONLINE_DIR "/slot%d.token", slot))) { writeText(pathOf(ONLINE_DIR "/slot%d.result", slot), "Not on the ladder: no connection during the run", 47); return; }
 +    char t[48];
 +    int n = snprintf(t, sizeof t, "%lld %d", (long long)timeMs, seed);
-+    writeText(pathOf(ONLINE_DIR "/slot%d.finish", slot), t, (size_t)n);
++    (void)n;
++    finishPut(0, pathOf(ONLINE_DIR "/slot%d.finish", slot), t, wait);
 +    netUp();
 +    if (gHttpReady) spawn(flushThread, NULL);
 +}
 +
 +static int gRetryState;   // 1 while a retry's send is out
 +static void retryThread(void *) { flushAll(); unbusy(&gRetryState); }
++
++bool smzOnlineFinishAgain(void)
++{
++    bool sent = false;
++    for (auto &w : gFinWait) {
++        if (!w.path[0] || smz_file_put(w.path, w.text, strlen(w.text))) continue;
++        w.path[0] = 0;
++        sent = true;
++    }
++    return sent;
++}
 +
 +void smzOnlineRetryFinishes(void)
 +{
@@ -3697,12 +3725,13 @@ index 0000000..3df479b
 +    return ok;
 +}
 +
-+void smzDailyQueueFinish(int64_t timeMs)
++void smzDailyQueueFinish(int64_t timeMs, bool wait)
 +{
 +    char t[32];
 +    int n = snprintf(t, sizeof t, "%lld", (long long)timeMs);
 +    remove(DAILY_RESULT);
-+    writeText(DAILY_FINISH, t, (size_t)n);
++    (void)n;
++    finishPut(1, DAILY_FINISH, t, wait);
 +    netUp();
 +    if (gHttpReady) spawn(flushThread, NULL);
 +}
@@ -4666,10 +4695,10 @@ index 0000000..3df479b
 +}
 diff --git a/source/smz3online.h b/source/smz3online.h
 new file mode 100644
-index 0000000..bf701f2
+index 0000000..bd09aa6
 --- /dev/null
 +++ b/source/smz3online.h
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,173 @@
 +#ifndef SMZ3ONLINE_H
 +#define SMZ3ONLINE_H
 +
@@ -4750,11 +4779,13 @@ index 0000000..bf701f2
 +// While a run is played: asks the server for the run's token (retries are the caller's job) on a thread.
 +void smzOnlineEnsureToken(int slot);
 +// Records a finished run's time and seed (original ladder) and sends it on a thread.
-+void smzOnlineQueueFinish(int slot, int64_t timeMs, int seed);
++void smzOnlineQueueFinish(int slot, int64_t timeMs, int seed, bool wait);   // wait: its proof is not on the card yet
 +// What the server answered to the slot's ladder finish: true with a line for the player, false while nothing came back.
 +bool smzOnlineLadderResult(int slot, char *out, size_t cap);
 +// Sends the finishes waiting (ladder and daily) again on a thread, one send at a time: a first send lost on the network.
 +void smzOnlineRetryFinishes(void);
++// Writes the finishes the SD card refused; true when one got written.
++bool smzOnlineFinishAgain(void);
 +// The proof of run file of a slot (loaded and saved as text, see smz3_proof.h).
 +const char *smzOnlineProofPath(int slot);
 +
@@ -4776,7 +4807,7 @@ index 0000000..bf701f2
 +void smzDailyRequestHints(const SmzDailyRun *r);
 +bool smzDailyTakeHints(SmzDailyRun *r);
 +// Records the attempt's real time at the goal and sends it on a thread; Result is the line for the player once the server answered.
-+void smzDailyQueueFinish(int64_t timeMs);
++void smzDailyQueueFinish(int64_t timeMs, bool wait);
 +bool smzDailyResult(char *out, size_t cap);
 +
 +// The window's chat (GET and POST /api/daily/chat) on a thread. Poll asks for the lines after since (the asking also counts the
@@ -4843,10 +4874,10 @@ index 0000000..bf701f2
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..c168ed6
+index 0000000..6a521be
 --- /dev/null
 +++ b/source/smz3run.cpp
-@@ -0,0 +1,8118 @@
+@@ -0,0 +1,8134 @@
 +// SMZ3 runs: the shared C menu (core/ui) drawn on the second screen, and offline generation (core/gen).
 +#include <3ds.h>
 +#include <dirent.h>
@@ -4948,7 +4979,7 @@ index 0000000..c168ed6
 +// crash or a power cut the menu offers it again. Never a state slot of the run.
 +#define RACE_LIVE_FILE RUN_DIR "/race.live"
 +#define RACE_LIVE_STATE RUN_DIR "/race.live.frz"
-+#define RACE_LIVE_TMP RUN_DIR "/race.live.tmp"
++#define RACE_LIVE_TMP RUN_DIR "/live.frz.tmp"   // not race.live.tmp: that is the token file's own while it is written
 +static struct {
 +    bool armed, on, finishSent, card, ladder, ended;
 +    bool resume, loadPending, back, skipOld, kept, paused, offlineNoted, mineShown, pick, cheered;   // the pause: resumed, loading, back, kept here, asking
@@ -5081,10 +5112,13 @@ index 0000000..c168ed6
 +
 +static void pendForget(const char *path) { for (PendText &p : pendTexts) if (p.data && !strcmp(p.path, path)) { free(p.data); p.data = NULL; } }
 +
++static bool pendAny() { for (PendText &p : pendTexts) if (p.data) return true; return false; }
++
 +static void dailyFlush();
 +
 +#define SAVE_LOST "Run not saved: is the SD card full?"
 +static volatile bool gSaveLost;   // a save did not reach the card: said in play, or in the menu
++void smz3SaveLost(void) { gSaveLost = true; }
 +
 +static void runFlush()
 +{
@@ -5098,6 +5132,7 @@ index 0000000..c168ed6
 +        free(t.data);
 +        t.data = NULL;
 +    }
++    if (!pendAny() && smzOnlineFinishAgain()) smzOnlineRetryFinishes();   // after the proof it belongs to
 +}
 +
 +static int runSave(const char *path, const SmzRun *r)
@@ -6193,6 +6228,8 @@ index 0000000..c168ed6
 +    gu.value[UIO_PLANDO] = 0;
 +    snprintf(gu.start_label, sizeof gu.start_label, "Race %s", u->race.room.code);
 +    deleteRun(SMZ_RACE_SLOT);
++    remove(RACE_PAUSED_FILE); remove(RACE_STATE_FILE);   // a paused race's game was the one just deleted
++    ui_race_set_paused(u, "", 0);
 +    bool ok = generateRun(&gu, SMZ_RACE_SLOT, message, cap, NULL, NULL, u->race.room.settings);
 +    char path[96];
 +    snprintf(path, sizeof path, "%s/slot%d.run", runDir(), SMZ_RACE_SLOT);
@@ -6271,7 +6308,7 @@ index 0000000..c168ed6
 +        remove(old);
 +        remove(coopPath("room")); remove(coopPath("costate")); remove(coopPath("costate.goals"));
 +        if (!coopHooks(&r, u)) { ok = false; snprintf(message, cap, "This co-op run cannot be played"); }
-+        else smz_file_put(codePath, u->race.room.code, strlen(u->race.room.code));
++        else if (smz_file_put(codePath, u->race.room.code, strlen(u->race.room.code))) { ok = false; snprintf(message, cap, "Not saved: is the SD card full?"); }
 +    } else if (ok) { ok = false; snprintf(message, cap, "Cannot read the co-op game"); }
 +    return ok;
 +}
@@ -6616,9 +6653,10 @@ index 0000000..c168ed6
 +    snprintf(a.password, sizeof a.password, "%s", u->ap.password);
 +    a.deathlink = u->ap.deathlink;
 +    char *t = smz_ap_settings_text(kept, &a);
-+    if (t && !smzApLost(apPath(slot), kept)) smzApWrite(apPath(slot), t, strlen(t));
++    bool put = smzApLost(apPath(slot), kept) || (t && smzApWrite(apPath(slot), t, strlen(t)));
 +    free(t); free(kept);
 +    if (what == AP_DO_OFFLINE) return slot;
++    if (!put) { ui_ap_fail(u, 0, "Not saved: is the SD card full?"); return -1; }
 +    SmzRun r;
 +    size_t n = 0;
 +    snprintf(path, sizeof path, "%s/slot%d.run", runDir(), slot);
@@ -9964,7 +10002,7 @@ index 0000000..c168ed6
 +    if ((daily || ladderSent) && !got) {   // no answer yet: a send lost on the network goes again every 10 s while the card is up
 +        u64 now = osGetTime();
 +        if (!nextRetry) nextRetry = now + 10000;
-+        else if (now >= nextRetry) { nextRetry = now + 10000; smzOnlineRetryFinishes(); }
++        else if (now >= nextRetry) { nextRetry = now + 10000; runFlush(); smzOnlineRetryFinishes(); }
 +    }
 +    else nextRetry = 0;
 +    if (daily) where = got ? res : "Sending the time ...";
@@ -10259,16 +10297,19 @@ index 0000000..c168ed6
 +}
 +
 +// The paused race this 3DS keeps: the game's state, and the token, code and resume time (as this 3DS's clock) for the menu.
++static u64 pauseAgain;   // it did not fit: tried again then, while its card is up
 +static void raceKeepPaused()
 +{
 +    snd3dsDrainMixing();
-+    impl3dsSaveState(RACE_STATE_FILE);
++    bool ok = impl3dsSaveState(RACE_STATE_FILE);
 +    snd3dsResumeMixing();
 +    char tok[100], text[200];
 +    smzRaceToken(tok, sizeof tok);
 +    int n = snprintf(text, sizeof text, "%s\n%s\n%lld\n", tok, rg.room.code, (long long)(rg.room.resume_at - rg.room.offset));
 +    mkdir(RUN_DIR, 0777);
-+    smz_file_put(RACE_PAUSED_FILE, text, (size_t)n);
++    ok = ok && smz_file_put(RACE_PAUSED_FILE, text, (size_t)n) == 0;
++    pauseAgain = ok ? 0 : osGetTime() + 5000;
++    if (!ok) gSaveLost = true;
 +}
 +
 +// The run in the co-op slot has been loaded: the room's game goes on if the menu started it.
@@ -10390,7 +10431,7 @@ index 0000000..c168ed6
 +        snd3dsDrainMixing();
 +        bool ok = impl3dsLoadState(RACE_STATE_FILE);
 +        snd3dsResumeMixing();
-+        remove(RACE_STATE_FILE);
++        if (!ok) remove(RACE_STATE_FILE);
 +        if (ok) smzRaceSend("back", "", true);
 +        else { rg.back = false; r->state = RACE_CANCELLED; snprintf(r->end_why, sizeof r->end_why, "The saved game is gone"); }
 +    }
@@ -10419,6 +10460,7 @@ index 0000000..c168ed6
 +    else if (off > 10000 && !rg.offlineNoted) { rg.offlineNoted = true; raceNews("No connection: the race goes on"); got = true; }
 +    if (off > 5 * 60000 && r->state == RACE_RUNNING) { r->state = RACE_CANCELLED; snprintf(r->end_why, sizeof r->end_why, "No connection"); got = true; }
 +    if (r->state == RACE_PAUSED && !rg.back && !rg.kept) { rg.kept = rg.card = rg.paused = true; rg.pick = false; raceKeepPaused(); got = true; }
++    else if (rg.kept && pauseAgain && osGetTime() >= pauseAgain) raceKeepPaused();
 +    const SmzRacePlayer *me = smz_race_me(r);
 +    if (me && me->time_ms >= 0 && !rg.mineShown && r->state == RACE_RUNNING) { rg.mineShown = rg.card = true; got = true; }   // a multi race goes on: the places so far
 +    if (rg.rejoin && me && me->left && !rg.ended) { rg.ended = rg.card = true; got = true; }   // away longer than the server keeps a seat
@@ -10429,12 +10471,16 @@ index 0000000..c168ed6
 +        int n = snprintf(text, sizeof text, "%s\n%s\n-1\n", tok, r->code);
 +        pendText(RACE_LIVE_FILE, text, (size_t)n);   // written with the run's files when the game stands still
 +        rg.liveOn = true;
-+    } else if (!live && rg.liveOn && r->state != RACE_NONE) liveDrop();
++    } else if (!live && rg.liveOn && r->state != RACE_NONE && !(rg.kept && pauseAgain)) liveDrop();   // with the pause not kept, the live one is the way back
 +    if (!rg.ended && (r->state == RACE_FINISHED || r->state == RACE_CANCELLED)) { rg.ended = rg.card = true; got = true; }
 +    if (rg.card && !rg.cheered && r->state != RACE_CANCELLED && raceFirst()) { rg.cheered = true; sfxPlay(SFX_FANFARE); }   // the run-complete fanfare, once
 +    if (rg.back && (r->state == RACE_FINISHED || r->state == RACE_CANCELLED || (r->state == RACE_RUNNING && raceGoIn() <= 0))) {   // going again, or over
 +        rg.back = false;
-+        remove(RACE_PAUSED_FILE);
++        static const char *const KEPT[3][2] = {{RACE_STATE_FILE, RACE_LIVE_STATE}, {RACE_STATE_FILE ".goals", RACE_LIVE_STATE ".goals"}, {RACE_PAUSED_FILE, RACE_LIVE_FILE}};
++        for (auto &k : KEPT) {   // running: the way back until the next state
++            if (r->state == RACE_RUNNING) { remove(k[1]); rename(k[0], k[1]); }
++            remove(k[0]);
++        }
 +        got = true;
 +    }
 +    if (got) dirty = true;
@@ -11965,17 +12011,18 @@ index 0000000..c168ed6
 +                size_t pl = smz_proof_format(&proof, ptxt, sizeof ptxt);
 +                if (bg) { pendText(smzOnlineProofPath(curSlot), ptxt, pl); proofDirty = 0; }
 +                else if (smz_file_put(smzOnlineProofPath(curSlot), ptxt, pl) == 0) { pendForget(smzOnlineProofPath(curSlot)); proofDirty = 0; }
++                else { pendText(smzOnlineProofPath(curSlot), ptxt, pl); proofDirty = 0; gSaveLost = true; }
 +            }
 +            if (daily && trk.game == 3 && !queued && !dailyDoneMs) {   // the goal: the real time since the game's start goes to the server
 +                queued = 1;
 +                dailyDoneMs = smzDailyNowMs() - smz_daily_clock_from(&dr);
-+                smzDailyQueueFinish(dailyDoneMs);
++                smzDailyQueueFinish(dailyDoneMs, pendAny());
 +                cardMs = dailyDoneMs;   // the card, up from this frame, shows the time sent, not the play time
 +            }
 +            if (online && trk.game == 3 && !queued && !finishedBefore && strstr(r1.settings, "\"defaultRules\":true")) {
 +                queued = 1;
 +                ladderSent = true;
-+                smzOnlineQueueFinish(curSlot, r1.play_ms, atoi(r1.seed));
++                smzOnlineQueueFinish(curSlot, r1.play_ms, atoi(r1.seed), pendAny());
 +            }
 +        }
 +        if (have) runCache = r1;
@@ -12967,10 +13014,10 @@ index 0000000..c168ed6
 +}
 diff --git a/source/smz3run.h b/source/smz3run.h
 new file mode 100644
-index 0000000..d6000de
+index 0000000..601d653
 --- /dev/null
 +++ b/source/smz3run.h
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,91 @@
 +#ifndef SMZ3RUN_H
 +#define SMZ3RUN_H
 +
@@ -13034,6 +13081,7 @@ index 0000000..d6000de
 +// A save or a state written whole as tmp takes path's place, unless the SD card was full and it came out short.
 +bool smz3SwapSave(const char *tmp, const char *path, bool written);
 +void smz3RunFlush(void);
++void smz3SaveLost(void);   // a write the SD card refused: the player is told
 +
 +// True while a generated run is loaded.
 +bool smz3IsRun(void);

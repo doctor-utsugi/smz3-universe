@@ -206,6 +206,46 @@ int store_later(const char *path, const void *data, size_t len) { return later_a
 int store_keep(const char *path, const void *data, size_t len) { int e = LATER_WAITS; return later_add(path, data, len, &e); }
 #endif
 
+typedef struct Must { struct Must *next; size_t len; char path[1024]; uint8_t data[]; } Must;
+static Must *must_first;
+
+void store_must_drop(const char *path)
+{
+    for (Must **m = &must_first; *m;) {
+        if (strcmp((*m)->path, path)) { m = &(*m)->next; continue; }
+        Must *gone = *m;
+        *m = gone->next;
+        free(gone);
+    }
+}
+
+int store_must(const char *path, const void *data, size_t len)
+{
+    store_must_drop(path);
+    if (!must_first && store_keep(path, data, len) == 0) return 0;
+    Must *m = strlen(path) < sizeof m->path ? malloc(sizeof *m + len) : NULL, **end = &must_first;
+    if (!m) return -1;
+    m->next = NULL; m->len = len;
+    strcpy(m->path, path);
+    memcpy(m->data, data, len);
+    while (*end) end = &(*end)->next;
+    *end = m;
+    return -1;
+}
+
+int store_must_again(void)
+{
+    if (!must_first) return 0;
+    store_settle();   /* never two writes of one path at once */
+    while (must_first) {
+        Must *m = must_first;
+        if (smz_file_put(m->path, m->data, m->len)) return 0;   /* told when it failed first */
+        must_first = m->next;
+        free(m);
+    }
+    return 1;
+}
+
 uint8_t *store_read(const char *path, size_t *len)
 {
     later_wait(path);
@@ -369,6 +409,8 @@ void store_run_delete(int slot)
 {
     SmzRun r;
     store_settle();
+    store_must_drop(store_path("runs/slot%d.finish", slot));
+    store_must_drop(store_path("runs/slot%d.proof", slot));
     if (store_run_load(slot, &r) == 0 && r.rom_path[0]) remove(r.rom_path);
     remove(store_path("runs/slot%d.run", slot));
     remove(store_path("runs/slot%d.srm", slot));

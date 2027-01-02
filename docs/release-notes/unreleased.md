@@ -65,3 +65,10 @@ Changes on main since v0.21.0, for the next release's notes.
 - 3DS: the emulator's settings are written whole too.
 - 3DS: the clock kept on HOME, on closing the lid and in the game menu is the exact one, not that of up to ten seconds before.
 - Choosing a sprite in a co-op room or before a race leaves the cursor on its row (it jumped to the top).
+- A race paused or a ranked run finished with no room for its files is no longer lost: they wait, and are saved and sent
+  once there is room (PC, Android and 3DS).
+- Going back to a paused race and closing by force in the first minute lost it: the race now goes on from where it was paused.
+- Starting a new race with another one paused could open the paused race's game: the old one is now left first.
+- Android: with no storage left at all the app says so and waits for room, instead of closing at the start.
+- Android: a ranked finish made without a connection goes out when the app opens, also on phones with one screen.
+- Android: when the system keeps the saves from the app after a restart, it says so before a daily or a room begins.

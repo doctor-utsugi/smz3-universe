@@ -115,17 +115,18 @@ static void join_screen(SmzUi *u, int slot)
     ui_ap_join(u, slot, r.name, s.address, s.password, dl);
 }
 
-static void settings_keep(const SmzUi *u, int slot)
+static int settings_keep(const SmzUi *u, int slot)   /* 0 unless the address did not reach the disk */
 {
     char *kept = kept_read(slot);
-    if (kept_lost(slot, kept)) return;
+    if (kept_lost(slot, kept)) return 0;
     ApSettings s;
     snprintf(s.address, sizeof s.address, "%s", u->ap.address);
     snprintf(s.password, sizeof s.password, "%s", u->ap.password);
     s.deathlink = u->ap.deathlink;
     char *t = smz_ap_settings_text(kept, &s);
-    if (t) store_keep(kept_path(slot), t, strlen(t));
+    int e = t ? store_keep(kept_path(slot), t, strlen(t)) : -1;
     free(t); free(kept);
+    return e;
 }
 
 const char *ap_take_patch(SmzUi *u, const char *path)
@@ -186,7 +187,7 @@ int ap_action(SmzUi *u, int what)
         SmzRun r;
         size_t n;
         ap_end();
-        settings_keep(u, slot);
+        if (settings_keep(u, slot)) { ui_ap_fail(u, 0, "Not saved: is the disk full?"); return -1; }
         uint8_t *rom = store_run_load(slot + 1, &r) ? NULL : store_read(r.rom_path, &n);
         if (rom) session_open(slot, r.mode, rom, n);
         if (g_ap) g_joining = 1; else ui_ap_fail(u, 0, rom ? "This run's Archipelago file cannot be read" : "The run's ROM is missing: open its patch again");
