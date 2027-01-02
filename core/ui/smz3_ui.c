@@ -185,7 +185,7 @@ static int home_rows(const SmzUi *u, int *row)
 static const struct { int bit; const char *name, *desc; } OPTION_ROWS[] = {   /* bit 0: the Player row, -1: the Update row, -2: Credits, -3: Cloud sync, -4: Recovery code */
     {-1, "Update", ""}, {UI_OPT_BUTTONS, "Buttons and keys", ""}, {UI_OPT_AUTORUN, "Auto run", ""}, {UI_OPT_VIDEO, "Video", "resolution, screen"}, {UI_OPT_SOUND, "Menu music", ""},
     {UI_OPT_SEED, "Seed code", "on the RUN tab"}, {UI_OPT_MAPRANDO, "Map Rando seeds", ""},
-    {0, "Player", "name, country"}, {-3, "Cloud sync", "RomM"}, {-4, "Recovery code", "on a new device"}, {-2, "Credits", "authors, licences"}, {UI_OPT_QUIT, "Quit", ""}};
+    {0, "Player", "name, country"}, {-3, "Cloud sync", "RomM"}, {-4, "Recovery code", "on a new device"}, {UI_OPT_BACKUP, "Backup", "runs and saves in a file"}, {-2, "Credits", "authors, licences"}, {UI_OPT_QUIT, "Quit", ""}};
 /* The Credits screen: whose work the app is built on, and under which licence (THIRD_PARTY.md has the notices).
    Lines starting with '#' are headings; keep each line within 40 characters for the 320-pixel screens. */
 #include "smz3_credits.h"   /* CREDITS_LINES, from assets/credits.json */
@@ -199,6 +199,14 @@ void ui_menu_music(SmzUi *u, int on) { u->menu_music = on; }
 void ui_seed_code(SmzUi *u, int on) { u->seed_code = on; }
 void ui_auto_run(SmzUi *u, int mode) { u->auto_run = mode >= 0 && mode <= SMZ_AUTORUN_GBA ? mode : 0; }
 void ui_mr_where(SmzUi *u, int where) { u->mr_where = where >= UI_MR_AUTO && where <= UI_MR_SERVER ? where : UI_MR_AUTO; }
+void ui_backup_open(SmzUi *u, int reinstall, int ok, const char *msg)
+{
+    u->backup_ok = ok;
+    u->backup_reinstall = reinstall;
+    u->cloud.cursor = u->cloud.armed = 0;
+    snprintf(u->cloud.msg, sizeof u->cloud.msg, "%s", msg ? msg : "");
+    u->screen = UI_BACKUP;
+}
 void ui_home_open(SmzUi *u) { u->screen = UI_LOGO; u->logo_ms = LOGO_MS; u->home_cursor = 0; }
 /* One ROM is enough to play its own game: the ROMs screen opens by itself only while neither is in. */
 static int roms_missing(const SmzUi *u) { return u->roms_on && u->game_state[SMZ_MODE_SM] == UI_GAME_NO_ROM && u->game_state[SMZ_MODE_Z3] == UI_GAME_NO_ROM; }
@@ -507,6 +515,19 @@ void ui_cloud_conflict(SmzUi *u, int slot, const char *device, const char *when)
     u->screen = UI_CLOUD_CONFLICT;
 }
 
+static void backup_input(SmzUi *u, UiButton b)
+{
+    int *c = &u->cloud.cursor;
+    if (b == BTN_B) { u->screen = UI_OPTIONS; return; }
+    if (b == BTN_UP || b == BTN_DOWN) { *c = !*c; u->cloud.armed = 0; return; }
+    if (b != BTN_A) return;
+    u->cloud.msg[0] = 0;
+    if (*c && !u->cloud.armed) { u->cloud.armed = 1; return; }   /* it replaces the runs here: asked twice */
+    u->cloud.armed = 0;
+    u->action = ACT_OPTIONS;
+    u->action_slot = *c ? UI_OPT_RESTORE : UI_OPT_BACKUP;
+}
+
 static void options_input(SmzUi *u, UiButton b)
 {
     int kind[OPTION_KINDS], n = option_rows(u, kind), *c = &u->options_cursor;
@@ -518,6 +539,7 @@ static void options_input(SmzUi *u, UiButton b)
         if (bit == -2) { u->credits_scroll = 0; u->screen = UI_CREDITS; return; }
         if (bit == -3) { u->cloud.cursor = 0; u->cloud.msg[0] = 0; u->screen = UI_CLOUD; return; }
         if (bit == -4) { u->cloud.cursor = u->cloud.armed = 0; u->cloud.msg[0] = 0; u->screen = UI_RECOVERY; return; }
+        if (bit == UI_OPT_BACKUP) { ui_backup_open(u, 0, 0, ""); return; }
         if (bit < 0) {
             if (u->update_install) u->action = ACT_UPDATE;
             else snprintf(u->notice, sizeof u->notice, "smz3.com/download");
@@ -2305,6 +2327,7 @@ void ui_input(SmzUi *u, UiButton b)
     case UI_CREDITS: credits_input(u, b); break;
     case UI_CLOUD: cloud_input(u, b); break;
     case UI_RECOVERY: recovery_input(u, b); break;
+    case UI_BACKUP: backup_input(u, b); break;
     case UI_CLOUD_CONFLICT: cloud_conflict_input(u, b); break;
     case UI_AP: ap_input(u, b); break;
     case UI_AP_JOIN: ap_join_input(u, b); break;
@@ -3638,6 +3661,25 @@ void ui_draw(SmzUi *u)
         legend(u, "A Choose  B Back");
         break;
     }
+    case UI_BACKUP: {
+        title(u, "Backup");
+        text(u, UI_W / 2, 32, u->backup_reinstall ? C_WARN : C_DIM, 1, u->backup_reinstall ? "This update needs a reinstall, and that" : "Your runs, saves and sign-ins in a file.");
+        text(u, UI_W / 2, 46, u->backup_reinstall ? C_WARN : C_DIM, 1, u->backup_reinstall ? "erases your runs: save a copy first" : "Keep it private: it signs in as you");
+        for (int r = 0; r < 2; r++) {
+            int y = 70 + r * 34;
+            rect(u, 8, y, UI_W - 16, 28, r == u->cloud.cursor ? C_SEL : C_PANEL);
+            hit(u, H_CLOUD, r, 8, y, UI_W - 16, 28);
+            text(u, 18, y + 6, C_TEXT, 0, r ? "Bring a copy back" : "Save a copy");
+            text(u, UI_W - 18, y + 6, r && u->cloud.armed ? C_WARN : C_DIM, 2, !r ? "choose where" : u->cloud.armed ? "A again: replaces all" : "choose the file");
+        }
+        if (u->backup_reinstall) {
+            text(u, UI_W / 2, 146, C_DIM, 1, "Then uninstall SMZ3, get the new one at");
+            text(u, UI_W / 2, 160, C_DIM, 1, "smz3.com/download and bring it back here");
+        }
+        if (u->cloud.msg[0]) text(u, UI_W / 2, UI_H - 44, u->backup_ok ? C_GREEN : C_WARN, 1, u->cloud.msg);
+        legend(u, "A Choose  B Back");
+        break;
+    }
     case UI_CLOUD_CONFLICT: {
         title(u, "Which one to keep?");
         text(u, UI_W / 2, 36, C_TEXT, 1, "This run changed on this device");
@@ -3658,13 +3700,13 @@ void ui_draw(SmzUi *u)
     }
     case UI_OPTIONS: {
         title(u, "Options");
-        int kind[OPTION_KINDS], n = option_rows(u, kind), pitch = n > 7 ? (UI_H - 54) / n : n > 6 ? 28 : n > 5 ? 30 : 34;
+        int kind[OPTION_KINDS], n = option_rows(u, kind), pitch = n > 7 ? (UI_H - 54) / n : n > 6 ? 28 : n > 5 ? 30 : 34, gap = pitch < 22 ? 2 : 6, top = pitch < 22 ? 32 : 36;
         for (int r = 0; r < n; r++) {
-            int y = 36 + r * pitch, bit = OPTION_ROWS[kind[r]].bit;
-            rect(u, 8, y, UI_W - 16, pitch - 6, r == u->options_cursor ? C_SEL : C_PANEL);
-            hit(u, H_OPTION, r, 8, y, UI_W - 16, pitch - 6);
+            int y = top + r * pitch, bit = OPTION_ROWS[kind[r]].bit;
+            rect(u, 8, y, UI_W - 16, pitch - gap, r == u->options_cursor ? C_SEL : C_PANEL);
+            hit(u, H_OPTION, r, 8, y, UI_W - 16, pitch - gap);
             int sel = r == u->options_cursor;   /* the selected row reads in white on its highlight */
-            text(u, 18, y + (pitch - 18) / 2, bit == -1 && !sel ? C_GOLD : C_TEXT, 0, OPTION_ROWS[kind[r]].name);
+            text(u, 18, y + (pitch - gap - 12) / 2, bit == -1 && !sel ? C_GOLD : C_TEXT, 0, OPTION_ROWS[kind[r]].name);
             const char *d = OPTION_ROWS[kind[r]].desc;
             if (!bit && u->player[0]) { snprintf(buf, sizeof buf, "%s %s", u->player, u->country); d = buf; }
             if (bit == -1) { snprintf(buf, sizeof buf, u->update_install ? "install %s" : "%s is out", u->update); d = buf; }
@@ -3673,7 +3715,7 @@ void ui_draw(SmzUi *u)
             if (bit == UI_OPT_AUTORUN) d = u->auto_run == SMZ_AUTORUN_GBA ? "GBA style" : u->auto_run ? "on, Super Metroid" : "off";
             if (bit == UI_OPT_MAPRANDO) d = u->mr_where == UI_MR_DEVICE ? "built here" : u->mr_where == UI_MR_SERVER ? "from the server" : "automatic";
             if (bit == -3) d = u->cloud.state == UI_CLOUD_IN ? u->cloud.user : "off";
-            text(u, UI_W - 18, y + (pitch - 18) / 2, sel ? C_TEXT : C_DIM, 2, d);
+            text(u, UI_W - 18, y + (pitch - gap - 12) / 2, sel ? C_TEXT : C_DIM, 2, d);
         }
         if (u->notice[0]) text(u, UI_W / 2, UI_H - 30, C_WARN, 1, u->notice);
         legend(u, "A Choose  B Back");

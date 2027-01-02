@@ -29,7 +29,7 @@ extern int smz_ui_w, smz_ui_h;
 
 typedef enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_A, BTN_B, BTN_L, BTN_R, BTN_SELECT, BTN_START } UiButton;   /* START: only the keyboard uses it (to Save) */
 typedef enum { UI_SLOTS_SCREEN, UI_SLOT_MENU, UI_CREATE, UI_SPRITES, UI_BUSY, UI_CONFIRM, UI_MODE, UI_SAVED, UI_NAME, UI_START, UI_COUNTRY, UI_ONLINE, UI_LOADCHOICE, UI_LADDER, UI_RULES, UI_DAILY, UI_LOGO, UI_HOME, UI_OPTIONS,
-               UI_RACE_SIZE, UI_RACE_WAY, UI_RACE_FORMAT, UI_RACE_LENGTH, UI_RACE_PUBLIC, UI_RACE_LIST, UI_RACE_ROOM, UI_RACE_READY, UI_GAMES, UI_CREDITS, UI_CLOUD, UI_CLOUD_CONFLICT, UI_ROMS, UI_RECOVERY, UI_AP, UI_AP_JOIN, UI_AP_FILES } UiScreen;
+               UI_RACE_SIZE, UI_RACE_WAY, UI_RACE_FORMAT, UI_RACE_LENGTH, UI_RACE_PUBLIC, UI_RACE_LIST, UI_RACE_ROOM, UI_RACE_READY, UI_GAMES, UI_CREDITS, UI_CLOUD, UI_CLOUD_CONFLICT, UI_ROMS, UI_RECOVERY, UI_AP, UI_AP_JOIN, UI_AP_FILES, UI_BACKUP } UiScreen;
 typedef enum { OPT_ENUM, OPT_INT, OPT_BOOL, OPT_SEED, OPT_SPRITE } OptKind;
 /* Tabs of the Create run screen; Quick repeats the options most players change.  Only LEVEL_ITEMS is read from UiOptDef.level; the other tabs list their keys in UI_TABS. */
 typedef enum { LEVEL_QUICK, LEVEL_RUN, LEVEL_ZELDA, LEVEL_METROID, LEVEL_PLAY, LEVEL_ITEMS, LEVEL_COUNT } OptLevel;
@@ -142,6 +142,7 @@ typedef struct {
     int menu_music;   /* the Menu music row's value: the host plays the menu's music while it is 1 */
     int seed_code;    /* the Seed code row's value: the RUN tab shows the seed's code while it is 1 */
     int auto_run;     /* the Auto run row's value, SMZ_AUTORUN_OFF, _ON or _GBA (smz3_autorun.h) */
+    int backup_reinstall, backup_ok;   /* the Backup screen was opened by an update that needs a reinstall / its message is good news */
     int mr_where;     /* the Map Rando seeds row's value, a UI_MR_* */
     struct { int on, cursor, size, format, is_public, rooms_loaded, room_count, getting_ready, started, find_ms;   /* find_ms: since the list was last asked for */
              int ask_leave, ask, net_notice;   /* "Leave this room?" is up, its row (1 No); the notice came from the server */
@@ -313,7 +314,7 @@ const char *ui_run_label(const SmzUi *u);
 /* The start menu: a logo for a fixed 2 seconds, then Start / Load game, the online modes and Options; B on the run list comes back
  * to it. mask holds the UI_OPT_* rows the host opens itself: picking one comes back as ACT_OPTIONS with the row in action_slot.
  * The Player row is there whenever ui_player_enable is on. ui_home_open shows the logo; the host calls ui_tick every frame. */
-enum { UI_OPT_BUTTONS = 1, UI_OPT_VIDEO = 2, UI_OPT_SOUND = 4, UI_OPT_QUIT = 8, UI_OPT_SEED = 16, UI_OPT_HOME_QUIT = 32, UI_OPT_MAPRANDO = 64, UI_OPT_AUTORUN = 128 };   /* HOME_QUIT: Quit also on the start menu */
+enum { UI_OPT_BUTTONS = 1, UI_OPT_VIDEO = 2, UI_OPT_SOUND = 4, UI_OPT_QUIT = 8, UI_OPT_SEED = 16, UI_OPT_HOME_QUIT = 32, UI_OPT_MAPRANDO = 64, UI_OPT_AUTORUN = 128, UI_OPT_BACKUP = 256, UI_OPT_RESTORE = 512 };   /* HOME_QUIT: Quit also on the start menu */
 void ui_home_enable(SmzUi *u, int mask);
 /* The UI_OPT_SOUND row is the Menu music toggle: A flips u->menu_music and comes back as ACT_OPTIONS for the host to save
  * and apply. ui_menu_music sets the saved value at start-up (default on). */
@@ -327,6 +328,9 @@ void ui_auto_run(SmzUi *u, int mode);
 /* The UI_OPT_MAPRANDO row, for a host that can build Map Rando seeds itself: where they are built. A steps u->mr_where
  * through automatic (the host decides from its memory), this device and the server, and comes back as ACT_OPTIONS;
  * ui_mr_where sets the saved value at start-up (default automatic). */
+/* The UI_OPT_BACKUP row opens the Backup screen, whose rows come back as ACT_OPTIONS with UI_OPT_BACKUP (save a copy) or
+ * UI_OPT_RESTORE (bring one back). The host tells how it went with ui_backup_open; reinstall: an update cannot go over this app. */
+void ui_backup_open(SmzUi *u, int reinstall, int ok, const char *msg);
 enum { UI_MR_AUTO, UI_MR_DEVICE, UI_MR_SERVER };
 void ui_mr_where(SmzUi *u, int where);
 void ui_home_open(SmzUi *u);

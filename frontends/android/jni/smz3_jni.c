@@ -951,6 +951,13 @@ JNIEXPORT void JNICALL NATIVE(uiRomsScreen)(JNIEnv *env, jclass cls, jstring hin
     ui_roms_screen(&g_ui, 1, h);
     (*env)->ReleaseStringUTFChars(env, hint, h);
 }
+JNIEXPORT void JNICALL NATIVE(uiBackupOpen)(JNIEnv *env, jclass cls, jboolean reinstall, jboolean ok, jstring msg)
+{
+    const char *m = (*env)->GetStringUTFChars(env, msg, NULL);
+    ui_backup_open(&g_ui, reinstall, ok, m);
+    (*env)->ReleaseStringUTFChars(env, msg, m);
+}
+
 JNIEXPORT void JNICALL NATIVE(uiRomsNote)(JNIEnv *env, jclass cls, jstring note)
 {
     const char *n = (*env)->GetStringUTFChars(env, note, NULL);

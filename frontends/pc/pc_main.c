@@ -2709,6 +2709,7 @@ static void play(int slot, int game_save_only)
     int was_hold = 0, sram_dirty = 0, daily_dirty = 0;   /* daily_dirty: dr changed in play (the start, new hints), written with the run */
     g_flush = 0;
 #ifdef __EMSCRIPTEN__
+    web_store_save();   /* what the menu left: a new run, its ROM, a room's address */
     web_in_play(1);
 #endif
     int64_t last_tick_ms = 0;

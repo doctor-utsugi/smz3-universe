@@ -30,6 +30,8 @@ typedef struct {
 /* A file written whole as tmp takes path's place: a power cut leaves the old one or the new one. 0 when done. The 3DS's SD
  * card does not rename over a file, so there smz_swap_sweep, when the app starts, finishes what a cut left in a folder. */
 int smz_swap_in(const char *tmp, const char *path);
+/* 3DS: a full card can take a write without an error, so the size on the card is checked before the old file goes. */
+int smz_file_whole(const char *path, size_t n);
 void smz_swap_sweep(const char *dir);
 /* The two together: data written beside path, on the disk itself, then in its place. */
 int smz_file_put(const char *path, const void *data, size_t n);

@@ -33,6 +33,9 @@ static char *kept_read(int slot)
     return t;
 }
 
+/* There but unreadable: it may hold the run's checks, so nothing is written over it. */
+static int kept_lost(int slot, const char *kept) { struct stat st; return !kept && !stat(kept_path(slot), &st); }
+
 static int kept_save(void *u, const char *t, size_t n) { (void)u; return store_keep(g_path, t, n); }
 static char *names_read(void *u, const char *key)
 {
@@ -49,8 +52,7 @@ static void session_open(int slot, int mode, const uint8_t *rom, size_t len)
     char *kept = kept_read(slot);
     ApOpen o = {mode, rom, len, kept, kept_save, names_read, names_write, NULL};
     snprintf(g_path, sizeof g_path, "%s", kept_path(slot));
-    struct stat st;
-    g_ap = kept || stat(g_path, &st) ? smz_ap_open(&o) : NULL;   /* there but unreadable: an empty session would be written over it */
+    g_ap = kept_lost(slot, kept) ? NULL : smz_ap_open(&o);
     g_slot = slot; g_mode = mode;
     free(kept);
 }
@@ -116,6 +118,7 @@ static void join_screen(SmzUi *u, int slot)
 static void settings_keep(const SmzUi *u, int slot)
 {
     char *kept = kept_read(slot);
+    if (kept_lost(slot, kept)) return;
     ApSettings s;
     snprintf(s.address, sizeof s.address, "%s", u->ap.address);
     snprintf(s.password, sizeof s.password, "%s", u->ap.password);
@@ -160,7 +163,7 @@ const char *ap_take_patch(SmzUi *u, const char *path)
     } else {   /* the same patch again: its ROM comes back, its saves stay */
         if (old.rom_path[0]) store_keep(old.rom_path, rom, len);
         char *was_kept = kept_read(slot - 1), *moved = smz_ap_kept_moved(was_kept, kept);
-        if (moved) store_keep(kept_path(slot - 1), moved, strlen(moved));
+        if (moved && !kept_lost(slot - 1, was_kept)) store_keep(kept_path(slot - 1), moved, strlen(moved));
         free(was_kept); free(moved);
     }
     if (g_ap) ap_end();
@@ -186,8 +189,8 @@ int ap_action(SmzUi *u, int what)
         settings_keep(u, slot);
         uint8_t *rom = store_run_load(slot + 1, &r) ? NULL : store_read(r.rom_path, &n);
         if (rom) session_open(slot, r.mode, rom, n);
+        if (g_ap) g_joining = 1; else ui_ap_fail(u, 0, rom ? "This run's Archipelago file cannot be read" : "The run's ROM is missing: open its patch again");
         free(rom);
-        if (g_ap) g_joining = 1; else ui_ap_fail(u, 0, "The run's ROM is missing: open its patch again");
     }
     return -1;
 }

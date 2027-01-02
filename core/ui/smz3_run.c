@@ -52,6 +52,17 @@ static int file_sync(FILE *f)
 #endif
 }
 
+int smz_file_whole(const char *path, size_t n)
+{
+#if defined(__3DS__)
+    struct stat st;
+    return !stat(path, &st) && (size_t)st.st_size == n;
+#else
+    (void)path; (void)n;
+    return 1;
+#endif
+}
+
 /* The folder's own record of the new name. Some file systems refuse it: the file is whole either way. */
 static void folder_sync(const char *path)
 {
@@ -119,7 +130,7 @@ int smz_file_put(const char *path, const void *data, size_t n)
     FILE *f = fopen(tmp, "wb");
     if (!f) return -1;
     int ok = fwrite(data, 1, n, f) == n && file_sync(f) == 0;
-    if (fclose(f) || !ok || smz_swap_in(tmp, path)) { remove(tmp); return -1; }
+    if (fclose(f) || !ok || !smz_file_whole(tmp, n) || smz_swap_in(tmp, path)) { remove(tmp); return -1; }
     return 0;
 }
 

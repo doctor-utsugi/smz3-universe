@@ -15,17 +15,22 @@ Module.preRun.push(function () {
     removeRunDependency('smz3-store');
   });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();   // the browser won't evict it to free space
-  var busy = false, again = false;
+  var busy = false, again = false, lost = false, note = document.createElement('div');
+  note.textContent = 'Could not save the run: is the disk full? Free some space or use Export saves.';
+  note.style.cssText = 'display:none;position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:4;padding:8px 14px;background:#7a1f1f;color:#fff;font:15px sans-serif;text-align:center;pointer-events:none';
+  document.body.appendChild(note);
   Module.smz3Save = function () {
     if (busy) { again = true; return; }
     busy = true;
     FS.syncfs(false, function (err) {
       if (err) console.error('saving failed', err);
+      lost = !!err;
+      note.style.display = lost ? 'block' : 'none';
       busy = false;
       if (again) { again = false; Module.smz3Save(); }
     });
   };
-  setInterval(function () { if (!Module.smz3InPlay) Module.smz3Save(); }, 10000);   // in a run the game asks when it stands still
+  setInterval(function () { if (!Module.smz3InPlay || lost) Module.smz3Save(); }, 10000);   // in a run the game asks when it stands still
   document.addEventListener('visibilitychange', function () { if (document.hidden) Module.smz3Save(); });
   window.addEventListener('pagehide', Module.smz3Save);
   // Ctrl+V (SDL has no clipboard here): the key is kept from the program so the browser pastes, and the text goes in as typed

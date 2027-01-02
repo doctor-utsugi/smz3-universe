@@ -45,7 +45,14 @@ Changes on main since v0.21.0, for the next release's notes.
 - PC, browser and Android: closed by force just as a new co-op room's game was made, going back to the room before could
   open the new room's game.
 - Android: a crash or an empty battery while a run is being made no longer leaves it with a broken game file.
-- Android: the backup made before a reinstall, and the move of saves to the SMZ3 folder, start again if they are cut short.
+- Android: Options has a Backup row. It saves all your runs in one file where you choose, reads it back, and restores them
+  after a reinstall. An update that needs a reinstall opens it first and uninstalls nothing by itself.
+- Android: with a folder called SMZ3 made by hand in the phone's storage, a solo run's progress was lost without a word.
+- Android and 3DS: a save that fails (a full storage or SD card) is told, and leaving the run then stays or asks first.
+- 3DS: a full SD card no longer empties the saved run.
+- Android: an Archipelago run whose session file cannot be read no longer closes the app.
+- Browser: a red notice when the browser has no space for the saves, and it tries again by itself. A new run or a room's
+  address is stored as soon as play starts.
 - An Archipelago run whose session file cannot be read keeps that file: it was written over with an empty one.
 - 3DS: the finish proof and the discovered map are written again later when the SD card refuses them.
 - 3DS: a crash or an empty battery no longer leaves a broken game file, route, help count or button setup.
