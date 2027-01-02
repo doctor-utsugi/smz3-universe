@@ -2144,11 +2144,14 @@ static void race_paused_to_live(void)
     race_live_drop();
     snprintf(state, sizeof state, "%s", store_path("runs/slot%d.racestate", RACE_SLOT));
     snprintf(live, sizeof live, "%s", store_path("runs/slot%d.racelive", RACE_SLOT));
-    rename(state, live);
+    smz_swap_in(state, live);
     snprintf(state, sizeof state, "%s", store_path("runs/race.paused"));
     snprintf(live, sizeof live, "%s", store_path("runs/race.live"));
-    g_live_on = rename(state, live) == 0;
+    g_live_on = smz_swap_in(state, live) == 0;
     race_forget_paused();
+#ifdef __EMSCRIPTEN__
+    web_store_save();
+#endif
 }
 
 static void race_keep_paused(void)

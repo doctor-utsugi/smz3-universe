@@ -3,6 +3,7 @@
 #include <io.h>
 #elif defined(__3DS__)
 #include <dirent.h>
+#include <unistd.h>
 #elif !defined(__EMSCRIPTEN__)
 #include <fcntl.h>
 #include <unistd.h>
@@ -36,13 +37,12 @@ int smz_settings_mode(const char *json)
     return smz_mode_of(id);
 }
 
-/* What was written reaches the disk itself before the file takes its name: a power cut could keep the name and lose the data. */
-static int file_sync(FILE *f)
+int smz_file_sync(FILE *f)
 {
     if (fflush(f)) return -1;
 #if defined(_WIN32)
     return _commit(_fileno(f));
-#elif defined(__3DS__) || defined(__EMSCRIPTEN__)
+#elif defined(__EMSCRIPTEN__)
     return 0;
 #else
 #ifdef F_FULLFSYNC
@@ -129,7 +129,7 @@ int smz_file_put(const char *path, const void *data, size_t n)
     if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return -1;
     FILE *f = fopen(tmp, "wb");
     if (!f) return -1;
-    int ok = fwrite(data, 1, n, f) == n && file_sync(f) == 0;
+    int ok = fwrite(data, 1, n, f) == n && smz_file_sync(f) == 0;
     if (fclose(f) || !ok || !smz_file_whole(tmp, n) || smz_swap_in(tmp, path)) { remove(tmp); return -1; }
     return 0;
 }

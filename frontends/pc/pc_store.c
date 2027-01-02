@@ -263,23 +263,7 @@ uint8_t *store_read(const char *path, size_t *len)
     return buf;
 }
 
-int store_write(const char *path, const void *data, size_t len)
-{
-    char tmp[1100];
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
-    if (!f) return -1;
-    int ok = fwrite(data, 1, len, f) == len;
-    ok = fclose(f) == 0 && ok;
-#ifdef _WIN32
-    /* rename() refuses to replace an existing file on Windows */
-    if (ok && MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 0;
-    remove(tmp);
-    return -1;
-#else
-    return ok && rename(tmp, path) == 0 ? 0 : -1;
-#endif
-}
+int store_write(const char *path, const void *data, size_t len) { return smz_file_put(path, data, len); }
 
 /* base/<stem>.sfc or .smc in any case (copied in by hand on a case-sensitive file system); 0 when found. */
 static int base_copy(const char *stem, char out[512])

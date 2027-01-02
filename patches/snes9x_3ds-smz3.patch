@@ -1583,7 +1583,7 @@ index ba6e8c4..409f827 100644
  
  #endif
 diff --git a/source/bufferedfilewriter.h b/source/bufferedfilewriter.h
-index 3004c87..cf2c4e2 100644
+index 3004c87..3b77a31 100644
 --- a/source/bufferedfilewriter.h
 +++ b/source/bufferedfilewriter.h
 @@ -3,11 +3,24 @@
@@ -1664,9 +1664,11 @@ index 3004c87..cf2c4e2 100644
          }
              
          // otherwise buffer it
-@@ -88,9 +122,17 @@ public:
+@@ -87,10 +121,19 @@ public:
+     int close() {
          if (RawFilePointer) {
              flushBuffer();
++            if (smz_file_sync(RawFilePointer)) Failed = true;
              int rv = file3dsClose(RawFilePointer);
 -            
 +            if (Failed) rv = EOF;
@@ -1683,7 +1685,7 @@ index 3004c87..cf2c4e2 100644
              return rv;
          }
          return 0; // closing a closed file is technically a success
-@@ -103,6 +145,7 @@ private:
+@@ -103,6 +146,7 @@ private:
              // write directly from the global linear heap buffer
              size_t written = fwrite(g_fileBuffer, 1, Position, RawFilePointer);
              bool success = (written == Position);
@@ -4874,7 +4876,7 @@ index 0000000..bd09aa6
 +#endif
 diff --git a/source/smz3run.cpp b/source/smz3run.cpp
 new file mode 100644
-index 0000000..6a521be
+index 0000000..1b5c9e2
 --- /dev/null
 +++ b/source/smz3run.cpp
 @@ -0,0 +1,8134 @@
@@ -10519,7 +10521,7 @@ index 0000000..6a521be
 +{
 +    char other[104];
 +    FILE *f = fopen(RACE_LIVE_TMP, "wb");   // first and whole: the small files go only with the state they belong to
-+    bool ok = f && fwrite(liveJob.buf, 1, liveJob.n, f) == liveJob.n;
++    bool ok = f && fwrite(liveJob.buf, 1, liveJob.n, f) == liveJob.n && smz_file_sync(f) == 0;
 +    if (f) ok = fclose(f) == 0 && ok;
 +    ok = ok && smz_file_whole(RACE_LIVE_TMP, liveJob.n);
 +    if (ok && liveJob.room[0] && snprintf(other, sizeof other, "%.*s.room", (int)(strlen(liveJob.path) - 8), liveJob.path) > 0)

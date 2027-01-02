@@ -4,6 +4,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 /* Which randomizer made a run. SMZ3 is the default everywhere: a run file, settings JSON or server call without a game
  * is SMZ3, so the ids only appear for the other two. */
@@ -30,6 +31,8 @@ typedef struct {
 /* A file written whole as tmp takes path's place: a power cut leaves the old one or the new one. 0 when done. The 3DS's SD
  * card does not rename over a file, so there smz_swap_sweep, when the app starts, finishes what a cut left in a folder. */
 int smz_swap_in(const char *tmp, const char *path);
+/* What was written reaches the disk itself before the file takes its name: a power cut could keep the name and lose the data. */
+int smz_file_sync(FILE *f);
 /* 3DS: a full card can take a write without an error, so the size on the card is checked before the old file goes. */
 int smz_file_whole(const char *path, size_t n);
 void smz_swap_sweep(const char *dir);

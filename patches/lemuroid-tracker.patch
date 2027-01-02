@@ -1638,10 +1638,10 @@ index b4a1df8..3811237 100644
      SYSTEMS(MainRoute.SYSTEMS, R.string.title_systems, Icons.Filled.VideogameAsset, Icons.Outlined.VideogameAsset),
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt
 new file mode 100644
-index 0000000..0a4c642
+index 0000000..f455b23
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,154 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -1764,7 +1764,10 @@ index 0000000..0a4c642
 +    /** Once "ready" it only goes forward, and each step can be done again: a start after a cut ends it. */
 +    private fun place(context: Context) {
 +        val part = part(context)
-+        for ((name, dir) in saves(context)) File(part, name).listFiles()?.let { dir.mkdirs(); File(part, name).copyRecursively(dir, overwrite = true) }
++        for ((name, dir) in saves(context)) File(part, name).listFiles()?.let { dir.mkdirs(); File(part, name).let { from ->
++            from.copyRecursively(dir, overwrite = true)
++            for (f in from.walk()) if (f.isFile) java.io.RandomAccessFile(File(dir, f.relativeTo(from).path), "rw").use { it.fd.sync() }   // what was unpacked goes below
++        } }
 +        for (name in FILES) {
 +            val f = File(part, name)
 +            if (!f.exists()) continue
@@ -5584,13 +5587,14 @@ index 0000000..91f0bba
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
 new file mode 100644
-index 0000000..a3d2653
+index 0000000..d649cf9
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,283 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
++import com.swordfish.lemuroid.common.kotlin.syncFolder
 +import org.json.JSONObject
 +import java.io.File
 +import java.io.FileOutputStream
@@ -5605,6 +5609,7 @@ index 0000000..a3d2653
 +        throw if ("ENOSPC" in e.message.orEmpty()) java.io.IOException("Not saved: the storage is full", e) else e
 +    }
 +    if (!tmp.renameTo(this)) { tmp.delete(); throw java.io.IOException("cannot replace $name") }
++    syncFolder()
 +}
 +
 +fun File.putText(text: String) = putBytes(text.toByteArray())
@@ -18543,10 +18548,18 @@ index 26152bd..f7f4d8b 100644
  
      private fun writeMetadataToDisk(
 diff --git a/retrograde-app-shared/src/main/java/com/swordfish/lemuroid/lib/storage/DirectoriesManager.kt b/retrograde-app-shared/src/main/java/com/swordfish/lemuroid/lib/storage/DirectoriesManager.kt
-index 1f3b846..fcb0e73 100644
+index 1f3b846..ac7ef04 100644
 --- a/retrograde-app-shared/src/main/java/com/swordfish/lemuroid/lib/storage/DirectoriesManager.kt
 +++ b/retrograde-app-shared/src/main/java/com/swordfish/lemuroid/lib/storage/DirectoriesManager.kt
-@@ -20,23 +20,51 @@ class DirectoriesManager(private val appContext: Context) {
+@@ -1,6 +1,7 @@
+ package com.swordfish.lemuroid.lib.storage
+ 
+ import android.content.Context
++import com.swordfish.lemuroid.common.kotlin.syncFolder
+ import java.io.File
+ 
+ class DirectoriesManager(private val appContext: Context) {
+@@ -20,23 +21,52 @@ class DirectoriesManager(private val appContext: Context) {
              mkdirs()
          }
  
@@ -18571,6 +18584,7 @@ index 1f3b846..fcb0e73 100644
 +                f.copyTo(part, overwrite = true)
 +                java.io.RandomAccessFile(part, "rw").use { it.fd.sync() }
 +                check(part.renameTo(t))
++                t.syncFolder()
 +            }
          }
 +        return if (moved.isSuccess) shared else fallback   // a save that did not fit there is still read from here
@@ -18607,10 +18621,23 @@ index 1f3b846..fcb0e73 100644
 +    }
  }
 diff --git a/retrograde-util/src/main/java/com/swordfish/lemuroid/common/kotlin/FileKt.kt b/retrograde-util/src/main/java/com/swordfish/lemuroid/common/kotlin/FileKt.kt
-index a844ce6..0074b33 100644
+index a844ce6..9c1f080 100644
 --- a/retrograde-util/src/main/java/com/swordfish/lemuroid/common/kotlin/FileKt.kt
 +++ b/retrograde-util/src/main/java/com/swordfish/lemuroid/common/kotlin/FileKt.kt
-@@ -112,7 +112,8 @@ fun File.writeBytesAtomic(data: ByteArray) {
+@@ -107,13 +107,23 @@ private fun readBytesUncompressedStream(inputStream: InputStream): ByteArray =
+         return os.toByteArray()
+     }
+ 
++/** The folder's own record of a new name, for a power cut. Some storages refuse it: the file is whole either way. */
++fun File.syncFolder() {
++    runCatching {
++        val fd = android.system.Os.open(absoluteFile.parent, android.system.OsConstants.O_RDONLY, 0)
++        try { android.system.Os.fsync(fd) } finally { android.system.Os.close(fd) }
++    }
++}
++
+ /** Write bytes to file using AtomicFile to prevent corruption. */
+ fun File.writeBytesAtomic(data: ByteArray) {
      val atomicFile = AtomicFile(this)
      val outputStream = atomicFile.startWrite()
      try {
@@ -18618,9 +18645,11 @@ index a844ce6..0074b33 100644
 +        outputStream.write(data)
 +        outputStream.fd.sync()   // finishWrite only logs a sync that fails (a full disk)
          atomicFile.finishWrite(outputStream)
++        syncFolder()
      } catch (e: Throwable) {
          atomicFile.failWrite(outputStream)
-@@ -131,7 +132,8 @@ fun File.writeTextAtomic(text: String) {
+         throw e
+@@ -131,8 +141,10 @@ fun File.writeTextAtomic(text: String) {
      val atomicFile = AtomicFile(this)
      val outputStream = atomicFile.startWrite()
      try {
@@ -18628,9 +18657,11 @@ index a844ce6..0074b33 100644
 +        outputStream.write(text.toByteArray())
 +        outputStream.fd.sync()
          atomicFile.finishWrite(outputStream)
++        syncFolder()
      } catch (e: Throwable) {
          atomicFile.failWrite(outputStream)
-@@ -145,10 +147,9 @@ fun File.writeBytesCompressedAtomic(array: ByteArray) {
+         throw e
+@@ -145,11 +157,11 @@ fun File.writeBytesCompressedAtomic(array: ByteArray) {
      val outputStream = atomicFile.startWrite()
      try {
          ByteArrayInputStream(array).use { input ->
@@ -18641,8 +18672,10 @@ index a844ce6..0074b33 100644
          }
 +        outputStream.fd.sync()
          atomicFile.finishWrite(outputStream)
++        syncFolder()
      } catch (e: Throwable) {
          atomicFile.failWrite(outputStream)
+         throw e
 diff --git a/settings.gradle.kts b/settings.gradle.kts
 index c3c69c7..13cb599 100644
 --- a/settings.gradle.kts

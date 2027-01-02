@@ -77,3 +77,5 @@ Changes on main since v0.21.0, for the next release's notes.
 - PC and browser: coming back to a paused race no longer tells the rivals again about the bosses and crystals already won.
 - Android: a race keeps its place every minute of play, not only when the game menu opens or the app goes to the background:
   after a crash, "Back to the race" went back to the last of those.
+- Power cuts: on PC the world goals and results still to send, on Android the folder's record of a file just saved, and on 3DS
+  every save and state now reach the disk or the SD card before the old one goes.
