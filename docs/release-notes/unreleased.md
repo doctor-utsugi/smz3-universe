@@ -46,8 +46,6 @@ Changes on main since v0.21.0, for the next release's notes.
   open the new room's game.
 - Android: a crash or an empty battery while a run is being made no longer leaves it with a broken game file.
 - Android: the backup made before a reinstall, and the move of saves to the SMZ3 folder, start again if they are cut short.
-- Android: after a reinstall the backup is tried again at the next starts when it could not be read or ran out of space,
-  as long as no run was made meanwhile.
 - An Archipelago run whose session file cannot be read keeps that file: it was written over with an empty one.
 - 3DS: the finish proof and the discovered map are written again later when the SD card refuses them.
 - 3DS: a crash or an empty battery no longer leaves a broken game file, route, help count or button setup.

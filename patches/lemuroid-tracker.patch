@@ -1581,10 +1581,10 @@ index b4a1df8..3811237 100644
      SYSTEMS(MainRoute.SYSTEMS, R.string.title_systems, Icons.Filled.VideogameAsset, Icons.Outlined.VideogameAsset),
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt
 new file mode 100644
-index 0000000..d5fff62
+index 0000000..39f90ed
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/AppBackup.kt
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,90 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -1653,6 +1653,7 @@ index 0000000..d5fff62
 +                return
 +            }
 +            // none, or the folder cannot be read yet (a new install has no permission for it): looked for again at the next start
++            if (tries >= 3) part.deleteRecursively()   // given up: what was copied goes, the backup stays
 +            if (tries >= 3 || runCatching { File(from, "saved.txt").readText() }.isFailure) return
 +            checked.putText("${tries + 1}")
 +            part.deleteRecursively()
