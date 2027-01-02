@@ -233,6 +233,8 @@ int store_must(const char *path, const void *data, size_t len)
     return -1;
 }
 
+int store_must_waits(void) { return must_first != NULL; }
+
 int store_must_again(void)
 {
     if (!must_first) return 0;

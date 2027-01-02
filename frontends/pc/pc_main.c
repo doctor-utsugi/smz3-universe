@@ -1806,6 +1806,7 @@ static void snapshot_run(SmzRun *r, SmzTracker *t, int finished)
 /* An online race in play: the rivals' news in a corner, their chat in a fading box, the pause vote, and the result card. */
 static struct {
     int on, finish_sent, card, ladder, ended, bosses, crystals, need, last_count, mine_shown, cheered;
+    int rejoin, quiet;   /* back in a race the app closed in; turns left in which what the state had is not told again */
     int back, skip_old, kept, offline_noted, pick, pick_n, pick_u;   /* back: a paused race loaded again and waiting to go on */
     int draft;                                            /* a Draft: its goal, shown at the 3, 2, 1, is the finish */
     SmzRaceItems items;                                   /* the major items already told to the rivals */
@@ -2111,6 +2112,45 @@ static void race_forget_paused(void)
     remove(store_path("runs/race.paused")); remove(store_path("runs/slot%d.racestate", RACE_SLOT));
 }
 
+/* A running race keeps its token and code here, and a state every few turns, until it is left or done: after a crash the menu
+ * offers it again. */
+static int g_live_on, g_rejoin;   /* the files are there; the next game goes back into that race */
+static void race_live_drop(void)
+{
+    store_settle();
+    g_live_on = 0;
+    remove(store_path("runs/race.live")); remove(store_path("runs/slot%d.racelive", RACE_SLOT));
+}
+
+static int race_live_keep(void)   /* 1 when something was written */
+{
+    char tok[100], text[200];
+    size_t n = emu_state_size();
+    uint8_t *buf = n ? malloc(n) : NULL;
+    int ok = buf && emu_state_save(buf, n) == 0 && store_later(store_path("runs/slot%d.racelive", RACE_SLOT), buf, n) == 0;
+    free(buf);
+    if (!ok || g_live_on) return ok;
+    race_token(tok, sizeof tok);
+    snprintf(text, sizeof text, "%s\n%s\n-1\n", tok, ui.race.room.code);
+    g_live_on = store_later(store_path("runs/race.live"), text, strlen(text)) == 0;
+    return 1;
+}
+
+/* A paused race runs again: what it kept is the way back until the next state. */
+static void race_paused_to_live(void)
+{
+    char state[1024], live[1024];
+    if (g_paused_gone) return;
+    race_live_drop();
+    snprintf(state, sizeof state, "%s", store_path("runs/slot%d.racestate", RACE_SLOT));
+    snprintf(live, sizeof live, "%s", store_path("runs/slot%d.racelive", RACE_SLOT));
+    rename(state, live);
+    snprintf(state, sizeof state, "%s", store_path("runs/race.paused"));
+    snprintf(live, sizeof live, "%s", store_path("runs/race.live"));
+    g_live_on = rename(state, live) == 0;
+    race_forget_paused();
+}
+
 static void race_keep_paused(void)
 {
     char tok[100], text[200];
@@ -2125,10 +2165,10 @@ static void race_keep_paused(void)
 }
 
 /* The paused race kept here, for the menu: its token, code and resume time; 0 when there is one. */
-static int race_paused_read(char *tok, size_t tcap, char code[8], int64_t *resume)
+static int race_way_read(const char *file, char *tok, size_t tcap, char code[8], int64_t *resume)
 {
     size_t n;
-    char *t = (char *)store_read(store_path("runs/race.paused"), &n);
+    char *t = (char *)store_read(store_path(file), &n);
     if (!t) return -1;
     t[n] = 0;
     char *a = strtok(t, "\n"), *b = a ? strtok(NULL, "\n") : NULL, *c = b ? strtok(NULL, "\n") : NULL;
@@ -2136,6 +2176,15 @@ static int race_paused_read(char *tok, size_t tcap, char code[8], int64_t *resum
     if (ok) { snprintf(tok, tcap, "%s", a); snprintf(code, 8, "%s", b); *resume = atoll(c); }
     free(t);
     return ok ? 0 : -1;
+}
+
+/* The way back into a race: a paused one, else one the app closed in (resume -1). */
+static int race_paused_read(char *tok, size_t tcap, char code[8], int64_t *resume)
+{
+    if (race_way_read("runs/race.paused", tok, tcap, code, resume) == 0) return 0;
+    int e = race_way_read("runs/race.live", tok, tcap, code, resume);
+    *resume = -1;   /* one that was paused still has its time */
+    return e;
 }
 
 /* A on the result card: the winner's time goes to the ladder once; otherwise the card closes and the game goes on.
@@ -2157,11 +2206,12 @@ static void race_in_game(void)
     int k;
     while ((k = race_take(ans, sizeof ans)) >= 0) {
         if (k == RACE_ANS_ERROR) {
-            if (rg.back && r->state == RACE_NONE) { r->state = RACE_CANCELLED; snprintf(r->end_why, sizeof r->end_why, "The race is gone"); }   /* expired while away */
+            if ((rg.back || rg.rejoin) && r->state == RACE_NONE) { r->state = RACE_CANCELLED; snprintf(r->end_why, sizeof r->end_why, "The race is gone"); }   /* expired while away */
             else race_news(ans);
         } else smz_race_read(r, ans, online_now_ms());
     }
     if (rg.skip_old && r->state != RACE_NONE) { rg.shown = r->since; rg.skip_old = 0; }   /* back after a pause: only what is new */
+    if (r->format[0]) rg.draft = !strcmp(r->format, "draft");   /* a race taken up again knows it with the first answer */
     race_set_since(r->since);
     for (int i = 0; i < r->lines; i++) {
         const SmzRaceLine *l = &r->line[i];
@@ -2180,7 +2230,13 @@ static void race_in_game(void)
     if (me && me->time_ms >= 0 && !rg.mine_shown && r->state == RACE_RUNNING) { rg.mine_shown = 1; rg.card = CARD_RESULT; }   /* a multi race goes on: the places so far */
     if (!rg.ended && (r->state == RACE_FINISHED || r->state == RACE_CANCELLED)) { rg.ended = 1; rg.card = CARD_RESULT; }
     if (rg.card == CARD_RESULT && !rg.cheered && r->state != RACE_CANCELLED && race_first()) { rg.cheered = 1; sfx_play(SFX_FANFARE); }   /* the run-complete fanfare, once */
-    if (rg.back && (r->state == RACE_FINISHED || r->state == RACE_CANCELLED || r->state == RACE_RUNNING)) { if (r->state != RACE_RUNNING) rg.back = 0; race_forget_paused(); }
+    if (rg.back && (r->state == RACE_FINISHED || r->state == RACE_CANCELLED || r->state == RACE_RUNNING)) {
+        if (r->state == RACE_RUNNING) race_paused_to_live();
+        else { rg.back = 0; race_forget_paused(); race_live_drop(); }
+    }
+    if (rg.rejoin && me && me->left && !rg.ended) { rg.ended = 1; rg.card = CARD_RESULT; }   /* away longer than the server keeps a seat */
+    int over = r->state != RACE_NONE && r->state != RACE_RUNNING && !(r->state == RACE_PAUSED && (!rg.kept || store_must_waits()));   /* a pause not kept yet: the live one is the way back */
+    if (g_live_on && (over || (me && (me->time_ms >= 0 || me->left)))) race_live_drop();
 }
 
 /* The CHAT tab: the race's lines (or the daily window's), newest at the bottom, the players with their mute, and the line to send. */
@@ -2404,6 +2460,7 @@ static void race_draw(int64_t go_in, float gx, float gw, int ww, int wh, int one
     char title[32], sub[96], fsub[96];
     if (paused) { char when[24]; smz_race_when(r->resume_at, when, sizeof when); snprintf(sub, sizeof sub, "Goes on %s. Come back on this computer, from Championship.", when); }
     else if (cancelled && r->end_why[0]) snprintf(sub, sizeof sub, "%s", r->end_why);
+    else if (rg.rejoin && me && me->left && me->time_ms < 0) snprintf(sub, sizeof sub, "Away too long: out of the race");
     else if (r->state == RACE_RUNNING) snprintf(sub, sizeof sub, "%s: the race goes on", smz_race_format_name(r->format));
     else if (r->pauses) snprintf(sub, sizeof sub, "%s, %d pause%s", smz_race_format_name(r->format), r->pauses, r->pauses > 1 ? "s" : "");
     else snprintf(sub, sizeof sub, "%s", smz_race_format_name(r->format));
@@ -2683,8 +2740,13 @@ static void play(int slot, int game_save_only)
         ntabs = TAB_COUNT + 1;   /* CHAT */
         pause_on_overlay = 0;    /* a race never stops for the tracker */
         size_t n;
-        uint8_t *st = store_read(store_path("runs/slot%d.racestate", RACE_SLOT), &n);
-        if (st) {   /* a paused race: its state loads once, then the server hears this player is back */
+        rg.rejoin = g_rejoin;
+        g_live_on = g_rejoin;
+        g_rejoin = 0;
+        uint8_t *st = store_read(store_path(rg.rejoin ? "runs/slot%d.racelive" : "runs/slot%d.racestate", RACE_SLOT), &n);
+        if (rg.rejoin) rg.skip_old = 1;
+        if (st) rg.quiet = 5;
+        if (st) {   /* its state loads once; with none a race the app closed in goes on from its own save */
             emu_state_load(st, n);
             free(st);
             trk.state_loaded = 3;
@@ -2692,8 +2754,8 @@ static void play(int slot, int game_save_only)
             emu_run_frame();
             size_t an;
             emu_take_audio(&an);
-            rg.back = rg.skip_old = 1;
-            race_send("back", "", 1);
+            rg.skip_old = 1;
+            if (!rg.rejoin) { rg.back = 1; race_send("back", "", 1); }   /* paused: the server hears this player is back */
         }
     }
     if (daily) {   /* the window's chat on the CHAT tab beside DAILY */
@@ -3185,13 +3247,15 @@ static void play(int slot, int game_save_only)
                 if (coop_notice(coop_news, sizeof coop_news, &news_icon)) { note(coop_news); g_note_icon = news_icon; }
                 if (trk.save_changed) sram_dirty = 1;
                 if (daily && trk.started && smz_daily_note_began(&dr, online_now_ms())) daily_dirty = 1;   /* the clock starts with the game, as in the ladder */
+                int quiet = rg.back || rg.quiet > 0;
+                if (trk.started && rg.quiet > 0) rg.quiet--;
                 if (rg.on && trk.started && ((trk.boss_mask & ~rg.bosses) || (trk.crystal_mask & 0x7F & ~rg.crystals))) {   /* news for the rivals */
                     static const char *const BOSS[4] = {"beat Kraid", "beat Phantoon", "beat Draygon", "beat Ridley"};
                     static const char *const PENDANT[4] = {"got the Green Pendant", "got the Blue Pendant", "got the Red Pendant", NULL};   /* ALttP's boss mask */
                     const char *const *names = store_get_mode() == SMZ_MODE_Z3 ? PENDANT : BOSS;
                     int nb = trk.boss_mask & ~rg.bosses & 15, nc = trk.crystal_mask & 0x7F & ~rg.crystals;
-                    for (int i = 0; i < 4; i++) if (nb >> i & 1 && names[i]) race_event(names[i]);
-                    for (int i = 0; i < 7; i++) if (nc >> i & 1) { char m[24]; snprintf(m, sizeof m, "got Crystal %d", i + 1); race_event(m); }
+                    for (int i = 0; i < 4; i++) if (!quiet && nb >> i & 1 && names[i]) race_event(names[i]);
+                    for (int i = 0; i < 7; i++) if (!quiet && nc >> i & 1) { char m[24]; snprintf(m, sizeof m, "got Crystal %d", i + 1); race_event(m); }
                     rg.bosses |= nb; rg.crystals |= nc;
                     int got = __builtin_popcount((unsigned)rg.bosses) + __builtin_popcount((unsigned)rg.crystals), pc = rg.need ? 100 * got / rg.need : 0;
                     if (!rg.draft) race_set_progress(pc > 99 ? 99 : pc);   /* 100 is the finish, from the server */
@@ -3199,7 +3263,7 @@ static void play(int slot, int game_save_only)
                 if (rg.on && trk.started) {
                     char news[8][40];
                     int nn = smz_race_item_news(&rg.items, trk.inventory, SMZ_TRK_MAX_INV, news, 8);
-                    for (int i = 0; i < nn; i++) race_event(news[i]);
+                    for (int i = 0; i < nn && !quiet; i++) race_event(news[i]);
                 }
                 if (rg.on && rg.draft) race_set_progress(smz_goal_progress_live(&trk.goal, &g_goalc, wram, wl, sram, sl, rg.items.got, 0));
                 /* before the finish: the check that meets a goal comes in the same frame and must be in the proof sent */
@@ -3296,6 +3360,15 @@ static void play(int slot, int game_save_only)
                 if (g_costate_new && costate_turn++ % COSTATE_TURNS == 0) {
                     costate_write();
                     store_run_later(slot + 1, &run);   /* the clock goes with the state */
+#ifdef __EMSCRIPTEN__
+                    web_store_save();
+#endif
+                }
+            }
+            {
+                const SmzRacePlayer *me = rg.on ? smz_race_me(&ui.race.room) : NULL;
+                if (me && ui.race.room.state == RACE_RUNNING && go_in <= 0 && !rg.back && !rg.kept && me->time_ms < 0 && !me->left && costate_turn++ % COSTATE_TURNS == 0 && race_live_keep()) {
+                    store_run_later(slot + 1, &run);
 #ifdef __EMSCRIPTEN__
                     web_store_save();
 #endif
@@ -3568,6 +3641,7 @@ static void play(int slot, int game_save_only)
     if (win2) dual_close();
     if (rg.on) {   /* out before the finish: the rivals see it at once */
         if (race_leaving_abandons()) { race_send("leave", "", 1); race_forget_paused(); }   /* back from a pause and gone again: abandoned */
+        if (ui.race.room.state != RACE_NONE && !(rg.kept && store_must_waits())) race_live_drop();   /* never answered: still the way back */
         rg.on = 0; g_side_goal[0] = 0;
     }
     if (rw_open) { smz_rewind_step(rw, smz_rewind_count(rw)); emu_state_load(smz_rewind_state(rw), rw_size); }   /* closed mid-rewind: the present is kept */
@@ -3788,7 +3862,7 @@ static int race_build(char *err, size_t cap, int coop)
         for (int i = 0; i < 7; i++) remove(store_path("runs/slot%d.%s", dest, OLD[i]));
         rom_file(&j.run, j.run.rom_path, sizeof j.run.rom_path);
         j.run.created = j.run.last_played = (int64_t)time(NULL) * 1000;
-        if (!coop) { race_forget_paused(); ui_race_set_paused(&ui, "", 0); }   /* its game is replaced by this one */
+        if (!coop) { race_forget_paused(); race_live_drop(); ui_race_set_paused(&ui, "", 0); }   /* its game is replaced by this one */
         if (store_keep(j.run.rom_path, j.rom, smz_mode_rom_size(j.run.mode)) || store_run_save(dest, &j.run)) snprintf(err, cap, "cannot write the run files");
         else if (coop && store_keep(store_path("runs/slot%d.coop", COOP_SLOT), ui.race.room.code, strlen(ui.race.room.code))) snprintf(err, cap, "cannot write the run files");
         else rc = 0;
@@ -4294,7 +4368,7 @@ static void window_main(int start_slot)
                 char tok[100], code[8];
                 int64_t at;
                 if (race_paused_read(tok, sizeof tok, code, &at)) { ui_race_set_paused(&ui, "", 0); note("That paused race is gone"); }
-                else { race_resume(tok); pending_play = RACE_SLOT - 1; pending_state_only = 0; instant = 1; }
+                else { g_rejoin = at < 0; race_resume(tok); pending_play = RACE_SLOT - 1; pending_state_only = 0; instant = 1; }
             }
             else if (act == ACT_RACE_START && ui.race.coop) {   /* a co-op run is built when it starts: no ready room */
                 if (race_build(err, sizeof err, 1)) ui_race_fail(&ui, err);

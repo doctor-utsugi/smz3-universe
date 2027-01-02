@@ -72,3 +72,6 @@ Changes on main since v0.21.0, for the next release's notes.
 - Android: with no storage left at all the app says so and waits for room, instead of closing at the start.
 - Android: a ranked finish made without a connection goes out when the app opens, also on phones with one screen.
 - Android: when the system keeps the saves from the app after a restart, it says so before a daily or a room begins.
+- PC and browser: a race the app or the tab closed in can be taken up again from Championship ("Back to the race"), at the
+  place of its last half minute, as on Android and 3DS.
+- PC and browser: coming back to a paused race no longer tells the rivals again about the bosses and crystals already won.

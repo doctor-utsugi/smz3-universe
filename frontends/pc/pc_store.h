@@ -43,6 +43,7 @@ void store_settle(void);
  * order. store_must_again tries them again, 1 when the last one got written just now. Main thread only. */
 int store_must(const char *path, const void *data, size_t len);
 int store_must_again(void);
+int store_must_waits(void);
 void store_must_drop(const char *path);   /* its file is no longer wanted */
 /* 1 once after a store_keep or store_later that failed: the player is told. */
 int store_lost(void);
