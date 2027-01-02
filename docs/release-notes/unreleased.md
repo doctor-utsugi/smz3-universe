@@ -50,6 +50,9 @@ Changes on main since v0.21.0, for the next release's notes.
 - Android: with a folder called SMZ3 made by hand in the phone's storage, a solo run's progress was lost without a word.
 - Android and 3DS: a save that fails (a full storage or SD card) is told, and leaving the run then stays or asks first.
 - 3DS: a full SD card no longer empties the saved run.
+- Android: a solo run is saved every minute of play, as co-op runs were, so a crash or an empty battery costs a minute at most.
+- Android: with the storage full the game no longer closes, and making, joining or opening a run says why it cannot.
+- Android: going back to a paused race with the storage full keeps the way back, and adding a ROM then says the storage is full.
 - Android: an Archipelago run whose session file cannot be read no longer closes the app.
 - Browser: a red notice when the browser has no space for the saves, and it tries again by itself. A new run or a room's
   address is stored as soon as play starts.

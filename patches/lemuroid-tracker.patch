@@ -1258,7 +1258,7 @@ index 0000000..487f857
 +    abstract class Module
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/main/MainActivity.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/main/MainActivity.kt
-index 57f2e76..187afe0 100644
+index 57f2e76..94dbe5e 100644
 --- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/main/MainActivity.kt
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/main/MainActivity.kt
 @@ -1,5 +1,10 @@
@@ -1328,7 +1328,7 @@ index 57f2e76..187afe0 100644
  
              val infoDialogDisplayed =
                  remember {
-@@ -172,176 +203,45 @@ class MainActivity : RetrogradeComponentActivity(), BusyActivity {
+@@ -172,176 +203,48 @@ class MainActivity : RetrogradeComponentActivity(), BusyActivity {
                      .collectAsState(MainViewModel.UiState())
                      .value
  
@@ -1509,7 +1509,7 @@ index 57f2e76..187afe0 100644
 -                                ),
 +                            retrogradeDb = retrogradeDb,
 +                            onContinue = { run, loadState, failed ->
-+                                scope.launch {
++                                scope.launch { try {
 +                                    val owned = run.romPath.isNotEmpty() && java.io.File(run.romPath).exists()
 +                                    val found = if (owned) {
 +                                        RunGenerator.registerGame(applicationContext, retrogradeDb, run.slot, run.name)
@@ -1532,7 +1532,10 @@ index 57f2e76..187afe0 100644
 +                                    }
 +                                    RunStore.setActiveSlot(applicationContext, run.slot)
 +                                    if (loadState) onGameClick(found) else gameInteractor.onGameRestart(found)
-+                                }
++                                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
++                                    timber.log.Timber.e(e, "run not started")
++                                    failed("Not started: is the storage full?")
++                                } }
 +                            },
                          )
                      }
@@ -2526,7 +2529,7 @@ index 0000000..11473cc
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/Leaderboard.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/Leaderboard.kt
 new file mode 100644
-index 0000000..15041e9
+index 0000000..a2b14b0
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/Leaderboard.kt
 @@ -0,0 +1,49 @@
@@ -2571,7 +2574,7 @@ index 0000000..15041e9
 +        for (e in trimmed) {
 +            json.put(JSONObject().put("name", e.name).put("seed", e.seed).put("timeMs", e.timeMs).put("finishedAt", e.finishedAt).put("default", e.isDefault).put("game", e.game))
 +        }
-+        file(context).putText(json.toString())
++        file(context).keepText(json.toString())
 +    }
 +
 +    fun format(ms: Long): String {
@@ -2676,10 +2679,10 @@ index 0000000..1f7a621
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
 new file mode 100644
-index 0000000..b197828
+index 0000000..858f228
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/NativeMenuScreen.kt
-@@ -0,0 +1,1551 @@
+@@ -0,0 +1,1554 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Ap
@@ -3636,8 +3639,10 @@ index 0000000..b197828
 +        if (state == "paused" && run != null) {
 +            val code = room!!.optString("code")
 +            RaceClient.keepPaused(context, code, room.optLong("resumeAt"), runCatching { RaceClient.autoFile(context).readBytes() }.getOrNull())
++            val p = RaceClient.paused(context)?.takeIf { it.code == code }
++            if (p == null) { Smz3Native.uiRaceFail("Not saved: is the storage full?"); return true }   // the way back stays
 +            RaceClient.forgetLive(context)
-+            RaceClient.paused(context)?.let { resumePausedRace(it, run) }
++            resumePausedRace(p, run)
 +            return true
 +        }
 +        RaceClient.forgetLive(context)
@@ -3770,7 +3775,8 @@ index 0000000..b197828
 +    fun apAction(what: Int) {
 +        val form = Smz3Native.uiApForm()
 +        val slot = form[0].toInt()
-+        fun keep() = Smz3Native.apKeptWith(Smz3Ap.kept(context, slot), form[1], form[2], form[3].toInt())?.let { Smz3Ap.keep(context, slot, it) }
++        fun keep() = runCatching { Smz3Native.apKeptWith(Smz3Ap.kept(context, slot), form[1], form[2], form[3].toInt())?.let { Smz3Ap.keep(context, slot, it) } }
++            .onFailure { android.util.Log.w("NativeMenu", "address not kept", it) }.exceptionOrNull()
 +        when (what) {
 +            AP_DO_OPEN -> askRoms { uris ->
 +                val uri = uris.firstOrNull() ?: return@askRoms
@@ -3778,7 +3784,7 @@ index 0000000..b197828
 +                version++
 +            }
 +            AP_DO_PICK -> apJoin(slot)
-+            AP_DO_JOIN -> { keep(); apConnect(slot) }
++            AP_DO_JOIN -> keep()?.let { Smz3Native.uiApFail(0, (it.message ?: "Not saved").toByteArray()); version++ } ?: apConnect(slot)
 +            AP_DO_CANCEL -> apTry.value?.cancel()
 +            AP_DO_OFFLINE -> { apTry.value?.cancel(); keep(); synced(slot) { continueRun(slot) } }
 +        }
@@ -4233,10 +4239,10 @@ index 0000000..b197828
 +private fun Color.toArgb(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
 new file mode 100644
-index 0000000..348dfbd
+index 0000000..9fdd68d
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/OnlineLadder.kt
-@@ -0,0 +1,418 @@
+@@ -0,0 +1,420 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -4334,8 +4340,10 @@ index 0000000..348dfbd
 +    @Synchronized
 +    fun flushProof(context: Context) {
 +        if (proofPending.isEmpty() || proofSlot < 0) return
-+        runCatching { proofFile(context, proofSlot, proofGame).appendText(proofPending.toString()) }
-+        proofPending.setLength(0)
++        val f = proofFile(context, proofSlot, proofGame)
++        val had = f.length()
++        runCatching { f.appendText(proofPending.toString()) }.onSuccess { proofPending.setLength(0) }
++            .onFailure { runCatching { java.io.RandomAccessFile(f, "rw").use { it.setLength(had) } } }   // whole again with the next one
 +    }
 +
 +    @Volatile private var playSlot = -1
@@ -4459,7 +4467,7 @@ index 0000000..348dfbd
 +        runCatching { presetFile(context, slot).readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { body.put("preset", it) }
 +        val r = call("/api/start", body) ?: return false
 +        val token = r.optString("token").takeIf { it.isNotEmpty() } ?: return false
-+        tokenFile(context, slot).putText(token)
++        if (!tokenFile(context, slot).keepText(token)) return false
 +        if (playSlot == slot) playToken = true
 +        return true
 +    }
@@ -4469,7 +4477,7 @@ index 0000000..348dfbd
 +    fun queueFinish(context: Context, slot: Int, timeMs: Long, seed: String) {
 +        resultFile(context, slot).delete()
 +        if (!tokenFile(context, slot).exists()) { if (slotKind(context, slot) != 0) runCatching { resultFile(context, slot).putText("Not on the ladder: no connection during the run") }; return }
-+        finishFile(context, slot).putText("$timeMs $seed")
++        finishFile(context, slot).keepText("$timeMs $seed")
 +    }
 +
 +    /** What the server answered to the slot's finish, a line for the player; null while nothing came back. */
@@ -4657,7 +4665,7 @@ index 0000000..348dfbd
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt
 new file mode 100644
-index 0000000..c9b3e62
+index 0000000..726d846
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RaceClient.kt
 @@ -0,0 +1,285 @@
@@ -4744,8 +4752,8 @@ index 0000000..c9b3e62
 +    }.getOrNull()
 +
 +    fun keepPaused(context: Context, code: String, resumeAt: Long, state: ByteArray?) {
-+        if (state != null) stateFile(context).putBytes(state)
-+        File(File(context.filesDir, "runs").apply { mkdirs() }, "race.paused").putText("${synchronized(lock) { token }}\n$code\n$resumeAt\n")
++        if (state != null) writeWhole(stateFile(context), state)
++        File(File(context.filesDir, "runs").apply { mkdirs() }, "race.paused").keepText("${synchronized(lock) { token }}\n$code\n$resumeAt\n")
 +    }
 +
 +    fun forgetPaused(context: Context) { File(File(context.filesDir, "runs"), "race.paused").delete(); stateFile(context).delete() }
@@ -4948,7 +4956,7 @@ index 0000000..c9b3e62
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
 new file mode 100644
-index 0000000..d83a1af
+index 0000000..214feba
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunGenerator.kt
 @@ -0,0 +1,395 @@
@@ -5270,7 +5278,7 @@ index 0000000..d83a1af
 +                wrong = if (found.first == "sm") "Super Metroid must be the (JU) dump" else "ALttP must be the Japanese v1.0 dump"
 +                return
 +            }
-+            File(baseDir(context), if (found.first == "sm") "sm.bin" else "z3.bin").putBytes(found.second)
++            File(baseDir(context), if (found.first == "sm") "sm.bin" else "z3.bin").let { f -> runCatching { f.putBytes(found.second) }.onFailure { wrong = it.message; return } }
 +            if (found.first == "sm") gotSm = true else gotZ3 = true
 +        }
 +        for (uri in uris) runCatching {
@@ -5486,10 +5494,10 @@ index 0000000..91f0bba
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
 new file mode 100644
-index 0000000..76bab48
+index 0000000..e80cedd
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/mobile/feature/runs/RunStore.kt
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,219 @@
 +package com.swordfish.lemuroid.app.mobile.feature.runs
 +
 +import android.content.Context
@@ -5502,11 +5510,18 @@ index 0000000..76bab48
 +/** Written beside and moved in place, so a crash or an empty battery while writing keeps the last one whole. */
 +fun File.putBytes(data: ByteArray) = synchronized(putLock) {
 +    val tmp = File("$path.tmp")
-+    FileOutputStream(tmp).use { it.write(data); it.fd.sync() }
++    try { FileOutputStream(tmp).use { it.write(data); it.fd.sync() } } catch (e: java.io.IOException) {
++        tmp.delete()
++        throw if ("ENOSPC" in e.message.orEmpty()) java.io.IOException("Not saved: the storage is full", e) else e
++    }
 +    if (!tmp.renameTo(this)) { tmp.delete(); throw java.io.IOException("cannot replace $name") }
 +}
 +
 +fun File.putText(text: String) = putBytes(text.toByteArray())
++
++/** [putText] for play, where a full storage must not close the game: false when it was not written. */
++fun File.keepText(text: String): Boolean =
++    runCatching { putText(text) }.onFailure { timber.log.Timber.e(it, "$name not written") }.isSuccess
 +
 +/** One saved SMZ3 run. [gameId] points at the ROM in the Lemuroid library; the summary is refreshed while the run is played. */
 +data class Run(
@@ -6215,21 +6230,34 @@ index 6d06420..f888f8e 100644
              }
              if (data?.hasExtra(GameMenuContract.RESULT_CHANGE_TILT_CONFIG) == true) {
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameScreenViewModel.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameScreenViewModel.kt
-index 8f91e6c..3d8d0d3 100644
+index 8f91e6c..8d78490 100644
 --- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameScreenViewModel.kt
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameScreenViewModel.kt
-@@ -16,6 +16,10 @@ import com.swordfish.lemuroid.app.mobile.feature.settings.SettingsManager
+@@ -7,15 +7,23 @@ import android.view.MotionEvent
+ import androidx.compose.foundation.layout.WindowInsets
+ import androidx.compose.ui.unit.Density
+ import androidx.lifecycle.DefaultLifecycleObserver
++import androidx.lifecycle.Lifecycle
+ import androidx.lifecycle.LifecycleOwner
+ import androidx.lifecycle.ViewModel
+ import androidx.lifecycle.ViewModelProvider
++import androidx.lifecycle.lifecycleScope
++import androidx.lifecycle.repeatOnLifecycle
+ import androidx.lifecycle.viewModelScope
+ import com.swordfish.lemuroid.app.mobile.feature.game.GameService
+ import com.swordfish.lemuroid.app.mobile.feature.settings.SettingsManager
  import com.swordfish.lemuroid.app.shared.game.viewmodel.GameViewModelInput
  import com.swordfish.lemuroid.app.shared.game.viewmodel.GameViewModelRetroGameView
  import com.swordfish.lemuroid.app.shared.game.viewmodel.GameViewModelSaves
 +import com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3HotkeyHost
 +import com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Hotkeys
++import com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3RaceState
 +import com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Shortcuts
 +import com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Tracker
  import com.swordfish.lemuroid.app.shared.game.viewmodel.GameViewModelSideEffects
  import com.swordfish.lemuroid.app.shared.game.viewmodel.GameViewModelTilt
  import com.swordfish.lemuroid.app.shared.game.viewmodel.GameViewModelTouchControls
-@@ -146,8 +150,7 @@ class BaseGameScreenViewModel(
+@@ -146,8 +154,7 @@ class BaseGameScreenViewModel(
  
      private inline fun withLoading(block: () -> Unit) {
          loadingState.value = true
@@ -6239,7 +6267,7 @@ index 8f91e6c..3d8d0d3 100644
      }
  
      fun getGameState(): Flow<GameViewModelRetroGameView.GameState> {
-@@ -238,22 +241,24 @@ class BaseGameScreenViewModel(
+@@ -238,22 +245,24 @@ class BaseGameScreenViewModel(
      }
  
      suspend fun saveSlot(index: Int) {
@@ -6269,7 +6297,7 @@ index 8f91e6c..3d8d0d3 100644
          withLoading {
              saves.saveQuickSave()
          }
-@@ -261,17 +266,54 @@ class BaseGameScreenViewModel(
+@@ -261,17 +270,54 @@ class BaseGameScreenViewModel(
  
      fun loadQuickSave() {
          Timber.d("Loading quick save")
@@ -6316,19 +6344,19 @@ index 8f91e6c..3d8d0d3 100644
 +        override fun hotkeyFastForward(speed: Int) {
 +            retroGameView.retroGameView?.frameSpeed = speed
 +            Smz3Tracker.speed = speed
-+        }
+         }
 +
 +        override fun hotkeyToast(message: String) = sideEffects.showToast(message)
 +
 +        override fun hotkeyAspect(ratio: Float) {
 +            retroGameView.retroGameView?.aspectRatioOverride = ratio
-         }
++        }
 +
 +        override fun hotkeyEditTouch() = showEditControls(true)
      }
  
      suspend fun reset() =
-@@ -284,12 +326,15 @@ class BaseGameScreenViewModel(
+@@ -284,12 +330,15 @@ class BaseGameScreenViewModel(
              }
          }
  
@@ -6346,7 +6374,7 @@ index 8f91e6c..3d8d0d3 100644
                  sideEffects.requestSuccessfulFinish()
              }
          }
-@@ -309,21 +354,32 @@ class BaseGameScreenViewModel(
+@@ -309,21 +358,44 @@ class BaseGameScreenViewModel(
  
      override fun onCreate(owner: LifecycleOwner) {
          super.onCreate(owner)
@@ -6356,7 +6384,18 @@ index 8f91e6c..3d8d0d3 100644
          owner.lifecycle.addObserver(inputs)
          owner.lifecycle.addObserver(retroGameView)
          owner.lifecycle.addObserver(touchControls)
++        owner.lifecycleScope.launch { owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { keepInPlay() } }
++    }
 +
++    /** Every minute of play; races and co-op rooms keep their own state. */
++    private suspend fun keepInPlay() {
++        var wait = KEEP_MS
++        while (true) {
++            delay(wait)
++            wait = KEEP_MS
++            if (loadingState.value || Smz3RaceState.on || com.swordfish.lemuroid.app.mobile.feature.runs.RaceClient.coop) continue
++            if (com.swordfish.lemuroid.app.shared.game.viewmodel.Smz3Rewind.isOpen || !saves.keepInPlay()) wait = 5_000L
++        }
      }
  
      fun sendKeyEvent(
@@ -6377,6 +6416,7 @@ index 8f91e6c..3d8d0d3 100644
      }
 +
 +    private companion object {
++        const val KEEP_MS = 60_000L
 +    }
  }
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/GameViewModelInput.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/GameViewModelInput.kt
@@ -6462,10 +6502,29 @@ index 02e981f..501e617 100644
  
          return currentState.gameData to result
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/GameViewModelSaves.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/GameViewModelSaves.kt
-index 1eea23b..ac37252 100644
+index 1eea23b..12a97cf 100644
 --- a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/GameViewModelSaves.kt
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/GameViewModelSaves.kt
-@@ -42,24 +42,29 @@ class GameViewModelSaves(
+@@ -16,6 +16,8 @@ import com.swordfish.lemuroid.lib.saves.StatesPreviewManager
+ import com.swordfish.libretrodroid.GLRetroView
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.delay
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.withContext
+ import timber.log.Timber
+ import kotlin.math.roundToInt
+@@ -37,29 +39,39 @@ class GameViewModelSaves(
+     data class SaveSnapshot(
+         val sram: ByteArray,
+         val autoSave: SaveState?,
++        val at: Long = System.nanoTime(),
+     )
+ 
++    private val writing = Mutex()
++    private var writtenAt = Long.MIN_VALUE
++    private var lostTold = false
++
      suspend fun saveSlot(index: Int) {
          getCurrentSaveState()?.let {
              statesManager.setSlotSave(game, it, systemCoreConfig.coreID, index)
@@ -6504,7 +6563,7 @@ index 1eea23b..ac37252 100644
          } catch (e: Throwable) {
              val errorMessageId =
                  when (e) {
-@@ -68,6 +73,7 @@ class GameViewModelSaves(
+@@ -68,6 +80,7 @@ class GameViewModelSaves(
                  }
              sideEffects.showToast(appContext.getString(errorMessageId))
          }
@@ -6512,19 +6571,34 @@ index 1eea23b..ac37252 100644
      }
  
      suspend fun captureSaveSnapshot(useEmulationThread: Boolean): SaveSnapshot? {
-@@ -77,8 +83,9 @@ class GameViewModelSaves(
+@@ -77,8 +90,24 @@ class GameViewModelSaves(
          return SaveSnapshot(sramState, autoSaveState)
      }
  
 -    suspend fun writeSaveSnapshot(snapshot: SaveSnapshot?) {
 -        if (snapshot == null) return
-+    /** False when the run could not be kept: a system toast says so, as the game may be leaving the screen. */
-+    suspend fun writeSaveSnapshot(snapshot: SaveSnapshot?): Boolean {
-+        if (snapshot == null) return true
++    /** In play: what leaving keeps, so a crash costs a minute. False when the game was writing its own save: try again soon. */
++    suspend fun keepInPlay(): Boolean =
++        withContext(Dispatchers.IO) {
++            val before = retroGameView.retroGameView?.serializeSRAM(true) ?: return@withContext true
++            delay(300)
++            val snapshot = captureSaveSnapshot(true) ?: return@withContext true
++            if (!snapshot.sram.contentEquals(before)) return@withContext false
++            writeSaveSnapshot(snapshot, again = true)
++            Smz3Tracker.requestFlush()   // the run's clock goes with the state
++            true
++        }
++
++    /** False when the run could not be kept: a system toast says so, as the game may be leaving the screen ([again]: once). */
++    suspend fun writeSaveSnapshot(snapshot: SaveSnapshot?, again: Boolean = false): Boolean =
++        writing.withLock { if (snapshot == null || snapshot.at < writtenAt) true else write(snapshot, again) }
++
++    private suspend fun write(snapshot: SaveSnapshot, again: Boolean): Boolean {
++        writtenAt = snapshot.at
          Timber.i(
              "GameViewModelSaves.write game=%s core=%s writingSram=%s writingAutoSave=%s",
              game.id,
-@@ -86,8 +93,16 @@ class GameViewModelSaves(
+@@ -86,8 +115,18 @@ class GameViewModelSaves(
              true,
              snapshot.autoSave != null,
          )
@@ -6536,14 +6610,16 @@ index 1eea23b..ac37252 100644
 +            kept = statesManager.setAutoSave(game, systemCoreConfig.coreID, it) && kept
 +            com.swordfish.lemuroid.app.mobile.feature.runs.CloudSync.own(appContext, Smz3SyncHost.RESUME, it.state)
 +        }
-+        if (!kept) withContext(Dispatchers.Main) {
++        val tell = !kept && !(again && lostTold)
++        lostTold = !kept
++        if (tell) withContext(Dispatchers.Main) {
 +            android.widget.Toast.makeText(appContext, "Could not save the run: is the storage full?", android.widget.Toast.LENGTH_LONG).show()
 +        }
 +        return kept
      }
  
      // On some cores unserialize fails with no reason. So we need to try multiple times.
-@@ -119,7 +134,7 @@ class GameViewModelSaves(
+@@ -119,7 +158,7 @@ class GameViewModelSaves(
      }
  
      private suspend fun isAutoSaveEnabled(): Boolean {
@@ -6552,7 +6628,7 @@ index 1eea23b..ac37252 100644
      }
  
      private suspend fun takeScreenshotPreview(index: Int) {
-@@ -155,16 +170,18 @@ class GameViewModelSaves(
+@@ -155,16 +194,18 @@ class GameViewModelSaves(
              retroGameView.changeDisk(saveState.metadata.diskIndex)
          }
  
@@ -9272,7 +9348,7 @@ index 0000000..6bf12f4
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Help.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Help.kt
 new file mode 100644
-index 0000000..31f5dbd
+index 0000000..2dc4065
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Help.kt
 @@ -0,0 +1,140 @@
@@ -9284,7 +9360,7 @@ index 0000000..31f5dbd
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RaceClient
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RunGenerator
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RunStore
-+import com.swordfish.lemuroid.app.mobile.feature.runs.putText
++import com.swordfish.lemuroid.app.mobile.feature.runs.keepText
 +import org.json.JSONArray
 +import org.json.JSONObject
 +import java.io.File
@@ -9329,7 +9405,7 @@ index 0000000..31f5dbd
 +        if (info.ranked) return
 +        val run = RunStore.load(context, s) ?: return
 +        val json = runCatching { JSONObject(run.settings.ifBlank { "{}" }) }.getOrDefault(JSONObject()).put("showFixedKeys", on)
-+        RunStore.save(context, run.copy(settings = json.toString()))
++        runCatching { RunStore.save(context, run.copy(settings = json.toString())) }
 +        info = info.copy(fixedKeys = on)
 +    }
 +
@@ -9373,7 +9449,7 @@ index 0000000..31f5dbd
 +    private fun persist(context: Context) {
 +        val s = slot ?: return
 +        val json = JSONObject().put("used", info.used).put("hints", JSONArray(info.hints)).put("revealed", JSONArray(info.revealed.toList()))
-+        file(context, s).putText(json.toString())
++        file(context, s).keepText(json.toString())
 +    }
 +
 +    private val textsLock = Any()
@@ -10937,13 +11013,13 @@ index 0000000..81fa5c5
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Marks.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Marks.kt
 new file mode 100644
-index 0000000..50f7cbe
+index 0000000..1456ba9
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Marks.kt
 @@ -0,0 +1,27 @@
 +package com.swordfish.lemuroid.app.shared.game.viewmodel
 +
-+import com.swordfish.lemuroid.app.mobile.feature.runs.putText
++import com.swordfish.lemuroid.app.mobile.feature.runs.keepText
 +import org.json.JSONArray
 +import org.json.JSONObject
 +import java.io.File
@@ -10965,7 +11041,7 @@ index 0000000..50f7cbe
 +    fun save(file: File, marks: List<UserMark>) {
 +        val a = JSONArray()
 +        for (m in marks) a.put(JSONObject().put("id", m.id).put("x", m.x.toDouble()).put("y", m.y.toDouble()).put("game", m.game).put("name", m.name).put("icon", m.icon).put("note", m.note))
-+        file.putText(a.toString())
++        file.keepText(a.toString())
 +    }
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3MenuMusic.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3MenuMusic.kt
@@ -14843,7 +14919,7 @@ index 0000000..f2da9c3
 +}
 diff --git a/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 new file mode 100644
-index 0000000..c7be154
+index 0000000..5eeb8e0
 --- /dev/null
 +++ b/lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/viewmodel/Smz3Tracker.kt
 @@ -0,0 +1,611 @@
@@ -14872,7 +14948,7 @@ index 0000000..c7be154
 +import com.swordfish.lemuroid.app.mobile.feature.runs.LeaderboardEntry
 +import com.swordfish.lemuroid.app.mobile.feature.runs.Run
 +import com.swordfish.lemuroid.app.mobile.feature.runs.RunStore
-+import com.swordfish.lemuroid.app.mobile.feature.runs.putText
++import com.swordfish.lemuroid.app.mobile.feature.runs.keepText
 +import com.swordfish.libretrodroid.GLRetroView
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.Dispatchers
@@ -14990,7 +15066,7 @@ index 0000000..c7be154
 +
 +    /** Keeps the world goal counters beside a save state, and puts them back when that state is loaded (repeating a stretch adds nothing). */
 +    fun saveGoalsAt(context: Context, index: Int) {
-+        RunStore.activeSlot(context)?.let { RunStore.goalsStateFile(context, it, index).putText(Smz3Native.countersText()) }
++        RunStore.activeSlot(context)?.let { RunStore.goalsStateFile(context, it, index).keepText(Smz3Native.countersText()) }
 +        requestFlush()   // a save: the run's files go with it
 +    }
 +
@@ -15020,10 +15096,10 @@ index 0000000..c7be154
 +
 +    @Synchronized
 +    private fun writePending(context: Context) {
-+        pendingRun?.let { (_, run) -> RunStore.save(context, run); pendingRun = null }
-+        pendingGoals?.let { (slot, text) -> runCatching { RunStore.goalsFile(context, slot).putText(text) }; pendingGoals = null }
-+        pendingRecent?.let { (f, text) -> runCatching { f.putText(text) }; pendingRecent = null }
-+        pendingDisc?.let { (f, text) -> runCatching { f.putText(text) }; pendingDisc = null }
++        pendingRun?.let { (_, run) -> if (runCatching { RunStore.save(context, run) }.isSuccess) pendingRun = null }   // else with the next one
++        pendingGoals?.let { (slot, text) -> if (RunStore.goalsFile(context, slot).keepText(text)) pendingGoals = null }
++        pendingRecent?.let { (f, text) -> if (f.keepText(text)) pendingRecent = null }
++        pendingDisc?.let { (f, text) -> if (f.keepText(text)) pendingDisc = null }
 +        OnlineLadder.flushProof(context)
 +        com.swordfish.lemuroid.app.mobile.feature.runs.DailyChallenge.flushAttempt(context)
 +    }
